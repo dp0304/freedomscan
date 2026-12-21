@@ -1,0 +1,16 @@
+{
+  "name": "@freedomscan/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "Document brain: classification, field extraction, MRZ, naming, filing rules, dedupe, reminders, search, packets, mistakes.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --maxWorkers=2 --passWithNoTests"
+  },
+  "dependencies": { "@freedomscan/schema": "workspace:*" }
+}

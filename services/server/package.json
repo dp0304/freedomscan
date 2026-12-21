@@ -1,0 +1,24 @@
+{
+  "name": "@freedomscan/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "Freedomscan API server: accounts, cloud storage, index & search, links, family, plans, AI gateway, remote MCP. One deployment = one region. Self-hostable.",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --maxWorkers=2 --passWithNoTests"
+  },
+  "dependencies": {
+    "@freedomscan/ai": "workspace:*",
+    "@freedomscan/core": "workspace:*",
+    "@freedomscan/i18n": "workspace:*",
+    "@freedomscan/mcp": "workspace:*",
+    "@freedomscan/pdf": "workspace:*",
+    "@freedomscan/regions": "workspace:*",
+    "@freedomscan/schema": "workspace:*",
+    "@freedomscan/sync": "workspace:*",
+    "@hono/node-server": "latest",
+    "hono": "5.0.4"
+  }
+}

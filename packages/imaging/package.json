@@ -1,0 +1,16 @@
+{
+  "name": "@freedomscan/imaging",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "Image processing: edge detection, perspective, filters, ID card layout, ID photos, handwriting removal.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --maxWorkers=2 --passWithNoTests"
+  },
+  "dependencies": { "@freedomscan/schema": "workspace:*" }
+}

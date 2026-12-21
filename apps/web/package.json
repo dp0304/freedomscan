@@ -1,0 +1,32 @@
+{
+  "name": "@freedomscan/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --maxWorkers=2 --passWithNoTests"
+  },
+  "dependencies": {
+    "@freedomscan/i18n": "workspace:*",
+    "@freedomscan/imaging": "workspace:*",
+    "@freedomscan/pdf": "workspace:*",
+    "@freedomscan/schema": "workspace:*",
+    "@freedomscan/ui": "workspace:*",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "@freedomscan/core": "workspace:*",
+    "@freedomscan/regions": "workspace:*",
+    "react-router": "8.5.5"
+  },
+  "devDependencies": {
+    "@testing-library/react": "latest",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "happy-dom": "latest",
+    "vite": "8.4.4"
+  },
+  "description": "Freedomscan web app: three-column library, viewer, in-browser tools, settings, PWA."
+}

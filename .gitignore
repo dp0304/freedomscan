@@ -1,0 +1,21 @@
+node_modules/
+dist/
+build/
+coverage/
+.turbo/
+.astro/
+.expo/
+.vite/
+*.tsbuildinfo
+*.log
+.DS_Store
+.env
+.env.*
+!.env.example
+.install.lock/
+# Expo prebuild output (generated native projects)
+apps/mobile/ios/
+apps/mobile/android/
+# Server local data (self-host dev)
+services/server/data/
+tmp/

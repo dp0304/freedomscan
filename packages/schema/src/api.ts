@@ -1,0 +1,509 @@
+import type { Edition, Locale, Page, RegionCode, UseCase } from "./common.ts";
+import type { CaptureMode, DocumentMeta, DocumentType, Field } from "./document.ts";
+import type { FieldFilter } from "./mcp.ts";
+import type {
+  Account,
+  AiClient,
+  AiGrant,
+  AppNotification,
+  AuditEvent,
+  Device,
+  DocumentDetail,
+  DocumentSummary,
+  Family,
+  FamilyRole,
+  FilingRule,
+  Folder,
+  GrantDuration,
+  InboxItem,
+  InboxLink,
+  LoginMethod,
+  Mistake,
+  Packet,
+  PlanId,
+  ProfileCard,
+  Proposal,
+  Reminder,
+  ShareAccessEvent,
+  ShareLink,
+  SmartFolder,
+  StorageKind,
+  StorageTarget,
+  Submission,
+  Usage,
+  UseProfile,
+} from "./model.ts";
+
+/**
+ * REST API contract between clients (apps/web, apps/mobile, apps/portal) and services/server.
+ *
+ * - Keys are `"<METHOD> <path>"`; `:param` segments are path params.
+ * - Authenticated routes use `Authorization: Bearer <sessionToken>`.
+ * - `/v1/public/*` routes need no account (share viewer, inbox sender, phone hand-off).
+ * - Errors: HTTP status + `ApiError` body.
+ * - Upload routes marked (multipart) take `multipart/form-data`; everything else is JSON.
+ * - Each deployment serves exactly ONE region (intl-us, intl-eu or cn) — editions never mix.
+ */
+
+export type ApiErrorCode =
+  | "unauthorized"
+  | "forbidden"
+  | "not_found"
+  | "validation"
+  | "conflict"
+  | "gone"
+  | "quota_exceeded"
+  | "rate_limited"
+  | "payment_required"
+  | "region_mismatch"
+  | "password_required"
+  | "verification_required"
+  | "internal";
+
+/** Structural stand-in for the DOM/undici `FormData` (schema has no DOM lib). Pass a real FormData. */
+export interface MultipartBody {
+  append(name: string, value: unknown, fileName?: string): void;
+}
+
+export interface ApiError {
+  error: { code: ApiErrorCode; message: string; details?: unknown };
+}
+
+export interface Session {
+  token: string;
+  account: Account;
+  deviceId: string;
+  expiresAt: string;
+}
+
+export interface MeResponse {
+  account: Account;
+  usage: Usage;
+  useProfile: UseProfile | null;
+  region: RegionCode;
+  edition: Edition;
+  selfHosted: boolean;
+}
+
+/** Search syntax (§8.8.4): free text + `key:value`, `key>n`, `type:receipt`, `expires:2027`, quoted phrases. */
+export interface SearchRequest {
+  q: string;
+  folderId?: string;
+  types?: DocumentType[];
+  filters?: FieldFilter[];
+  /** Natural-language query (semantic). Does not consume AI quota (§8.8.4). */
+  semantic?: boolean;
+  limit?: number;
+  cursor?: string;
+}
+
+export interface SearchHit {
+  document: DocumentSummary;
+  snippets: { page: number; text: string; highlights: [number, number][] }[];
+  score: number;
+}
+
+export interface PlanPrice {
+  plan: PlanId;
+  currency: string;
+  /** Minor units (cents / fen). */
+  monthly: number | null;
+  yearly: number | null;
+}
+
+export interface ShareLinkCreate {
+  documentIds: string[];
+  pages?: Record<string, number[]>;
+  expiresInDays: number;
+  password?: string;
+  /** CN edition: server generates a 4-char code unless explicitly disabled. */
+  extractionCode?: boolean;
+  allowDownload: boolean;
+  watermarkText?: string;
+  requireEmailVerification?: boolean;
+}
+
+export interface InboxLinkCreate {
+  name: string;
+  items: InboxItem[];
+  destinationFolderId: string;
+  expiresAt: string;
+  maxSubmissions?: number | null;
+  verification: "none" | "email" | "phone";
+  notifyOnSubmission: boolean;
+}
+
+export interface PublicShareView {
+  title: string;
+  ownerDisplayName: string;
+  expiresAt: string;
+  locked: boolean;
+  lockKind?: "password" | "extraction_code" | "email";
+  allowDownload: boolean;
+  documents?: { id: string; title: string; pages: number; fileUrl: string }[];
+  watermarkText?: string;
+  /** Footer "Shared with Freedomscan" — always shown (§8.11). */
+  poweredBy: true;
+}
+
+export interface PublicInboxView {
+  name: string;
+  ownerDisplayName: string;
+  expiresAt: string;
+  items: InboxItem[];
+  verification: "none" | "email" | "phone";
+  closed: boolean;
+  closedReason?: "expired" | "full" | "revoked";
+}
+
+export interface HandoffSession {
+  id: string;
+  /** URL encoded in the QR code; opens the app or the browser scanner (apps/portal). */
+  url: string;
+  /** Desktop polls / subscribes with this secret. */
+  secret: string;
+  expiresAt: string;
+}
+
+export type HandoffEvent =
+  | { kind: "connected"; at: string }
+  | { kind: "file"; at: string; fileId: string; fileName: string; pages: number; downloadUrl: string }
+  | { kind: "done"; at: string };
+
+export type AiTaskKind =
+  | "ask"
+  | "summarize"
+  | "translate"
+  | "outline"
+  | "explain"
+  | "compare"
+  | "table_extract"
+  | "hq_convert"
+  | "split_questions"
+  | "suggest_organization"
+  | "draft_reply";
+
+export interface AiScope {
+  kind: "document" | "folder" | "library";
+  id?: string;
+}
+
+export interface AiEstimate {
+  pages: number;
+  remainingThisMonth: number | null;
+  /** True when a sensitive document is in scope and the user must confirm sending to cloud AI (§8.17). */
+  needsSensitiveConsent: boolean;
+  onDevicePossible: boolean;
+}
+
+export interface Citation {
+  documentId: string;
+  title: string;
+  page: number;
+  quote?: string;
+}
+
+export interface AiAnswer {
+  text: string;
+  citations: Citation[];
+  /** Answer is "not found" rather than guessed (§8.17). */
+  notFound: boolean;
+  pagesUsed: number;
+  provider: string;
+  aiGenerated: true;
+}
+
+export interface StorageConnectRequest {
+  kind: StorageKind;
+  /** OAuth authorization code / WebDAV credentials / S3 keys depending on kind. */
+  credentials: Record<string, string>;
+  rootPath?: string;
+}
+
+export interface ImportReport {
+  imported: number;
+  duplicates: number;
+  failed: { fileName: string; reason: string }[];
+}
+
+/** Every route. Request: `params` (path), `query`, `body`. Response: `res`. */
+export interface ApiRoutes {
+  // --- Health & config -------------------------------------------------------
+  "GET /v1/health": { res: { ok: true; region: RegionCode; version: string } };
+  "GET /v1/config": {
+    res: {
+      region: RegionCode;
+      edition: Edition;
+      selfHosted: boolean;
+      loginMethods: LoginMethod[];
+      storageKinds: StorageKind[];
+      plans: PlanPrice[];
+    };
+  };
+
+  // --- Auth & account (§8.20) ---------------------------------------------------
+  "POST /v1/auth/email/start": { body: { email: string; locale?: Locale }; res: { ok: true } };
+  "POST /v1/auth/email/verify": { body: { email: string; code: string; deviceName: string }; res: Session };
+  "POST /v1/auth/sms/start": { body: { phone: string }; res: { ok: true } };
+  "POST /v1/auth/sms/verify": { body: { phone: string; code: string; deviceName: string }; res: Session };
+  "POST /v1/auth/oauth/:provider": {
+    params: { provider: "apple" | "google" | "wechat" };
+    body: { idToken?: string; code?: string; deviceName: string };
+    res: Session;
+  };
+  "POST /v1/auth/passkey/options": { body: { email?: string }; res: { options: unknown; challengeId: string } };
+  "POST /v1/auth/passkey/verify": { body: { challengeId: string; response: unknown; deviceName: string }; res: Session };
+  "POST /v1/auth/logout": { res: { ok: true } };
+  "GET /v1/me": { res: MeResponse };
+  "PATCH /v1/me": { body: { displayName?: string; locale?: Locale; useProfile?: { uses: UseCase[] } }; res: MeResponse };
+  "DELETE /v1/me": { res: { deletionScheduledAt: string } };
+  "GET /v1/devices": { res: Device[] };
+  "DELETE /v1/devices/:id": { params: { id: string }; res: { ok: true } };
+  "GET /v1/plans": { res: PlanPrice[] };
+  "GET /v1/usage": { res: Usage };
+  "POST /v1/billing/checkout": {
+    body: { plan: PlanId; period: "monthly" | "yearly" } | { topUp: "ai_pages_500" };
+    res: { checkoutUrl: string };
+  };
+  "POST /v1/billing/trial": { res: { trialEndsAt: string } };
+
+  // --- Storage (§8.9) ------------------------------------------------------------
+  "GET /v1/storage/targets": { res: StorageTarget[] };
+  "POST /v1/storage/targets": { body: StorageConnectRequest; res: StorageTarget };
+  "PATCH /v1/storage/targets/:id": {
+    params: { id: string };
+    body: Partial<Pick<StorageTarget, "remoteAccessEnabled" | "writeSidecars" | "versionRetention" | "rootPath">>;
+    res: StorageTarget;
+  };
+  "DELETE /v1/storage/targets/:id": { params: { id: string }; res: { ok: true } };
+
+  // --- Library ------------------------------------------------------------------
+  "GET /v1/folders": { res: Folder[] };
+  "POST /v1/folders": { body: { name: string; parentId: string | null; sensitive?: boolean }; res: Folder };
+  "PATCH /v1/folders/:id": {
+    params: { id: string };
+    body: { name?: string; parentId?: string | null; sensitive?: boolean };
+    res: Folder;
+  };
+  "POST /v1/folders/defaults": { body: { uses: UseCase[]; locale: Locale; year: number }; res: Folder[] };
+  "GET /v1/documents": {
+    query: {
+      folderId?: string;
+      tag?: string;
+      type?: DocumentType;
+      needsReview?: boolean;
+      sort?: "document_date" | "captured_at" | "title";
+      cursor?: string;
+      limit?: number;
+    };
+    res: Page<DocumentSummary>;
+  };
+  /** (multipart) parts: `file` = PDF with embedded document.json; optional `meta` = document.json override. */
+  "POST /v1/documents": { body: MultipartBody; res: DocumentDetail };
+  "GET /v1/documents/:id": { params: { id: string }; res: DocumentDetail };
+  "GET /v1/documents/:id/meta": { params: { id: string }; res: DocumentMeta };
+  "PATCH /v1/documents/:id": {
+    params: { id: string };
+    body: { title?: string; folderId?: string; tags?: string[]; fields?: Field[]; type?: DocumentType; reason?: string };
+    res: DocumentDetail;
+  };
+  /** (multipart) new immutable version: `file`, `reason`. */
+  "POST /v1/documents/:id/versions": { params: { id: string }; body: MultipartBody; res: DocumentDetail };
+  "POST /v1/documents/:id/versions/:number/restore": { params: { id: string; number: string }; res: DocumentDetail };
+  /** Returns a short-lived signed URL to the PDF (optionally a specific version). */
+  "GET /v1/documents/:id/file": { params: { id: string }; query: { version?: number }; res: { url: string; expiresAt: string } };
+  "GET /v1/documents/:id/text": { params: { id: string }; res: { pages: { page: number; text: string }[] } };
+  "DELETE /v1/documents/:id": { params: { id: string }; res: { trashedAt: string } };
+  "POST /v1/documents/:id/restore": { params: { id: string }; res: DocumentSummary };
+  "POST /v1/documents/batch": {
+    body: {
+      ids: string[];
+      action: "move" | "tag" | "delete" | "reprocess";
+      folderId?: string;
+      addTags?: string[];
+      removeTags?: string[];
+    };
+    res: { ok: number; failed: string[] };
+  };
+  "GET /v1/trash": { res: DocumentSummary[] };
+  "GET /v1/tags": { res: { name: string; count: number }[] };
+  "GET /v1/search": { query: SearchRequest; res: { hits: SearchHit[]; nextCursor: string | null } };
+  "GET /v1/smart-folders": { res: SmartFolder[] };
+  "POST /v1/smart-folders": { body: { name: string; query: string }; res: SmartFolder };
+  "DELETE /v1/smart-folders/:id": { params: { id: string }; res: { ok: true } };
+  "GET /v1/rules": { res: FilingRule[] };
+  "PUT /v1/rules": { body: FilingRule[]; res: FilingRule[] };
+  "POST /v1/rules/dry-run": { body: { rule: FilingRule }; res: { matches: DocumentSummary[] } };
+  /** (multipart) ZIP or PDFs from another app (§8.21): `files[]`, `source`, `keepOriginalNames`. */
+  "POST /v1/import": { body: MultipartBody; res: ImportReport };
+  "POST /v1/export": { res: { jobId: string } };
+  "GET /v1/export/:jobId": {
+    params: { jobId: string };
+    res: { status: "pending" | "ready" | "failed"; downloadUrl?: string };
+  };
+
+  // --- Study (§8.6) --------------------------------------------------------------
+  "GET /v1/mistakes": { query: { subject?: string; due?: boolean }; res: Mistake[] };
+  "POST /v1/mistakes": { body: Omit<Mistake, "id" | "createdAt" | "status" | "step" | "nextReviewDate">; res: Mistake };
+  "POST /v1/mistakes/:id/review": {
+    params: { id: string };
+    body: { outcome: "again" | "good" | "mastered" };
+    res: Mistake;
+  };
+
+  // --- Reminders (§8.15) ----------------------------------------------------------
+  "GET /v1/reminders": { query: { withinDays?: number }; res: Reminder[] };
+  "PATCH /v1/reminders/:id": {
+    params: { id: string };
+    body: Partial<Pick<Reminder, "enabled" | "leadTimes" | "assigneeAccountIds" | "dueDate">>;
+    res: Reminder;
+  };
+  /** iCalendar feed. Response is text/calendar. */
+  "GET /v1/reminders.ics": { res: string };
+  "GET /v1/notifications": { res: AppNotification[] };
+  "POST /v1/notifications/:id/read": { params: { id: string }; res: { ok: true } };
+  "POST /v1/push-tokens": { body: { token: string; platform: "ios" | "android" | "web" }; res: { ok: true } };
+
+  // --- Profile cards (§8.14) ----------------------------------------------------
+  "GET /v1/profile-cards": { res: ProfileCard[] };
+  "POST /v1/profile-cards": { body: Omit<ProfileCard, "id" | "updatedAt">; res: ProfileCard };
+  "PATCH /v1/profile-cards/:id": { params: { id: string }; body: Partial<Omit<ProfileCard, "id">>; res: ProfileCard };
+  "DELETE /v1/profile-cards/:id": { params: { id: string }; res: { ok: true } };
+
+  // --- Packets (§8.13) -----------------------------------------------------------
+  "GET /v1/packets": { res: Packet[] };
+  "POST /v1/packets": { body: { templateId: string } | { purpose: string; title?: string }; res: Packet };
+  "GET /v1/packets/:id": { params: { id: string }; res: Packet };
+  "POST /v1/packets/:id/refresh": { params: { id: string }; res: Packet };
+  "POST /v1/packets/:id/export": {
+    params: { id: string };
+    body: { method: "preset_export" | "share_link" | "folder"; recipient?: string; presetId?: string; shareExpiresInDays?: number };
+    res: { packet: Packet; downloadUrl?: string; shareLink?: ShareLink; notes: string[] };
+  };
+
+  // --- Share links (§8.11) -------------------------------------------------------
+  "GET /v1/share-links": { res: ShareLink[] };
+  "POST /v1/share-links": { body: ShareLinkCreate; res: ShareLink };
+  "DELETE /v1/share-links/:id": { params: { id: string }; res: { ok: true } };
+  "GET /v1/share-links/:id/access": { params: { id: string }; res: ShareAccessEvent[] };
+
+  // --- Inbox links (§8.12) -------------------------------------------------------
+  "GET /v1/inbox-links": { res: InboxLink[] };
+  "POST /v1/inbox-links": { body: InboxLinkCreate; res: InboxLink };
+  "DELETE /v1/inbox-links/:id": { params: { id: string }; res: { ok: true } };
+  "GET /v1/inbox-links/:id/submissions": { params: { id: string }; res: Submission[] };
+  /** Builds a polite "still missing" message to send by email/SMS/WeChat. */
+  "POST /v1/inbox-links/:id/nudge": { params: { id: string }; body: { submissionId: string }; res: { message: string } };
+
+  // --- Phone → desktop hand-off (§8.2.3) ------------------------------------------
+  "POST /v1/handoff": { res: HandoffSession };
+  /** Server-Sent Events stream of HandoffEvent (`?secret=`). */
+  "GET /v1/handoff/:id/events": { params: { id: string }; query: { secret: string }; res: HandoffEvent[] };
+
+  // --- Family (§8.16) -----------------------------------------------------------
+  "GET /v1/family": { res: Family | null };
+  "POST /v1/family": { res: Family };
+  "POST /v1/family/invites": { body: { emailOrPhone: string; role: FamilyRole }; res: { inviteUrl: string } };
+  "POST /v1/family/join": { body: { inviteToken: string }; res: Family };
+  "PATCH /v1/family/members/:accountId": { params: { accountId: string }; body: { role: FamilyRole }; res: Family };
+  "DELETE /v1/family/members/:accountId": { params: { accountId: string }; res: Family };
+  "PUT /v1/family/shared-folders": { body: { folderIds: string[] }; res: Family };
+  "PUT /v1/family/emergency-access": {
+    body: { trusteeAccountId: string; folderIds: string[]; waitingDays: number } | null;
+    res: Family;
+  };
+  "POST /v1/family/emergency-access/request": { body: { ownerAccountId: string }; res: Family };
+  "POST /v1/family/emergency-access/decide": { body: { trusteeAccountId: string; decision: "deny" | "revoke" }; res: Family };
+
+  // --- Built-in AI (§8.17) --------------------------------------------------------
+  "POST /v1/ai/estimate": { body: { task: AiTaskKind; scope: AiScope; targetLanguage?: string }; res: AiEstimate };
+  "POST /v1/ai/ask": {
+    body: { scope: AiScope; question: string; consentSensitive?: boolean; locale?: Locale };
+    res: AiAnswer;
+  };
+  "POST /v1/ai/tasks": {
+    body: {
+      task: Exclude<AiTaskKind, "ask">;
+      scope: AiScope;
+      targetLanguage?: string;
+      consentSensitive?: boolean;
+      saveAsDocument?: boolean;
+    };
+    res: { text: string; documentId?: string; pagesUsed: number; provider: string; aiGenerated: true };
+  };
+
+  // --- AI connections / remote MCP management (§8.18) --------------------------------
+  "GET /v1/ai/clients": { res: (AiClient & { grant: AiGrant; callsToday: number })[] };
+  "PUT /v1/ai/clients/:id/grant": {
+    params: { id: string };
+    body: Omit<AiGrant, "clientId" | "updatedAt" | "expiresAt"> & { duration: GrantDuration };
+    res: AiGrant;
+  };
+  "DELETE /v1/ai/clients/:id": { params: { id: string }; res: { ok: true } };
+  /** "Revoke all authorizations" (§13.11). */
+  "DELETE /v1/ai/clients": { res: { revoked: number } };
+  "GET /v1/audit": { query: { clientId?: string; cursor?: string }; res: Page<AuditEvent> };
+  "GET /v1/proposals": { query: { status?: Proposal["status"] }; res: Proposal[] };
+  "POST /v1/proposals/:id/approve": { params: { id: string }; res: Proposal };
+  "POST /v1/proposals/:id/reject": { params: { id: string }; res: Proposal };
+
+  // --- Public, no account (apps/portal) -------------------------------------------------
+  "GET /v1/public/share/:token": { params: { token: string }; res: PublicShareView };
+  "POST /v1/public/share/:token/unlock": {
+    params: { token: string };
+    body: { password?: string; extractionCode?: string; email?: string; emailCode?: string };
+    res: PublicShareView;
+  };
+  "POST /v1/public/share/:token/report": { params: { token: string }; body: { reason: string }; res: { ok: true } };
+  "GET /v1/public/inbox/:token": { params: { token: string }; res: PublicInboxView };
+  "POST /v1/public/inbox/:token/verify/start": {
+    params: { token: string };
+    body: { email?: string; phone?: string };
+    res: { ok: true };
+  };
+  "POST /v1/public/inbox/:token/submissions": {
+    params: { token: string };
+    body: { senderName: string; email?: string; phone?: string; verificationCode?: string };
+    res: { submissionId: string; uploadToken: string };
+  };
+  /** (multipart) `file`, `itemId`; header `X-Upload-Token`. */
+  "POST /v1/public/inbox/:token/submissions/:submissionId/files": {
+    params: { token: string; submissionId: string };
+    body: MultipartBody;
+    res: Submission;
+  };
+  "POST /v1/public/inbox/:token/submissions/:submissionId/submit": {
+    params: { token: string; submissionId: string };
+    body: { sendCopyTo?: string };
+    res: Submission;
+  };
+  "GET /v1/public/handoff/:id": { params: { id: string }; res: { valid: boolean; expiresAt: string } };
+  /** (multipart) `file` (PDF or JPEG); the phone side of "scan with phone". */
+  "POST /v1/public/handoff/:id/files": { params: { id: string }; body: MultipartBody; res: { fileId: string } };
+  "POST /v1/public/handoff/:id/done": { params: { id: string }; res: { ok: true } };
+}
+
+export type RouteKey = keyof ApiRoutes;
+type Get<R, K extends string> = R extends Record<K, infer V> ? V : never;
+export type RouteParams<K extends RouteKey> = Get<ApiRoutes[K], "params">;
+export type RouteQuery<K extends RouteKey> = Get<ApiRoutes[K], "query">;
+export type RouteBody<K extends RouteKey> = Get<ApiRoutes[K], "body">;
+export type RouteResponse<K extends RouteKey> = ApiRoutes[K] extends { res: infer R } ? R : never;
+
+/** Splits "GET /v1/documents/:id" into method + path template. */
+export function splitRouteKey(key: RouteKey): { method: string; path: string } {
+  const i = key.indexOf(" ");
+  return { method: key.slice(0, i), path: key.slice(i + 1) };
+}
+
+/** Fills `:param` placeholders. Throws if a param is missing. */
+export function buildPath(template: string, params: Record<string, string | number> = {}): string {
+  return template.replace(/:([A-Za-z]+)/g, (_, name: string) => {
+    const v = params[name];
+    if (v === undefined) throw new Error(`missing path param :${name}`);
+    return encodeURIComponent(String(v));
+  });
+}
+
+/** Re-exported for clients that build capture flows. */
+export type { CaptureMode };

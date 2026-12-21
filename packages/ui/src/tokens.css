@@ -1,0 +1,145 @@
+/* Freedomscan design tokens (§12). Import once: `import "@freedomscan/ui/tokens.css"`.
+   Theme: follows the OS; force with <html data-theme="light|dark">. */
+:root {
+  --fs-primary: #3b5bdb;
+  --fs-primary-pressed: #364fc7;
+  --fs-primary-strong: #4c6ef5; /* large elements only, not small text */
+  --fs-primary-subtle: #edf2ff;
+  --fs-on-primary: #ffffff;
+
+  --fs-bg: #ffffff;
+  --fs-bg-secondary: #f8f9fa;
+  --fs-surface: #ffffff;
+  --fs-elevated: #ffffff;
+  --fs-border: #e9ecef;
+  --fs-border-strong: #dee2e6;
+  --fs-text: #212529;
+  --fs-text-secondary: #495057;
+  --fs-text-disabled: #adb5bd;
+
+  --fs-success: #1e6b2e;
+  --fs-success-bg: #ebfbee;
+  --fs-warning: #92400e;
+  --fs-warning-bg: #fff4e6;
+  --fs-danger: #c92a2a;
+  --fs-danger-bg: #fff5f5;
+  --fs-focus: #4c6ef5;
+
+  --fs-font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "PingFang SC", "PingFang TC",
+    "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Yu Gothic", "Apple SD Gothic Neo", "Malgun Gothic",
+    "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", sans-serif;
+  --fs-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --fs-text-large-title: 700 28px/34px var(--fs-font);
+  --fs-text-title: 600 22px/28px var(--fs-font);
+  --fs-text-headline: 600 17px/24px var(--fs-font);
+  --fs-text-body: 400 16px/24px var(--fs-font);
+  --fs-text-secondary-size: 400 15px/22px var(--fs-font);
+  --fs-text-footnote: 400 13px/18px var(--fs-font);
+  --fs-text-label: 500 12px/16px var(--fs-font);
+
+  --fs-space-1: 2px;
+  --fs-space-2: 4px;
+  --fs-space-3: 8px;
+  --fs-space-4: 12px;
+  --fs-space-5: 16px;
+  --fs-space-6: 20px;
+  --fs-space-7: 24px;
+  --fs-space-8: 32px;
+  --fs-space-9: 40px;
+  --fs-space-10: 48px;
+  --fs-space-11: 64px;
+
+  --fs-radius-sm: 6px;
+  --fs-radius-md: 10px;
+  --fs-radius-lg: 16px;
+  --fs-radius-full: 9999px;
+  --fs-shadow-floating: 0 2px 8px rgba(0, 0, 0, 0.08);
+
+  --fs-sidebar-width: 240px;
+  --fs-list-width: 360px;
+  --fs-info-width: 320px;
+  --fs-content-max: 1200px;
+  --fs-page-margin: 32px;
+  --fs-button-height: 40px;
+
+  --fs-duration-micro: 120ms;
+  --fs-duration: 200ms;
+  --fs-duration-panel: 300ms;
+  --fs-ease: cubic-bezier(0.2, 0, 0, 1);
+
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --fs-primary: #748ffc;
+    --fs-primary-pressed: #91a7ff;
+    --fs-primary-strong: #748ffc;
+    --fs-primary-subtle: #1f2a4d;
+    --fs-on-primary: #101113;
+    --fs-bg: #101113;
+    --fs-bg-secondary: #101113;
+    --fs-surface: #1a1b1e;
+    --fs-elevated: #25262b;
+    --fs-border: #2c2e33;
+    --fs-border-strong: #2c2e33;
+    --fs-text: #f1f3f5;
+    --fs-text-secondary: #adb5bd;
+    --fs-text-disabled: #5c5f66;
+    --fs-success: #69db7c;
+    --fs-success-bg: #16261a;
+    --fs-warning: #ffc078;
+    --fs-warning-bg: #2b2116;
+    --fs-danger: #ff8787;
+    --fs-danger-bg: #2c1a1a;
+    --fs-focus: #748ffc;
+    --fs-shadow-floating: none;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --fs-primary: #748ffc;
+  --fs-primary-pressed: #91a7ff;
+  --fs-primary-strong: #748ffc;
+  --fs-primary-subtle: #1f2a4d;
+  --fs-on-primary: #101113;
+  --fs-bg: #101113;
+  --fs-bg-secondary: #101113;
+  --fs-surface: #1a1b1e;
+  --fs-elevated: #25262b;
+  --fs-border: #2c2e33;
+  --fs-border-strong: #2c2e33;
+  --fs-text: #f1f3f5;
+  --fs-text-secondary: #adb5bd;
+  --fs-text-disabled: #5c5f66;
+  --fs-success: #69db7c;
+  --fs-success-bg: #16261a;
+  --fs-warning: #ffc078;
+  --fs-warning-bg: #2b2116;
+  --fs-danger: #ff8787;
+  --fs-danger-bg: #2c1a1a;
+  --fs-focus: #748ffc;
+  --fs-shadow-floating: none;
+  color-scheme: dark;
+}
+
+/* CJK body text needs ≥1.5 line height (§12.3). */
+:lang(zh), :lang(ja), :lang(ko) {
+  --fs-text-body: 400 16px/26px var(--fs-font);
+}
+
+/* Focus ring (§12.8): primary-500, 2px, 2px offset. */
+:focus-visible {
+  outline: 2px solid var(--fs-focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --fs-duration-micro: 0ms;
+    --fs-duration: 0ms;
+    --fs-duration-panel: 0ms;
+  }
+}

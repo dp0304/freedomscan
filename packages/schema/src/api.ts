@@ -220,6 +220,15 @@ export interface StorageConnectRequest {
   rootPath?: string;
 }
 
+export interface SyncChange {
+  documentId: string;
+  kind: "upsert" | "trash" | "restore" | "purge";
+  versionNumber: number;
+  folderPath: string;
+  title: string;
+  at: string;
+}
+
 export interface ImportReport {
   imported: number;
   duplicates: number;
@@ -324,6 +333,11 @@ export interface ApiRoutes {
       removeTags?: string[];
     };
     res: { ok: number; failed: string[] };
+  };
+  /** Change feed for clients that sync with Freedomscan Cloud / a self-hosted server (§8.9.3). */
+  "GET /v1/sync/changes": {
+    query: { cursor?: string; limit?: number };
+    res: { changes: SyncChange[]; cursor: string; hasMore: boolean };
   };
   "GET /v1/trash": { res: DocumentSummary[] };
   "GET /v1/tags": { res: { name: string; count: number }[] };

@@ -8,17 +8,29 @@
   "exports": {
     ".": "./src/index.ts",
     "./tokens": "./src/tokens.ts",
-    "./tokens.css": "./src/tokens.css"
+    "./tokens.css": "./src/tokens.css",
+    "./components.css": "./src/components.css"
   },
-  "sideEffects": ["*.css"],
+  "sideEffects": [
+    "*.css"
+  ],
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run --maxWorkers=2 --passWithNoTests"
+    "test": "vitest run --maxWorkers=2"
   },
   "dependencies": {
     "@freedomscan/schema": "workspace:*"
   },
   "peerDependencies": {
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.15",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "happy-dom": "21.0.4",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   }

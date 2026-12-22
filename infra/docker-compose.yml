@@ -1,0 +1,33 @@
+# Freedomscan server, self-hosted.  Quick start (from this folder):
+#   cp .env.example .env   # then edit PUBLIC_BASE_URL, mail, keys …
+#   docker compose up -d --build
+#   curl http://localhost:8787/v1/health
+#
+# Data (SQLite database, encrypted files, generated keys) lives in the `freedomscan-data` volume.
+# Back up the whole volume; files can't be decrypted without DATA_DIR/keys (or DATA_ENCRYPTION_KEY).
+
+name: freedomscan
+
+services:
+  server:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+    image: freedomscan/server:local
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+    ports:
+      - "${FREEDOMSCAN_PORT:-8787}:8787"
+    volumes:
+      - freedomscan-data:/data
+    stop_grace_period: 30s
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  freedomscan-data:

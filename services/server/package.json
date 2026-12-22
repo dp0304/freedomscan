@@ -6,6 +6,9 @@
   "license": "AGPL-3.0-only",
   "description": "Freedomscan API server: accounts, cloud storage, index & search, links, family, plans, AI gateway, remote MCP. One deployment = one region. Self-hostable.",
   "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "node dist/main.js",
+    "build": "node build.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --maxWorkers=2 --passWithNoTests"
   },
@@ -19,6 +22,10 @@
     "@freedomscan/schema": "workspace:*",
     "@freedomscan/sync": "workspace:*",
     "@hono/node-server": "latest",
-    "hono": "5.0.4"
+    "hono": "5.0.4",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }

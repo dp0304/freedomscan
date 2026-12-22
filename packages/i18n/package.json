@@ -6,11 +6,14 @@
   "license": "AGPL-3.0-only",
   "description": "10 UI locales, shared domain-term catalogs, formatting helpers.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./core": "./src/core.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --maxWorkers=2 --passWithNoTests"
   },
-  "dependencies": { "@freedomscan/schema": "workspace:*" }
+  "dependencies": {
+    "@freedomscan/schema": "workspace:*"
+  }
 }

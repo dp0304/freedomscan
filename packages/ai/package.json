@@ -12,5 +12,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --maxWorkers=2 --passWithNoTests"
   },
-  "dependencies": { "@freedomscan/schema": "workspace:*" }
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.23.0",
+    "@freedomscan/schema": "workspace:*"
+  }
 }

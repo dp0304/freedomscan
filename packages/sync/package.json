@@ -12,5 +12,11 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --maxWorkers=2 --passWithNoTests"
   },
-  "dependencies": { "@freedomscan/schema": "workspace:*" }
+  "dependencies": {
+    "@freedomscan/schema": "workspace:*",
+    "fflate": "^0.8.4"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5"
+  }
 }

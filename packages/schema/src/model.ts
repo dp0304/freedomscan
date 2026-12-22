@@ -391,7 +391,12 @@ export const PacketRequirement = z.object({
   ageField: z.string().optional(),
   required: z.boolean(),
   suggestedMode: CaptureMode.optional(),
-  /** Alternative groups: e.g. I-9 "List A" OR ("List B" AND "List C"). Same group id = alternatives. */
+  /**
+   * Alternatives, written `group` or `group/option`. Requirements with the same `group` (the part
+   * before "/") are alternatives: the group is met when ONE option is met. All requirements sharing
+   * the same `group/option` must be met together. Example, I-9: "List A" = `i9/a`; "List B" and
+   * "List C" = `i9/bc` (both needed). Requirements without `anyOfGroup` are always needed if `required`.
+   */
   anyOfGroup: z.string().optional(),
   notes: z.string().optional(),
 });
@@ -593,6 +598,8 @@ export type Member = z.infer<typeof Member>;
 
 export const EmergencyAccess = z.object({
   trusteeAccountId: Id,
+  /** Present when the caller is the trustee (entries granted to them by other owners). */
+  ownerAccountId: Id.optional(),
   folderIds: z.array(Id),
   waitingDays: z.int().min(0).default(7),
   request: z
@@ -726,6 +733,8 @@ export const NotificationKind = z.enum([
   "storage_almost_full",
   "ai_quota_almost_used",
   "family_new_document",
+  "emergency_access_requested",
+  "emergency_access_granted",
   "auto_renew_notice",
   "cold_storage_warning",
   "weekly_digest",

@@ -1,4 +1,4 @@
-import type { Edition, Locale, Page, RegionCode, UseCase } from "./common.ts";
+import type { Edition, Locale, Page, Platform, RegionCode, UseCase } from "./common.ts";
 import type { CaptureMode, DocumentMeta, DocumentType, Field } from "./document.ts";
 import type { FieldFilter } from "./mcp.ts";
 import type {
@@ -35,7 +35,7 @@ import type {
 } from "./model.ts";
 
 /**
- * REST API contract between clients (apps/web, apps/mobile, apps/portal) and services/server.
+ * REST API contract between clients (apps/web, apps/portal, the iOS and Android apps) and services/server.
  *
  * - Keys are `"<METHOD> <path>"`; `:param` segments are path params.
  * - Authenticated routes use `Authorization: Bearer <sessionToken>`.
@@ -45,6 +45,11 @@ import type {
  * - Each deployment serves exactly ONE region (intl-us, intl-eu or cn) — editions never mix.
  */
 
+/**
+ * Conventions: a feature this server does not offer answers 501 with code `internal` and
+ * `details.feature`; storage full is 507 `quota_exceeded`; an action that needs the user's separate
+ * consent for sensitive data answers 403 `forbidden` with `details.reason: "sensitive_consent_required"`.
+ */
 export type ApiErrorCode =
   | "unauthorized"
   | "forbidden"
@@ -109,6 +114,8 @@ export interface PlanPrice {
   /** Minor units (cents / fen). */
   monthly: number | null;
   yearly: number | null;
+  /** Not final yet (e.g. a region whose prices still need sign-off); show it as indicative. */
+  placeholder?: boolean;
 }
 
 export interface ShareLinkCreate {
@@ -227,6 +234,10 @@ export interface SyncChange {
   folderPath: string;
   title: string;
   at: string;
+  /** PDF file name inside `folderPath`, so clients can fetch and verify it. */
+  fileName?: string;
+  /** Size of the current PDF version in bytes (absent for trash/purge). */
+  sizeBytes?: number;
 }
 
 export interface ImportReport {
@@ -252,16 +263,16 @@ export interface ApiRoutes {
 
   // --- Auth & account (§8.20) ---------------------------------------------------
   "POST /v1/auth/email/start": { body: { email: string; locale?: Locale }; res: { ok: true } };
-  "POST /v1/auth/email/verify": { body: { email: string; code: string; deviceName: string }; res: Session };
+  "POST /v1/auth/email/verify": { body: { email: string; code: string; deviceName: string; platform?: Platform }; res: Session };
   "POST /v1/auth/sms/start": { body: { phone: string }; res: { ok: true } };
-  "POST /v1/auth/sms/verify": { body: { phone: string; code: string; deviceName: string }; res: Session };
+  "POST /v1/auth/sms/verify": { body: { phone: string; code: string; deviceName: string; platform?: Platform }; res: Session };
   "POST /v1/auth/oauth/:provider": {
     params: { provider: "apple" | "google" | "wechat" };
-    body: { idToken?: string; code?: string; deviceName: string };
+    body: { idToken?: string; code?: string; deviceName: string; platform?: Platform };
     res: Session;
   };
   "POST /v1/auth/passkey/options": { body: { email?: string }; res: { options: unknown; challengeId: string } };
-  "POST /v1/auth/passkey/verify": { body: { challengeId: string; response: unknown; deviceName: string }; res: Session };
+  "POST /v1/auth/passkey/verify": { body: { challengeId: string; response: unknown; deviceName: string; platform?: Platform }; res: Session };
   "POST /v1/auth/logout": { res: { ok: true } };
   "GET /v1/me": { res: MeResponse };
   "PATCH /v1/me": { body: { displayName?: string; locale?: Locale; useProfile?: { uses: UseCase[] } }; res: MeResponse };
@@ -308,6 +319,10 @@ export interface ApiRoutes {
     res: Page<DocumentSummary>;
   };
   /** (multipart) parts: `file` = PDF with embedded document.json; optional `meta` = document.json override. */
+  /**
+   * Multipart parts: `file` (the PDF, required); `meta` (JSON `{ title?, folderId? }`, sent by the sync
+   * provider); optional server hints `text` (OCR text), `folderId`, `applyRules` ("true"/"false"), `label`.
+   */
   "POST /v1/documents": { body: MultipartBody; res: DocumentDetail };
   "GET /v1/documents/:id": { params: { id: string }; res: DocumentDetail };
   "GET /v1/documents/:id/meta": { params: { id: string }; res: DocumentMeta };
@@ -317,6 +332,10 @@ export interface ApiRoutes {
     res: DocumentDetail;
   };
   /** (multipart) new immutable version: `file`, `reason`. */
+  /**
+   * Send `If-Match: "<versionNumber>"` (the version the client edited). A stale version gets 409 `conflict`;
+   * the response carries `ETag: "<new versionNumber>"`.
+   */
   "POST /v1/documents/:id/versions": { params: { id: string }; body: MultipartBody; res: DocumentDetail };
   "POST /v1/documents/:id/versions/:number/restore": { params: { id: string; number: string }; res: DocumentDetail };
   /** Returns a short-lived signed URL to the PDF (optionally a specific version). */
@@ -340,6 +359,8 @@ export interface ApiRoutes {
     res: { changes: SyncChange[]; cursor: string; hasMore: boolean };
   };
   "GET /v1/trash": { res: DocumentSummary[] };
+  /** Permanently delete one trashed document now (instead of waiting 30 days). */
+  "DELETE /v1/trash/:id": { params: { id: string }; res: { ok: true } };
   "GET /v1/tags": { res: { name: string; count: number }[] };
   "GET /v1/search": { query: SearchRequest; res: { hits: SearchHit[]; nextCursor: string | null } };
   "GET /v1/smart-folders": { res: SmartFolder[] };
@@ -388,6 +409,7 @@ export interface ApiRoutes {
   "GET /v1/packets": { res: Packet[] };
   "POST /v1/packets": { body: { templateId: string } | { purpose: string; title?: string }; res: Packet };
   "GET /v1/packets/:id": { params: { id: string }; res: Packet };
+  "DELETE /v1/packets/:id": { params: { id: string }; res: { ok: true } };
   "POST /v1/packets/:id/refresh": { params: { id: string }; res: Packet };
   "POST /v1/packets/:id/export": {
     params: { id: string };
@@ -410,6 +432,11 @@ export interface ApiRoutes {
   "POST /v1/inbox-links/:id/nudge": { params: { id: string }; body: { submissionId: string }; res: { message: string } };
 
   // --- Phone → desktop hand-off (§8.2.3) ------------------------------------------
+  /**
+   * Works WITHOUT sign-in for one-time use (§8.2.3 "只用一次時不需要帳號"): anonymous sessions are
+   * short-lived, single-use and rate-limited per IP; only the holder of `secret` can read events and
+   * download files. A signed-in caller may also have received files saved into the library.
+   */
   "POST /v1/handoff": { res: HandoffSession };
   /** Server-Sent Events stream of HandoffEvent (`?secret=`). */
   "GET /v1/handoff/:id/events": { params: { id: string }; query: { secret: string }; res: HandoffEvent[] };

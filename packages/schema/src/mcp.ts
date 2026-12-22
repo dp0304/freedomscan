@@ -176,6 +176,13 @@ export interface GetDocumentOutput {
   /** Valid for 10 minutes. */
   pdfUrl?: string;
   pdfUrlExpiresAt?: string;
+  /** Text was cut to keep the response small; continue with `pageFrom = nextPageFrom`. */
+  truncated?: boolean;
+  nextPageFrom?: number;
+  /** Sensitive field values (ID numbers, account numbers…) were masked as `•••• 1234`. */
+  sensitiveValuesMasked?: boolean;
+  /** Why `pdfUrl` was not given (e.g. the PDF shows sensitive numbers this AI may not see). */
+  pdfUrlWithheld?: string;
 }
 
 export interface FolderOutput {
@@ -207,6 +214,8 @@ export interface CreatePacketOutput {
   packetId: string;
   title: string;
   items: { label: string; status: "found" | "missing" | "expired" | "partial"; documentIds: string[] }[];
+  /** Caveat for the AI, e.g. only documents this AI may read were considered. */
+  note?: string;
 }
 
 export const McpAuditDetail = z.object({ tool: z.string(), at: IsoDateTime, documentIds: z.array(Id) });

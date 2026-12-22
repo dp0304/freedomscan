@@ -214,6 +214,8 @@ export const SENSITIVE_DOCUMENT_TYPES: ReadonlySet<DocumentType> = new Set<Docum
   "medical_record",
   "bank_statement",
   "insurance_card",
+  // Filed into the sensitive "insurance" folder by default (App. A); stays sensitive if moved.
+  "insurance_policy",
 ]);
 
 export const Sensitivity = z.enum(["normal", "sensitive"]);
@@ -415,11 +417,20 @@ export const SYSTEM_SUBDIRS = {
   thumbnails: `${SYSTEM_DIR}/thumbnails`,
   settings: `${SYSTEM_DIR}/settings`,
   trash: `${SYSTEM_DIR}/trash`,
+  /** Staging area for verified uploads (sync); safe to delete. */
+  tmp: `${SYSTEM_DIR}/tmp`,
 } as const;
 
 /** Content of `.freedomscan/README.txt` (§7.3), per locale fallback to en. */
-export const SYSTEM_DIR_README: Partial<Record<Locale, string>> & { en: string } = {
+export const SYSTEM_DIR_README: Record<Locale, string> = {
   en: "This is a system folder. Please do not modify it by hand. If deleted, the index will be rebuilt, but version history will be lost.",
   "zh-Hant": "這是系統資料夾，請勿手動修改。刪除後索引會重建，但版本紀錄會遺失。",
   "zh-Hans": "这是系统文件夹，请勿手动修改。删除后索引会重建，但版本记录会丢失。",
+  ja: "これはシステムフォルダーです。手動で変更しないでください。削除するとインデックスは作り直されますが、バージョン履歴は失われます。",
+  ko: "시스템 폴더입니다. 직접 수정하지 마세요. 삭제하면 색인은 다시 만들어지지만 버전 기록은 사라집니다.",
+  es: "Esta es una carpeta del sistema. No la modifiques a mano. Si la eliminas, el índice se volverá a crear, pero se perderá el historial de versiones.",
+  pt: "Esta é uma pasta do sistema. Não a altere manualmente. Se for apagada, o índice será recriado, mas o histórico de versões será perdido.",
+  fr: "Ceci est un dossier système. Ne le modifiez pas à la main. S’il est supprimé, l’index sera reconstruit, mais l’historique des versions sera perdu.",
+  de: "Dies ist ein Systemordner. Bitte nicht von Hand ändern. Wird er gelöscht, wird der Index neu aufgebaut, aber der Versionsverlauf geht verloren.",
+  it: "Questa è una cartella di sistema. Non modificarla a mano. Se viene eliminata, l’indice verrà ricostruito, ma la cronologia delle versioni andrà persa.",
 };

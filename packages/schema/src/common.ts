@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { EDITIONS, LOCALES, REGION_CODES } from "./values.ts";
+
+export { EDITIONS, LOCALES, REGION_CODES, editionOf } from "./values.ts";
 
 /**
  * Common primitives shared by every Freedomscan package.
@@ -21,20 +24,16 @@ export type IsoDateTime = z.infer<typeof IsoDateTime>;
  * Two completely separate editions (decision #5, #22). Accounts/data never mix.
  * International data residency is chosen at sign-up (US or EU).
  */
-export const Edition = z.enum(["intl", "cn"]);
+export const Edition = z.enum(EDITIONS);
 export type Edition = z.infer<typeof Edition>;
 
-export const RegionCode = z.enum(["intl-us", "intl-eu", "cn"]);
+export const RegionCode = z.enum(REGION_CODES);
 export type RegionCode = z.infer<typeof RegionCode>;
 
-export function editionOf(region: RegionCode): Edition {
-  return region === "cn" ? "cn" : "intl";
-}
 
 /** The 10 UI languages of the international edition (§4.3, decision #21). CN edition: zh-Hans (+ en). */
-export const Locale = z.enum(["en", "zh-Hans", "zh-Hant", "ja", "ko", "es", "pt", "fr", "de", "it"]);
+export const Locale = z.enum(LOCALES);
 export type Locale = z.infer<typeof Locale>;
-export const LOCALES = Locale.options;
 
 /** First-run "what do you use it for" choices (§3.1). */
 export const UseCase = z.enum(["study", "work", "household", "applications"]);

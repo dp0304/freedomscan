@@ -1,0 +1,21 @@
+{
+  "name": "Freedomscan",
+  "short_name": "Freedomscan",
+  "description": "Every scanner feature, free. Your documents, wherever you choose to keep them.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#3B5BDB",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/icon-maskable.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Search", "url": "/search" },
+    { "name": "Tools", "url": "/tools" }
+  ],
+  "file_handlers": [
+    { "action": "/?import=1", "accept": { "application/pdf": [".pdf"], "image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"] } }
+  ]
+}

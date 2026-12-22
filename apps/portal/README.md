@@ -1,0 +1,126 @@
+# @freedomscan/portal
+
+The public, no-login pages people open from a link on their phone. No account and no app install.
+They have to work on low-end phones, over bad connections, and in in-app browsers such as WeChat.
+
+| Route        | Who opens it                          | What it does                                                             | Design doc     |
+| ------------ | ------------------------------------- | ------------------------------------------------------------------------ | -------------- |
+| `/r/:token`  | Someone asked to send documents       | Checklist → scan or upload each item → review → verify → send → done     | §8.12, §13.13  |
+| `/s/:token`  | Someone a document was shared with    | Lock screen (password, extraction code or email code) → PDF reader       | §8.11          |
+| `/h/:id`     | The owner, scanning with their phone  | Scan pages → send them to the computer that showed the QR code → finish  | §8.2.3         |
+| `/`          | n/a                                   | What this site is (production), or an index of every demo state (demo)   | n/a            |
+
+## Run
+
+```sh
+pnpm --filter @freedomscan/portal dev        # http://localhost:5175 (demo mode unless VITE_API_BASE_URL is set)
+pnpm --filter @freedomscan/portal test       # vitest + happy-dom, --maxWorkers=2
+pnpm --filter @freedomscan/portal typecheck
+pnpm --filter @freedomscan/portal build      # vite build, then scripts/size.mjs prints per-route download size
+pnpm --filter @freedomscan/portal preview
+```
+
+### Environment (build time)
+
+| Variable             | Meaning                                                                                         |
+| -------------------- | ----------------------------------------------------------------------------------------------- |
+| `VITE_API_BASE_URL`  | API origin, e.g. `https://api.freedomscan.app`. If unset, the portal runs in **demo mode**.     |
+| `VITE_REGION`        | `intl-us` (default), `intl-eu` or `cn`. `cn` is the China edition (zh-Hans, phone verification, extraction codes, ICP footer). |
+| `VITE_SITE_URL`      | Marketing site for the footer CTA (default `https://freedomscan.app`, none for CN).             |
+| `VITE_PRIVACY_URL`   | Privacy policy link (default `<site>/privacy`).                                                 |
+| `VITE_ICP_NUMBER`    | CN only: ICP filing number shown in the footer, linked to beian.miit.gov.cn.                    |
+| `VITE_DISABLE_DEMO`  | `true` stops `?demo=1` from working on a production build.                                      |
+
+## Demo mode
+
+Demo mode turns on when no API is configured, or when `?demo=1` is in the URL (unless the build sets `VITE_DISABLE_DEMO`).
+In demo mode an in-memory fixture API (`src/api/demo.ts`) answers every call and nothing leaves the page.
+The fixtures are localized. `?lang=en|zh-Hant|zh-Hans` sets the language and `?region=cn` previews the CN edition.
+Open `/?demo=1` to get a list of every link below.
+
+- **Inbox** `/r/…`: `demo` (no verification on intl, phone on CN), `demo-verify` (email code on intl, SMS on CN), `demo-flaky` (the first upload of each file fails, then the retry succeeds), `demo-expired`, `demo-full`, `demo-revoked`, `demo-missing`
+- **Share** `/s/…`: `demo` (open on intl, extraction code on CN), `demo-password`, `demo-code`, `demo-email`, `demo-viewonly` (download off, watermark), `demo-expired`, `demo-missing`
+- **Hand-off** `/h/…`: `demo`, `demo-expired`
+- **Secrets**: password `1234`, extraction code `AB12` (it can also come in the link as `?pwd=AB12`), email or SMS code `123456`
+
+## How it works
+
+- **Boot** (`main.tsx`, `boot.ts`, `App.tsx`). The entry chunk holds React and the shell. Three things load in parallel: the route's page chunk, the portal catalogs (`i18n/load.ts`) and, in demo mode only, the fixtures. Everything else loads lazily: the camera view, the edge-detection Web Worker, pdf.js and its worker, `@freedomscan/pdf`, and `@freedomscan/i18n`.
+- **Local first** (§8.12). Scans stay on the phone and nothing is uploaded until the sender taps Send. Each item's pages are turned into one PDF when the sender confirms that item. `inbox/submission.ts` then creates the submission, uploads each file (XHR with progress, stall timeout, retries with backoff, `Retry-After`, and a wait for `online`), and submits. It records a checkpoint after every file, so "Try again" resumes where it stopped instead of starting over.
+- **Camera** (`capture/`). `getUserMedia` runs a preview. About 5 times a second a downscaled frame goes to `@freedomscan/imaging.detectDocument` in a Web Worker (it runs inline if the Worker can't start), and the result is drawn as an SVG overlay. Auto-capture fires after about 0.5 s of stability (`isStable`). There is also a manual shutter. The captured frame then goes through `warpPerspective` and `applyFilter("auto")`. The fallback is `<input type=file capture=environment>`, and photos taken that way get the same cleanup. Each item has thumbnails with retake and delete (delete can be undone), and a per-item page limit.
+- **Library guards**. If a library call throws "not implemented" or keeps failing, the app falls back instead of breaking:
+  - imaging off: manual capture, and photos are sent as taken
+  - `imagesToPdf` off: each page is sent as a JPEG
+  - `@freedomscan/i18n` off: the built-in ICU-lite formatter is used, which produces the same output
+- **Share viewer**. Uses the legacy build of pdf.js, because older WebViews lack the newer JS features the modern build needs. Its cmaps, fonts and wasm are self-hosted under `/pdfjs/` and no CDN is used. Pages render lazily with a text layer. Download is shown only when the share allows it, and a watermark overlay is drawn when the share has one. The "Shared with Freedomscan" footer and a report form are always present.
+- **i18n**. Catalogs are complete for en, zh-Hant and zh-Hans (`src/i18n/messages`), and other languages fall back to en. Tests check that every key and placeholder matches across the three catalogs. The first paint uses the built-in formatter. `@freedomscan/i18n/core` (no catalogs; the portal passes its own messages) loads when the browser is idle and then takes over. It is kept off the critical path; it costs about 40 KB gzip, most of it zod pulled in through `@freedomscan/schema`.
+- **CN edition** (§9.4–9.5):
+  - zh-Hans by default
+  - a PIPL consent screen before scanning, with a separate tick for sensitive personal information
+  - phone verification
+  - extraction-code shares
+  - the ICP number in the footer
+- **Accessibility and design** (§12):
+  - plain CSS on `@freedomscan/ui/tokens.css`, with light and dark themes
+  - touch targets of 48 px or more, and 17 px inputs so iOS doesn't zoom
+  - status is always shown with an icon and text, never with color alone
+  - focus moves to the new heading on every step
+  - phone Back goes back one step, using history entries
+  - fades only when the user prefers reduced motion, and forced-colors support
+
+## Bundle size (from `pnpm build`)
+
+These are the initial downloads per route: entry, catalogs and page chunk.
+
+| Route | JS | CSS |
+| --- | --- | --- |
+| inbox | 307.7 KB raw (99.3 KB gzip) | 4.8 KB gzip |
+| share | 281.3 KB raw (89.9 KB gzip) | 4.8 KB gzip |
+| hand-off | 291.1 KB raw (94.1 KB gzip) | 4.8 KB gzip |
+
+React + react-dom account for about 60 KB gzip of each figure.
+
+These load later, only when needed (gzip):
+
+| Chunk | Size | When it loads |
+| --- | --- | --- |
+| camera view | 2.6 KB | when the camera opens |
+| detection worker | 59 KB | with the camera |
+| pdf.js | 159 KB | after a share is unlocked |
+| pdf.js worker | 387 KB | after a share is unlocked |
+| `@freedomscan/pdf` | 305 KB | prefetched while the sender scans |
+| `@freedomscan/i18n/core` | ~40 KB | when the browser is idle |
+
+`scripts/size.mjs` warns if a route goes over 120 KB gzip, or if zod or pdf.js ends up in an initial chunk.
+
+## Deploying
+
+- **SPA fallback**: serve `index.html` for `/r/*`, `/s/*` and `/h/*`.
+- **Caching**: cache `/assets/*` and `/pdfjs/*` as immutable.
+- **Headers**: send `Referrer-Policy: no-referrer` and `X-Robots-Tag: noindex`. The page sets both as meta tags as well.
+- **Suggested CSP**: `default-src 'self'; connect-src 'self' <api>; img-src 'self' blob: data:; worker-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'`
+- **API**:
+  - CORS must allow the portal origin and the `X-Upload-Token` request header.
+  - Cookies are never sent (`credentials: "omit"`).
+  - The upload token goes on file uploads and on submit.
+
+## Tests
+
+`test/` holds 78 tests:
+
+- **Checklist**: the state machine and page limits
+- **Submission**: create → upload per item → submit, plus retries, resume from a checkpoint, conflict-after-retry, and a wrong code
+- **HTTP client**: route building matches `@freedomscan/schema`, error decoding, multipart upload
+- **Retry and backoff**
+- **Routes and env**
+- **i18n**: the catalogs are complete, and the output matches `@freedomscan/i18n`
+- **Auto-capture gate and imaging engine guards**, including a run against the real `@freedomscan/imaging`
+- **PDF building and its JPEG fallback**
+- **File picking**
+- **UI flows in happy-dom**:
+  - the inbox send flow, including email verification and the closed states
+  - the CN consent screen
+  - share unlock: password, extraction code, `?pwd=`, email code, expired and missing links, view-only, report
+  - hand-off with a dropped upload that is retried
+  - app boot in en and zh-Hant
+- **Library stubs that throw "not implemented"**

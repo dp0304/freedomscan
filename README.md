@@ -5,6 +5,7 @@
 
 - Product design: [docs/product/自由掃描-完整產品設計.md](docs/product/自由掃描-完整產品設計.md)
 - Architecture, directory map, workstreams: [docs/architecture.md](docs/architecture.md)
+- What works today, test counts, known gaps: [docs/status.md](docs/status.md)
 - License: [AGPL-3.0](LICENSE) (spec database in `packages/regions`: CC BY-SA 4.0)
 
 ## Layout
@@ -23,9 +24,19 @@
 | `packages/ui` | `@freedomscan/ui` | Design tokens + web components |
 | `services/server` | `@freedomscan/server` | API server (one region per deployment, self-hostable) |
 | `apps/web` | `@freedomscan/web` | Web app |
-| `apps/mobile` | `@freedomscan/mobile` | iOS + Android (Expo) |
 | `apps/tools` | `@freedomscan/tools` | SEO tool pages |
 | `apps/portal` | `@freedomscan/portal` | Inbox-link sender, share viewer, phone hand-off |
+
+### Mobile apps (separate repositories)
+
+| Repository | What |
+|---|---|
+| [dp0304/freedomscan-ios](https://github.com/dp0304/freedomscan-ios) | iOS app (Expo) |
+| [dp0304/freedomscan-android](https://github.com/dp0304/freedomscan-android) | Android app (Expo) |
+
+Both start from the same Expo codebase and include this repository as a git submodule
+(`freedomscan/`) for the shared packages (`schema`, `core`, `pdf`, `imaging`, `regions`, `i18n`,
+`sync`, `ui`). After changing a shared package here, update the submodule there.
 
 ## Develop
 

@@ -12,7 +12,7 @@ That doc deliberately has **no technology choices**; this file makes them.
 ## 1. Repository map & ownership
 
 ```
-haoscan/                         (repo; product name Freedomscan — "haoscan" was a backup name, App. J)
+freedomscan/                     (github.com/dp0304/freedomscan; local folder may be "haoscan", a backup name, App. J)
 ├─ docs/
 │  ├─ product/                   design doc (read-only)
 │  ├─ architecture.md            this file (lead)
@@ -32,12 +32,19 @@ haoscan/                         (repo; product name Freedomscan — "haoscan" w
 │  └─ server/   @freedomscan/server   Hono API on Node 24 + node:sqlite; one deployment = one region
 ├─ apps/
 │  ├─ web/      @freedomscan/web      React + Vite web app (3 columns, PWA, in-browser tools)
-│  ├─ mobile/   @freedomscan/mobile   Expo SDK 58 (React Native 0.88) iOS + Android
 │  ├─ tools/    @freedomscan/tools    Astro static SEO tool pages, 10 languages, in-browser processing
 │  └─ portal/   @freedomscan/portal   public no-login pages: inbox sender, share viewer, phone hand-off
 ├─ infra/                        self-host packaging (server ws): Dockerfile, compose, env examples
 └─ scripts/locked.sh             serialized dependency installs (see §5)
+
+freedomscan-ios/                 (github.com/dp0304/freedomscan-ios)      Expo SDK 58 app, iOS only
+freedomscan-android/             (github.com/dp0304/freedomscan-android)  Expo SDK 58 app, Android only
+  └─ freedomscan/                git submodule → this repo; its packages/* join the app's pnpm workspace
 ```
+
+The two mobile repositories were split from one Expo codebase (formerly `apps/mobile`) and share
+their first commits, so a fix in one can be cherry-picked into the other. They pin this repo as a
+submodule: change a shared package here first, push, then bump the submodule in each mobile repo.
 
 | Workstream | Owns (may write) | Main consumers |
 |---|---|---|
@@ -50,7 +57,7 @@ haoscan/                         (repo; product name Freedomscan — "haoscan" w
 | ai-mcp | `packages/ai`, `packages/mcp`, `docs/specs/mcp-tools.md` | server |
 | server | `services/server`, `infra/` | web, mobile, portal (over HTTP) |
 | web | `apps/web`, `packages/ui` (except tokens) | — |
-| mobile | `apps/mobile` | — |
+| mobile | `freedomscan-ios`, `freedomscan-android` (separate repos) | — |
 | tools | `apps/tools` | — |
 | portal | `apps/portal` | — |
 
@@ -62,7 +69,7 @@ core, regions, i18n, imaging, pdf, sync, ai, mcp ──► schema only (librarie
                                                      cross-library needs are injected as functions)
 server  ──► schema, core, regions, i18n, pdf, sync, ai, mcp
 web     ──► schema, core, regions, i18n, pdf, imaging, ui
-mobile  ──► schema, core, regions, i18n, pdf, imaging, ui/tokens, sync
+mobile  ──► schema, core, regions, i18n, pdf, imaging, ui/tokens, sync   (iOS + Android repos, via submodule)
 tools   ──► schema, regions, i18n, pdf, imaging, ui/tokens
 portal  ──► schema, i18n, pdf, imaging, ui/tokens
 ```
@@ -95,11 +102,11 @@ it takes `readDocumentId` as an option; the app passes `@freedomscan/pdf`'s `rea
 | Validation | zod 4 (`z.iso.date()`, `z.record(k, v)`, `z.int()`) | |
 | Web app / portal | React 19.3 + Vite 8; react-router 8 (web) | no CSS framework: CSS modules or plain CSS on `@freedomscan/ui/tokens.css` variables |
 | SEO tools | Astro 7 static output + React islands | one route per tool per locale, hreflang, sitemap |
-| Mobile | Expo SDK 58, expo-router, RN 0.88, Hermes | no Xcode/Android SDK on this machine → typecheck + unit tests + `expo export` only |
+| Mobile | Expo SDK 58, expo-router, RN 0.88, Hermes; one repo per platform | no Xcode/Android SDK on this machine → typecheck + unit tests + `expo export` only |
 | Server | Hono 5 + `@hono/node-server`, `node:sqlite` (FTS5 if available), local-disk or S3 blob store | each deployment = one region (`REGION=intl-us|intl-eu|cn`) |
 | PDF | pdf-lib family + pdf.js (pdfjs-dist) behind injected `Rasterizer`/`ImageCodec` | |
 | MCP | `@modelcontextprotocol/sdk` (Streamable HTTP) | OAuth 2.1 endpoints live in server |
-| AI | fetch-based adapters; Anthropic defaults `claude-haiku-5-5` (small) / `claude-sonnet-5-5` (large) | CN: OpenAI-compatible domestic providers only |
+| AI | Anthropic via the official `@anthropic-ai/sdk`, others fetch-based; Anthropic defaults `claude-haiku-5-5` (small) / `claude-sonnet-5-5` (large) | CN: OpenAI-compatible domestic providers only |
 | Styling tokens | `@freedomscan/ui/tokens.css` (CSS vars `--fs-*`, light/dark) and `@freedomscan/ui/tokens` (TS) | system fonts only (§12.3) |
 
 ## 5. Rules for parallel workstreams (important)

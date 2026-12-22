@@ -1,0 +1,27 @@
+---
+import Layout from "../components/Layout.astro";
+import { getBuildData } from "../lib/build-data.ts";
+import { buildNotFoundView } from "../lib/page-model.ts";
+
+const view = buildNotFoundView(getBuildData());
+const nf = view.copy.site.notFound;
+---
+
+<Layout
+  meta={view.meta}
+  copy={view.copy}
+  brand={view.brand}
+  homeHref={view.homeHref}
+  languages={view.languages}
+  sourceUrl={view.sourceUrl}
+  icpLine={view.icpLine}
+  noindex
+>
+  <div class="container">
+    <div class="page-head">
+      <h1>{nf.title}</h1>
+      <p class="lead">{nf.body}</p>
+      <p><a class="btn btn-primary" href={view.homeHref}>{nf.home}</a></p>
+    </div>
+  </div>
+</Layout>

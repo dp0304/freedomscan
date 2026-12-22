@@ -1,0 +1,188 @@
+---
+import CompressPdf from "../islands/CompressPdf.tsx";
+import IdCardCopy from "../islands/IdCardCopy.tsx";
+import IdPhotoMaker from "../islands/IdPhotoMaker.tsx";
+import JpgToPdf from "../islands/JpgToPdf.tsx";
+import MergePdf from "../islands/MergePdf.tsx";
+import PdfToWord from "../islands/PdfToWord.tsx";
+import PhotoToScan from "../islands/PhotoToScan.tsx";
+import PresetChecker from "../islands/PresetChecker.tsx";
+import SignatureCutout from "../islands/SignatureCutout.tsx";
+import type { PageView } from "../lib/page-model.ts";
+
+interface Props {
+  view: PageView;
+}
+
+const { view } = Astro.props;
+const { copy, island } = view;
+const s = copy.site;
+// One H1, tool above the fold, 3 steps, spec table, FAQ, related tools, CTA (§8.19).
+---
+
+<div class="container">
+  <div class="page-head">
+    {
+      view.breadcrumbs.length > 1 && (
+        <nav class="crumbs" aria-label={s.breadcrumbHome}>
+          <ol>
+            {view.breadcrumbs.map((b, i) => (
+              <li>{i === view.breadcrumbs.length - 1 ? <span aria-current="page">{b.name}</span> : <a href={b.href}>{b.name}</a>}</li>
+            ))}
+          </ol>
+        </nav>
+      )
+    }
+    <h1>{view.h1}</h1>
+    <p class="lead">{view.lead}</p>
+    <p class="privacy">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z" /><path d="M8.5 12l2.5 2.5 4.5-5" />
+      </svg>
+      <span><strong>{s.privacyTitle}</strong> {s.privacyBody}</span>
+    </p>
+    <ul class="badges">
+      <li>{s.badges.free}</li>
+      <li>{s.badges.noSignup}</li>
+      <li>{s.badges.noWatermark}</li>
+    </ul>
+  </div>
+
+  {island?.name === "PhotoToScan" && <PhotoToScan client:load {...island.props} />}
+  {island?.name === "IdCardCopy" && <IdCardCopy client:load {...island.props} />}
+  {island?.name === "SignatureCutout" && <SignatureCutout client:load {...island.props} />}
+  {island?.name === "CompressPdf" && <CompressPdf client:load {...island.props} />}
+  {island?.name === "PdfToWord" && <PdfToWord client:load {...island.props} />}
+  {island?.name === "JpgToPdf" && <JpgToPdf client:load {...island.props} />}
+  {island?.name === "MergePdf" && <MergePdf client:load {...island.props} />}
+  {island?.name === "IdPhotoMaker" && <IdPhotoMaker client:load {...island.props} />}
+  {island?.name === "PresetChecker" && <PresetChecker client:load {...island.props} />}
+
+  {
+    view.steps && (
+      <section class="section" aria-labelledby="how">
+        <h2 id="how">{s.howItWorks}</h2>
+        <ol class="steps">
+          {view.steps.map((step, i) => (
+            <li id={`step-${i + 1}`}>
+              <p>{step}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
+    )
+  }
+
+  {
+    view.specTable && (
+      <section class="section" aria-labelledby="spec">
+        <h2 id="spec">{s.specTitle}</h2>
+        <div class="table-wrap">
+          <table class="spec-table">
+            <tbody>
+              {view.specTable.rows.map((r) => (
+                <tr>
+                  <th scope="row">{r.label}</th>
+                  <td>{r.value}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p class:list={["source-line", { "is-unverified": !view.specTable.source.verified }]}>
+          <span>{view.specTable.source.text}</span>
+          {view.specTable.source.url ? (
+            <a href={view.specTable.source.url} rel="noopener noreferrer" target="_blank">
+              {view.specTable.source.linkLabel}
+            </a>
+          ) : (
+            <span>{view.specTable.source.linkLabel}</span>
+          )}
+        </p>
+      </section>
+    )
+  }
+
+  {
+    view.sections.map((sec, i) => (
+      <section class="section" aria-labelledby={`sec-${i}`}>
+        <h2 id={`sec-${i}`}>{sec.title}</h2>
+        {sec.lead && <p class="lead">{sec.lead}</p>}
+        <ul class="card-grid">
+          {sec.cards.map((c) => (
+            <li>
+              <a href={c.href}>
+                <strong>{c.name}</strong>
+                {c.summary && <span>{c.summary}</span>}
+              </a>
+            </li>
+          ))}
+        </ul>
+        {sec.more && (
+          <p>
+            <a href={sec.more.href}>{sec.more.name}</a>
+          </p>
+        )}
+      </section>
+    ))
+  }
+
+  {
+    view.why && (
+      <section class="section" aria-labelledby="why">
+        <h2 id="why">{copy.home.whyTitle}</h2>
+        <div class="why">
+          {view.why.map((w) => (
+            <div>
+              <h3>{w.title}</h3>
+              <p class="muted">{w.body}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+    )
+  }
+
+  {
+    view.faq.length > 0 && (
+      <section class="section" aria-labelledby="faq">
+        <h2 id="faq">{s.faqTitle}</h2>
+        <div class="faq">
+          {view.faq.map((f) => (
+            <details>
+              <summary>{f.q}</summary>
+              <p>{f.a}</p>
+            </details>
+          ))}
+        </div>
+      </section>
+    )
+  }
+
+  {
+    view.related.length > 0 && (
+      <section class="section" aria-labelledby="related">
+        <h2 id="related">{s.relatedTitle}</h2>
+        <ul class="card-grid">
+          {view.related.map((c) => (
+            <li>
+              <a href={c.href}>
+                <strong>{c.name}</strong>
+                {c.summary && <span>{c.summary}</span>}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
+
+  <aside class="cta" aria-labelledby="cta">
+    <h2 id="cta">{s.cta.title}</h2>
+    <p>{s.cta.body}</p>
+    <div class="actions">
+      <a class="btn btn-primary" href={view.appUrl}>{s.cta.save}</a>
+      <a class="btn btn-secondary" href={view.appUrl}>{s.cta.app}</a>
+    </div>
+  </aside>
+</div>

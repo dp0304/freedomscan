@@ -1,0 +1,38 @@
+---
+import Layout from "../components/Layout.astro";
+import { getBuildData } from "../lib/build-data.ts";
+import { buildRootView, rootRedirectScript } from "../lib/page-model.ts";
+
+const data = getBuildData();
+const view = buildRootView(data);
+const r = view.heading ?? view.copy.root;
+---
+
+<Layout
+  meta={view.meta}
+  copy={view.copy}
+  brand={view.brand}
+  homeHref={view.homeHref}
+  languages={view.languages}
+  sourceUrl={view.sourceUrl}
+  icpLine={view.icpLine}
+  headScript={rootRedirectScript(data.site.locales)}
+>
+  <div class="container">
+    <div class="page-head">
+      <h1>{r.h1}</h1>
+      <p class="lead">{r.lead}</p>
+    </div>
+    <ul class="root-langs card-grid">
+      {
+        view.languages.map((l) => (
+          <li>
+            <a href={l.href} hreflang={l.lang} lang={l.lang}>
+              <strong>{l.name}</strong>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</Layout>

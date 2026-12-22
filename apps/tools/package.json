@@ -7,7 +7,9 @@
   "description": "SEO tool pages (one tool per page, 10 languages), processing 100% in the browser.",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run --maxWorkers=2 --passWithNoTests"
+    "test": "vitest run --maxWorkers=2 --passWithNoTests",
+    "build": "ASTRO_TELEMETRY_DISABLED=1 astro build && node scripts/js-report.mjs dist",
+    "build:cn": "EDITION=cn ASTRO_TELEMETRY_DISABLED=1 astro build && node scripts/js-report.mjs dist-cn"
   },
   "dependencies": {
     "@astrojs/react": "7.1.10",
@@ -18,11 +20,14 @@
     "@freedomscan/schema": "workspace:*",
     "@freedomscan/ui": "workspace:*",
     "astro": "7.5.2",
+    "pdfjs-dist": "6.5.438",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },
   "devDependencies": {
+    "@testing-library/react": "16.3.3",
     "@types/react": "^19.3.0",
-    "@types/react-dom": "^19.3.0"
+    "@types/react-dom": "^19.3.0",
+    "happy-dom": "21.0.4"
   }
 }

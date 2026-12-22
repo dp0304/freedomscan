@@ -1,0 +1,27 @@
+---
+import Layout from "../components/Layout.astro";
+import PageBody from "../components/PageBody.astro";
+import { getBuildData } from "../lib/build-data.ts";
+import { buildPageView } from "../lib/page-model.ts";
+import type { RouteEntry } from "../lib/routes.ts";
+import { toPathParam } from "../lib/routes.ts";
+
+export function getStaticPaths() {
+  return getBuildData().table.map((route) => ({ params: { path: toPathParam(route.path) }, props: { route } }));
+}
+
+const route = Astro.props.route as RouteEntry;
+const view = buildPageView(route, { data: getBuildData() });
+---
+
+<Layout
+  meta={view.meta}
+  copy={view.copy}
+  brand={view.brand}
+  homeHref={view.homeHref}
+  languages={view.languages}
+  sourceUrl={view.sourceUrl}
+  icpLine={view.icpLine}
+>
+  <PageBody view={view} />
+</Layout>

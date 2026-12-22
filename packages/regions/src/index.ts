@@ -4,141 +4,124 @@
  * ID photo specs (App. E), packet templates (App. D), destination presets.
  * Spec data is licensed CC BY-SA 4.0; every entry carries a SourceRef with checkedAt.
  *
+ * Returned objects are shared and frozen — copy before modifying.
+ *
  * CONTRACT: the exported names and signatures below are relied on by other workstreams.
- * Implement them (you may add optional params and new exports; do not break signatures).
  */
-import type {
-  DateFormat,
-  DestinationPreset,
-  Edition,
-  IdPhotoSpec,
-  Locale,
-  LoginMethod,
-  PacketTemplate,
-  PaperSize,
-  PlanPrice,
-  RegionCode,
-  StorageKind,
-} from "@freedomscan/schema";
+import type { DestinationPreset, Edition, IdPhotoSpec, Locale, PacketTemplate, RegionCode, SourceRef } from "@freedomscan/schema";
+import { countryDefaults, DEFAULT_DIGITAL_CONSENT_AGE, DIGITAL_CONSENT_AGES, normalizeCountry } from "./countries.ts";
+import { REGION_PROFILES } from "./profiles.ts";
+import { DESTINATION_PRESETS } from "./specs/destinations.ts";
+import { ID_PHOTO_SPECS, idPhotoSpecInEdition } from "./specs/id-photos.ts";
+import { PACKET_TEMPLATES } from "./specs/packets.ts";
+import { TAX_FORM_TYPES } from "./specs/tax-forms.ts";
+import type { CountryDefaults, RegionProfile, TaxFormType } from "./types.ts";
 
-const todo = (name: string): never => {
-  throw new Error(`@freedomscan/regions: ${name} is not implemented yet`);
+export type { Availability, StorageProviderInfo, AiProviderEntry, RegionProfile, CountryDefaults, TaxFormType } from "./types.ts";
+export { groupPacketRequirements, isPacketComplete, parseAnyOfGroup, type AnyOfGroup } from "./specs/packets.ts";
+export { normalizeCountry, DIGITAL_CONSENT_AGES, DEFAULT_DIGITAL_CONSENT_AGE } from "./countries.ts";
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const v of Object.values(value)) deepFreeze(v);
+  }
+  return value;
+}
+deepFreeze(REGION_PROFILES);
+deepFreeze(ID_PHOTO_SPECS);
+deepFreeze(PACKET_TEMPLATES);
+deepFreeze(DESTINATION_PRESETS);
+deepFreeze(TAX_FORM_TYPES);
+
+const byId = <T extends { id: string }>(items: readonly T[]) => new Map(items.map((item) => [item.id, item]));
+const ID_PHOTO_BY_ID = byId(ID_PHOTO_SPECS);
+const TEMPLATE_BY_ID = byId(PACKET_TEMPLATES);
+const PRESET_BY_ID = byId(DESTINATION_PRESETS);
+
+/** Country filter: exact ISO code (case-insensitive; "EU" = Schengen) plus "generic" entries. */
+const countryMatches = (entryCountry: string, wanted: string | undefined, includeGeneric: boolean): boolean => {
+  if (wanted === undefined) return true;
+  const w = wanted.trim().toUpperCase();
+  if (w === "GENERIC") return entryCountry === "generic";
+  return entryCountry.toUpperCase() === (normalizeCountry(w) || w) || (includeGeneric && entryCountry === "generic");
 };
 
-export type Availability = "yes" | "no" | "needs_remote_access" | "self_host_only";
-
-/** One row of the "where should documents live?" screen (§8.1, §13.2). */
-export interface StorageProviderInfo {
-  kind: StorageKind;
-  /** Display name (brand names are not translated). */
-  name: string;
-  /** Who can see the files: i18n key, e.g. "storage.visibility.you_and_google". */
-  visibilityKey: string;
-  web: Availability;
-  remoteAi: Availability;
-  appleOnly?: boolean;
-  advanced?: boolean;
-  auth: "none" | "oauth" | "credentials" | "account";
-  /** Constraints the implementation must respect (§8.9.4). */
-  notes?: string;
-}
-
-export interface AiProviderEntry {
-  id: string;
-  name: string;
-  kind: "anthropic" | "openai" | "gemini" | "openai_compatible";
-  baseUrl?: string;
-  models: { small: string; large: string };
-  /** Where data is processed, for EU-first routing (§8.17 rule 5). */
-  dataRegions: ("us" | "eu" | "cn")[];
-}
-
-export interface RegionProfile {
-  code: RegionCode;
-  edition: Edition;
-  /** "Freedomscan" (intl; "自由掃描" when UI is Chinese) / "自由掃描" (cn, rendered 自由扫描 in zh-Hans). */
-  brand: { latin: string; zhHant: string; zhHans: string };
-  locales: Locale[];
-  defaultLocale: Locale;
-  loginMethods: LoginMethod[];
-  /** Accounts optional when using only device (+ own drive for intl) storage (§8.20). */
-  accountOptionalStorage: StorageKind[];
-  paymentMethods: ("app_store" | "google_play" | "card" | "wechat_pay" | "alipay" | "huawei")[];
-  storage: StorageProviderInfo[];
-  ai: { providers: AiProviderEntry[]; defaultOrder: string[]; onDevice: boolean | "check_at_launch" };
-  plans: PlanPrice[];
-  aiTopUp: { pages: number; price: number; currency: string };
-  share: { extractionCodeByDefault: boolean; contentModeration: boolean; defaultExpiryDays: number; reportAbuse: boolean };
-  inbox: { verification: "email" | "phone"; contentModeration: boolean };
-  legal: {
-    /** CN: consent before ANY data collection or permission request (§8.1 step 0). */
-    consentBeforeAnything: boolean;
-    separateSensitiveConsent: boolean;
-    /** Days before auto-renewal to notify (CN: 5), null when not required. */
-    autoRenewNoticeDays: number | null;
-    minAgeWithoutGuardian: number | "local_digital_consent_age";
-    privacyPolicyUrl: string;
-    termsUrl: string;
-  };
-  domains: { app: string; tools: string; share: string; api: string };
-  /** Data residency of Freedomscan Cloud for this region. */
-  dataResidency: "us" | "eu" | "cn";
-}
+// ── Region profiles ─────────────────────────────────────────────────────────────────────────
 
 export function getRegionProfile(code: RegionCode): RegionProfile {
-  return todo("getRegionProfile");
+  const profile = REGION_PROFILES[code];
+  if (!profile) throw new Error(`@freedomscan/regions: unknown region "${String(code)}"`);
+  return profile;
 }
 
 export function listRegionProfiles(): RegionProfile[] {
-  return todo("listRegionProfiles");
+  return Object.values(REGION_PROFILES);
 }
 
-export interface CountryDefaults {
-  country: string;
-  paper: PaperSize;
-  dateFormat: DateFormat;
-  currency: string;
-  defaultLocale: Locale;
+/** Brand for a region and UI language: 自由掃描 (zh-Hant), 自由扫描 (zh-Hans), Freedomscan otherwise. */
+export function brandName(region: RegionCode, locale: Locale): string {
+  const { brand } = getRegionProfile(region);
+  return locale === "zh-Hant" ? brand.zhHant : locale === "zh-Hans" ? brand.zhHans : brand.latin;
 }
 
-/** US → Letter + M/D/Y; most others → A4 + local format (§4.2). Unknown → A4/YMD. */
+/** US → Letter + M/D/Y; most others → A4 + local format (§4.2). Unknown → A4/YMD. Accepts "us", "en-US", "UK". */
 export function getCountryDefaults(country: string): CountryDefaults {
-  return todo("getCountryDefaults");
+  return countryDefaults(country);
 }
 
-// ---------------------------------------------------------------------------
-// Spec database (CC BY-SA 4.0)
-// ---------------------------------------------------------------------------
+/** Age under which a guardian must consent (GDPR Art. 8 per member state, COPPA, PIPL…). Default 16. */
+export function getDigitalConsentAge(country: string): number {
+  return DIGITAL_CONSENT_AGES[normalizeCountry(country)] ?? DEFAULT_DIGITAL_CONSENT_AGE;
+}
+
+// ── Spec database (CC BY-SA 4.0) ────────────────────────────────────────────────────────────
+
+/** True when the entry was checked against its official source (checkedAt set). */
+export function isVerified(entry: { source: SourceRef }): boolean {
+  return entry.source.checkedAt !== null;
+}
+
 export function listIdPhotoSpecs(filter?: { country?: string; edition?: Edition }): IdPhotoSpec[] {
-  return todo("listIdPhotoSpecs");
+  return ID_PHOTO_SPECS.filter(
+    (spec) =>
+      countryMatches(spec.country, filter?.country, false) &&
+      (filter?.edition === undefined || idPhotoSpecInEdition(spec.id, filter.edition)),
+  );
 }
+
 export function getIdPhotoSpec(id: string): IdPhotoSpec | undefined {
-  return todo("getIdPhotoSpec");
+  return ID_PHOTO_BY_ID.get(id);
 }
 
-export function listPacketTemplates(filter?: { edition?: Edition; country?: string }): PacketTemplate[] {
-  return todo("listPacketTemplates");
+/** With `country`, "generic" templates are included unless `includeGeneric: false`. */
+export function listPacketTemplates(filter?: { edition?: Edition; country?: string; includeGeneric?: boolean }): PacketTemplate[] {
+  return PACKET_TEMPLATES.filter(
+    (t) =>
+      (filter?.edition === undefined || t.edition === filter.edition) &&
+      countryMatches(t.country, filter?.country, filter?.includeGeneric ?? true),
+  );
 }
+
 export function getPacketTemplate(id: string): PacketTemplate | undefined {
-  return todo("getPacketTemplate");
+  return TEMPLATE_BY_ID.get(id);
 }
 
-export function listDestinationPresets(filter?: { edition?: Edition; country?: string }): DestinationPreset[] {
-  return todo("listDestinationPresets");
+/** With `country`, "generic" presets are included unless `includeGeneric: false`. */
+export function listDestinationPresets(filter?: { edition?: Edition; country?: string; includeGeneric?: boolean }): DestinationPreset[] {
+  return DESTINATION_PRESETS.filter(
+    (p) =>
+      (filter?.edition === undefined || p.edition === filter.edition) &&
+      countryMatches(p.country, filter?.country, filter?.includeGeneric ?? true),
+  );
 }
+
 export function getDestinationPreset(id: string): DestinationPreset | undefined {
-  return todo("getDestinationPreset");
-}
-
-export interface TaxFormType {
-  country: string;
-  /** e.g. "W-2", "1099-NEC", "P60", "源泉徴収票". */
-  code: string;
-  name: string;
-  /** Typical month it arrives (報稅季 checklists). */
-  typicalMonth?: number;
+  return PRESET_BY_ID.get(id);
 }
 
 export function listTaxFormTypes(country?: string): TaxFormType[] {
-  return todo("listTaxFormTypes");
+  if (country === undefined) return [...TAX_FORM_TYPES];
+  const code = normalizeCountry(country);
+  return TAX_FORM_TYPES.filter((t) => t.country === code);
 }

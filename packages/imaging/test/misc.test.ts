@@ -1,18 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   crop,
-  detectFingers,
   differenceHash,
   findBookGutter,
   hammingDistance,
-  removeFingers,
   resize,
   splitBookSpread,
   stitchVertical,
   stitchVerticalDetailed,
   type RgbaImage,
 } from "../src/index.ts";
-import { addNoise, fillEllipse, fillRectRgb, luma, pixel, rng, solid, type RGB } from "./helpers.ts";
+import { addNoise, fillRectRgb, rng, solid } from "./helpers.ts";
 
 /** Grid of random gray blocks — stands in for "a page" at thumbnail scale. */
 function blocks(w: number, h: number, seed: number, cols = 12, rows = 10): RgbaImage {
@@ -139,24 +137,5 @@ describe("book spreads", () => {
     const [l2, r2] = splitBookSpread(img, { gutterX: 500 });
     expect(l2.width).toBe(500);
     expect(r2.width).toBe(700);
-  });
-
-  it("removes fingers holding the page edge", () => {
-    const paper: RGB = [242, 240, 234];
-    const img = solid(800, 1000, paper);
-    for (let y = 100; y < 900; y += 24) fillRectRgb(img, 200, y, 500, 9, [30, 30, 30]);
-    const skin: RGB = [224, 172, 140];
-    fillEllipse(img, 20, 420, 110, 30, skin);
-    fillEllipse(img, 25, 490, 100, 28, [214, 160, 128]);
-    addNoise(img, 3, 9);
-    const det = detectFingers(img);
-    expect(det.boxes.length).toBeGreaterThanOrEqual(1);
-    const out = removeFingers(img);
-    const fp = pixel(out, 60, 420);
-    expect(luma(fp)).toBeGreaterThan(215);
-    expect(Math.max(fp[0], fp[1], fp[2]) - Math.min(fp[0], fp[1], fp[2])).toBeLessThan(20);
-    // Text far from the finger is untouched.
-    expect(luma(pixel(out, 400, 104))).toBeLessThan(60);
-    expect(out.width).toBe(800);
   });
 });

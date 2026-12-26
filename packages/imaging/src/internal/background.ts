@@ -81,17 +81,17 @@ export function estimatePaperBackground(img: RgbaImage, opts: PaperBackgroundOpt
     ? [Math.max(1, median(rs)), Math.max(1, median(gs)), Math.max(1, median(bs))]
     : [255, 255, 255];
   const pY = 0.299 * level[0] + 0.587 * level[1] + 0.114 * level[2];
-  const chromaOf = (r: number, g: number, b: number, y: number) => {
+  const chromaOf = (r: number, b: number, y: number) => {
     const k = 1 / Math.max(1, y);
     return [(b - y) * k, (r - y) * k];
   };
-  const [pcb, pcr] = chromaOf(level[0], level[1], level[2], pY);
+  const [pcb, pcr] = chromaOf(level[0], level[2], pY);
   // Candidate cells look like paper; actual paper is grown from clearly blank cells through
   // gradual changes only (shading is smooth, the border of a photo or fill is a step).
   const cand = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     if (paperFrac[i] < 0.5 || Ld[i] < 0.45 * pY) continue;
-    const [cb, cr] = chromaOf(dr[i], dg[i], db[i], Ld[i]);
+    const [cb, cr] = chromaOf(dr[i], db[i], Ld[i]);
     if (Math.abs(cb - pcb) + Math.abs(cr - pcr) > 0.12) continue;
     cand[i] = 1;
   }

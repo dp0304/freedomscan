@@ -113,6 +113,13 @@ describe("ID photo", () => {
     expect(pixel(blue, 30, 30).slice(0, 3)).toEqual([20, 90, 200]);
   });
 
+  it("leaves no background beside the chin", () => {
+    const out = replaceBackground(img, mask, "white");
+    for (const x of [236, 244, 356, 364]) for (const y of [494, 504]) for (const c of pixel(out, x, y).slice(0, 3)) expect(c).toBeGreaterThan(245);
+    // (the chin itself stays)
+    for (let c = 0; c < 3; c++) expect(Math.abs(pixel(out, 300, 500)[c]! - pixel(img, 300, 500)[c]!)).toBeLessThan(8);
+  });
+
   it("crops to spec pixel sizes", () => {
     expect([cropIdPhoto(img, face, US, { mask }).width, cropIdPhoto(img, face, US, { mask }).height]).toEqual([600, 600]);
     const cn = cropIdPhoto(img, face, CN, { mask });

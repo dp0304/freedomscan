@@ -77,6 +77,9 @@ export function resampleRect(
 ): RgbaImage {
   const W = img.width;
   const d = img.data;
+  const premul = hasTransparency(img);
+  const inside = sx >= 0 && sy >= 0 && sx + sw <= W && sy + sh <= img.height;
+  if (!premul && inside && sw >= outW && sh >= outH) return shrinkOpaque(img, sx, sy, sw, sh, outW, outH);
   const px = planAxis(W, outW, sx, sw);
   const py = planAxis(img.height, outH, sy, sh);
   let yMin = Infinity;
@@ -89,7 +92,6 @@ export function resampleRect(
   const rows = yMax - yMin + 1;
   const rowLen = outW * 4;
   const tmp = new Float32Array(rows * rowLen);
-  const premul = hasTransparency(img);
   const { off: xo, cnt: xc, idx: xi, wt: xw } = px;
   for (let y = yMin; y <= yMax; y++) {
     const srow = y * W * 4;
@@ -155,13 +157,135 @@ export function resampleRect(
   return { width: outW, height: outH, data: out };
 }
 
-const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+/** Exact area coverage of one axis when shrinking: first / last source sample and their weights. */
+function coverage(n: number, outN: number, start: number, len: number): { first: Int32Array; last: Int32Array; wFirst: Float64Array; wLast: Float64Array } {
+  const scale = len / outN;
+  const first = new Int32Array(outN);
+  const last = new Int32Array(outN);
+  const wFirst = new Float64Array(outN);
+  const wLast = new Float64Array(outN);
+  for (let i = 0; i < outN; i++) {
+    const a = start + i * scale;
+    const b = a + scale;
+    const j0 = Math.min(n - 1, Math.floor(a + 1e-9));
+    // the sample b falls into, unless b sits on its border
+    const j1 = Math.min(n - 1, Math.max(j0, Math.ceil(b - 1e-9) - 1));
+    first[i] = j0;
+    last[i] = j1;
+    wFirst[i] = j1 === j0 ? b - a : j0 + 1 - a;
+    wLast[i] = j1 === j0 ? 0 : b - j1;
+  }
+  return { first, last, wFirst, wLast };
+}
+
+/**
+ * `resampleRect` for the usual case, shrinking an opaque image: the same exact area average, with
+ * the fully covered pixels of a cell summed as packed lanes and only its two rim pixels weighted.
+ */
+function shrinkOpaque(img: RgbaImage, sx: number, sy: number, sw: number, sh: number, outW: number, outH: number): RgbaImage {
+  const W = img.width;
+  const u = packedPixels(img.data);
+  const cx = coverage(W, outW, sx, sw);
+  const cy = coverage(img.height, outH, sy, sh);
+  const { first, last, wFirst, wLast } = cx;
+  const out = new Uint8ClampedArray(outW * outH * 4);
+  const row = new Float64Array(outW * 3);
+  const acc = new Float64Array(outW * 3);
+  const norm = (outW / sw) * (outH / sh);
+  let have = -1; // source row held in `row`
+  const load = (y: number): void => {
+    const b = y * W;
+    for (let i = 0, o = 0; i < outW; i++, o += 3) {
+      const x0 = b + first[i];
+      const x1 = b + last[i];
+      let v = u[x0];
+      let k = wFirst[i];
+      let r = (v & 255) * k;
+      let g = ((v >>> 8) & 255) * k;
+      let bl = ((v >>> 16) & 255) * k;
+      if (x1 > x0) {
+        v = u[x1];
+        k = wLast[i];
+        r += (v & 255) * k;
+        g += ((v >>> 8) & 255) * k;
+        bl += ((v >>> 16) & 255) * k;
+        for (let x = x0 + 1; x < x1; ) {
+          // ≤ 128 pixels per batch keep both 16-bit lanes below the sign bit
+          let p = 0;
+          let q = 0;
+          for (const e = x + 128 < x1 ? x + 128 : x1; x < e; x++) {
+            v = u[x];
+            p += v & 0xff00ff;
+            q += (v >>> 8) & 255;
+          }
+          r += p & 0xffff;
+          g += q;
+          bl += p >>> 16;
+        }
+      }
+      row[o] = r;
+      row[o + 1] = g;
+      row[o + 2] = bl;
+    }
+    have = y;
+  };
+  const n3 = outW * 3;
+  for (let j = 0; j < outH; j++) {
+    acc.fill(0);
+    const y0 = cy.first[j];
+    const y1 = cy.last[j];
+    for (let y = y0; y <= y1; y++) {
+      if (have !== y) load(y);
+      const k = y === y0 ? cy.wFirst[j] : y === y1 ? cy.wLast[j] : 1;
+      if (k === 1) for (let i = 0; i < n3; i++) acc[i] += row[i];
+      else for (let i = 0; i < n3; i++) acc[i] += row[i] * k;
+    }
+    for (let i = 0, q = j * outW * 4; i < n3; i += 3, q += 4) {
+      out[q] = acc[i] * norm;
+      out[q + 1] = acc[i + 1] * norm;
+      out[q + 2] = acc[i + 2] * norm;
+      out[q + 3] = 255;
+    }
+  }
+  return { width: outW, height: outH, data: out };
+}
+
+/** Packed-pixel fast paths assume little-endian RGBA (every current JS engine / CPU); checked once. */
+export const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
+/**
+ * The pixels as Int32 words with R in the low byte: a view when the buffer allows it, else a copy.
+ * (Int32, not Uint32: loads stay in integer registers instead of going through doubles.)
+ */
+export function packedPixels(data: Uint8ClampedArray): Int32Array {
+  const n = data.length >> 2;
+  if (LITTLE_ENDIAN && data.byteOffset % 4 === 0) return new Int32Array(data.buffer, data.byteOffset, n);
+  const out = new Int32Array(n);
+  for (let i = 0, p = 0; i < n; i++, p += 4) out[i] = data[p] | (data[p + 1] << 8) | (data[p + 2] << 16) | (data[p + 3] << 24);
+  return out;
+}
 
 export interface Downscaled {
   image: RgbaImage;
   /** outW / inW and outH / inH (≤ 1). Map small continuous coords back with x / sx. */
   sx: number;
   sy: number;
+}
+
+/** The source pixels behind each output pixel of a block average. */
+export interface DownscaleCells {
+  /** First source column / row after output column c / row r (cells are contiguous, ≥ 1 px each). */
+  colEnd: Int32Array;
+  rowEnd: Int32Array;
+  /** Darkest green value per cell: thin dark or coloured strokes that the average hides. */
+  darkest: Uint8Array;
+}
+
+/** Contiguous runs of source samples per output sample: run i ends before `ends[i]`. */
+function runEnds(n: number, outN: number): Int32Array {
+  const ends = new Int32Array(outN);
+  for (let x = 0; x < n; x++) ends[Math.min(outN - 1, Math.floor(((x + 0.5) * outN) / n))] = x + 1;
+  return ends;
 }
 
 /**
@@ -177,62 +301,176 @@ export function fastDownscale(img: RgbaImage, maxSide: number): Downscaled {
   const s = maxSide / m;
   const ow = Math.max(1, Math.min(w, Math.round(w * s)));
   const oh = Math.max(1, Math.min(h, Math.round(h * s)));
-  const colMap = new Int32Array(w);
-  const colCnt = new Int32Array(ow);
-  for (let x = 0; x < w; x++) {
-    const c = Math.min(ow - 1, Math.floor(((x + 0.5) * ow) / w));
-    colMap[x] = c * 4;
-    colCnt[c]++;
+  const image = blockAverage(img, ow, oh, runEnds(w, ow), runEnds(h, oh), null);
+  return { image, sx: ow / w, sy: oh / h };
+}
+
+/** `fastDownscale` that also reports what each output pixel covers and its darkest green. */
+export function downscaleWithCells(img: RgbaImage, maxSide: number): Downscaled & { cells: DownscaleCells } {
+  const w = img.width;
+  const h = img.height;
+  const m = Math.max(w, h);
+  const s = m > maxSide ? maxSide / m : 1;
+  const ow = Math.max(1, Math.min(w, Math.round(w * s)));
+  const oh = Math.max(1, Math.min(h, Math.round(h * s)));
+  const cells = { colEnd: runEnds(w, ow), rowEnd: runEnds(h, oh), darkest: new Uint8Array(ow * oh) };
+  if (s === 1) {
+    const d = img.data;
+    for (let i = 0, p = 1; i < w * h; i++, p += 4) cells.darkest[i] = d[p];
+    return { image: img, sx: 1, sy: 1, cells };
   }
-  const rowMap = new Int32Array(h);
-  const rowCnt = new Int32Array(oh);
-  for (let y = 0; y < h; y++) {
-    const r = Math.min(oh - 1, Math.floor(((y + 0.5) * oh) / h));
-    rowMap[y] = r;
-    rowCnt[r]++;
+  const image = blockAverage(img, ow, oh, cells.colEnd, cells.rowEnd, cells.darkest);
+  return { image, sx: ow / w, sy: oh / h, cells };
+}
+
+/**
+ * Block averages of packed pixels: R | B and G | A are summed as two 16-bit lanes per word (exact
+ * up to 257 pixels per cell), two source rows per pass so that a load and a loop step cover more
+ * than one sum. `darkest` (optional) receives the smallest green value per cell.
+ */
+function blockAverage(img: RgbaImage, ow: number, oh: number, colEnd: Int32Array, rowEnd: Int32Array, darkest: Uint8Array | null): RgbaImage {
+  const w = img.width;
+  const u = packedPixels(img.data);
+  if (longestRun(colEnd) * longestRun(rowEnd) > 257) return blockAverageWide(u, w, ow, oh, colEnd, rowEnd, darkest);
+  const data = new Uint8ClampedArray(ow * oh * 4); // (rounds half to even: no brightness bias)
+  const lo = new Int32Array(ow);
+  const hi = new Int32Array(ow);
+  const mn = darkest ? new Int32Array(ow) : null;
+  for (let r = 0, y0 = 0; r < oh; y0 = rowEnd[r++]) {
+    const y1 = rowEnd[r];
+    lo.fill(0);
+    hi.fill(0);
+    mn?.fill(255);
+    let y = y0;
+    for (; y + 1 < y1; y += 2) sumRowPair(u, y * w, w, ow, colEnd, lo, hi, mn);
+    if (y < y1) sumRow(u, y * w, ow, colEnd, lo, hi, mn);
+    const o = r * ow;
+    for (let c = 0, x0 = 0, p = 4 * o; c < ow; x0 = colEnd[c++], p += 4) {
+      const inv = 1 / ((y1 - y0) * (colEnd[c] - x0));
+      const a = lo[c];
+      const b = hi[c];
+      data[p] = (a & 0xffff) * inv;
+      data[p + 1] = (b & 0xffff) * inv;
+      data[p + 2] = (a >>> 16) * inv;
+      data[p + 3] = (b >>> 16) * inv;
+    }
+    if (darkest && mn) for (let c = 0; c < ow; c++) darkest[o + c] = mn[c];
   }
-  const acc = new Uint32Array(ow * oh * 4);
-  const d = img.data;
-  if (LITTLE_ENDIAN && d.byteOffset % 4 === 0) {
-    // one 32-bit load per pixel instead of four byte loads
-    const u = new Uint32Array(d.buffer, d.byteOffset, w * h);
-    for (let y = 0; y < h; y++) {
-      const base = rowMap[y] * ow * 4;
-      let i = y * w;
-      for (let x = 0; x < w; x++, i++) {
-        const v = u[i];
-        const q = base + colMap[x];
-        acc[q] += v & 255;
-        acc[q + 1] += (v >>> 8) & 255;
-        acc[q + 2] += (v >>> 16) & 255;
-        acc[q + 3] += v >>> 24;
+  return { width: ow, height: oh, data };
+}
+
+function longestRun(ends: Int32Array): number {
+  let m = 0;
+  for (let i = 0, a = 0; i < ends.length; a = ends[i++]) m = Math.max(m, ends[i] - a);
+  return m;
+}
+
+/** `blockAverage` for cells of more than 257 pixels (a huge image to a tiny copy): full-width sums. */
+function blockAverageWide(u: Int32Array, w: number, ow: number, oh: number, colEnd: Int32Array, rowEnd: Int32Array, darkest: Uint8Array | null): RgbaImage {
+  const data = new Uint8ClampedArray(ow * oh * 4);
+  const acc = new Float64Array(4 * ow);
+  for (let r = 0, y0 = 0; r < oh; y0 = rowEnd[r++]) {
+    acc.fill(0);
+    const o = r * ow;
+    darkest?.fill(255, o, o + ow);
+    for (let y = y0; y < rowEnd[r]; y++) {
+      for (let c = 0, x = 0; c < ow; c++) {
+        for (const e = colEnd[c]; x < e; x++) {
+          const v = u[y * w + x];
+          const g = (v >>> 8) & 255;
+          acc[4 * c] += v & 255;
+          acc[4 * c + 1] += g;
+          acc[4 * c + 2] += (v >>> 16) & 255;
+          acc[4 * c + 3] += v >>> 24;
+          if (darkest && g < darkest[o + c]) darkest[o + c] = g;
+        }
       }
     }
-  } else {
-    for (let y = 0; y < h; y++) {
-      const base = rowMap[y] * ow * 4;
-      let p = y * w * 4;
-      for (let x = 0; x < w; x++, p += 4) {
-        const q = base + colMap[x];
-        acc[q] += d[p];
-        acc[q + 1] += d[p + 1];
-        acc[q + 2] += d[p + 2];
-        acc[q + 3] += d[p + 3];
-      }
+    for (let c = 0, x0 = 0; c < ow; x0 = colEnd[c++]) {
+      const inv = 1 / ((rowEnd[r] - y0) * (colEnd[c] - x0));
+      for (let k = 0; k < 4; k++) data[4 * (o + c) + k] = acc[4 * c + k] * inv;
     }
   }
-  const out = new Uint8ClampedArray(ow * oh * 4);
-  for (let r = 0; r < oh; r++) {
+  return { width: ow, height: oh, data };
+}
+
+/** RGBA bytes of packed pixels: the same buffer on every little-endian machine. */
+export function unpackedPixels(u: Int32Array): Uint8ClampedArray {
+  if (LITTLE_ENDIAN) return new Uint8ClampedArray(u.buffer, u.byteOffset, u.length * 4);
+  const d = new Uint8ClampedArray(u.length * 4);
+  for (let i = 0, p = 0; i < u.length; i++, p += 4) {
+    const v = u[i];
+    d[p] = v & 255;
+    d[p + 1] = (v >>> 8) & 255;
+    d[p + 2] = (v >>> 16) & 255;
+    d[p + 3] = v >>> 24;
+  }
+  return d;
+}
+
+function sumRowPair(u: Int32Array, b: number, w: number, ow: number, colEnd: Int32Array, lo: Int32Array, hi: Int32Array, mn: Int32Array | null): void {
+  let i = b;
+  if (!mn) {
     for (let c = 0; c < ow; c++) {
-      const inv = 1 / (rowCnt[r] * colCnt[c]);
-      const q = (r * ow + c) * 4;
-      out[q] = acc[q] * inv;
-      out[q + 1] = acc[q + 1] * inv;
-      out[q + 2] = acc[q + 2] * inv;
-      out[q + 3] = acc[q + 3] * inv;
+      const e = b + colEnd[c];
+      let p = 0;
+      let q = 0;
+      do {
+        const v = u[i];
+        const z = u[i + w];
+        p += (v & 0xff00ff) + (z & 0xff00ff);
+        q += ((v >>> 8) & 0xff00ff) + ((z >>> 8) & 0xff00ff);
+        i++;
+      } while (i < e);
+      lo[c] = (lo[c] + p) | 0;
+      hi[c] = (hi[c] + q) | 0;
     }
+    return;
   }
-  return { image: { width: ow, height: oh, data: out }, sx: ow / w, sy: oh / h };
+  for (let c = 0; c < ow; c++) {
+    const e = b + colEnd[c];
+    let p = 0;
+    let q = 0;
+    let m = mn[c];
+    do {
+      const v = u[i];
+      const z = u[i + w];
+      p += (v & 0xff00ff) + (z & 0xff00ff);
+      const a = (v >>> 8) & 0xff00ff;
+      const k = (z >>> 8) & 0xff00ff;
+      q += a + k;
+      let d = (a & 255) - m;
+      m += d & (d >> 31);
+      d = (k & 255) - m;
+      m += d & (d >> 31);
+      i++;
+    } while (i < e);
+    lo[c] = (lo[c] + p) | 0;
+    hi[c] = (hi[c] + q) | 0;
+    mn[c] = m;
+  }
+}
+
+function sumRow(u: Int32Array, b: number, ow: number, colEnd: Int32Array, lo: Int32Array, hi: Int32Array, mn: Int32Array | null): void {
+  let i = b;
+  for (let c = 0; c < ow; c++) {
+    const e = b + colEnd[c];
+    let p = 0;
+    let q = 0;
+    let m = mn ? mn[c] : 0;
+    do {
+      const v = u[i];
+      p += v & 0xff00ff;
+      const a = (v >>> 8) & 0xff00ff;
+      q += a;
+      const d = (a & 255) - m;
+      m += d & (d >> 31);
+      i++;
+    } while (i < e);
+    lo[c] = (lo[c] + p) | 0;
+    hi[c] = (hi[c] + q) | 0;
+    if (mn) mn[c] = m;
+  }
 }
 
 /** Area-average a single-channel plane to outW × outH (exact coverage). */

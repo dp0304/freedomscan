@@ -139,15 +139,24 @@ describe("filters", () => {
     expect(luma(pixel(c, 450, 105))).toBeGreaterThan(245); // paper between text rows
   });
 
-  it("auto picks bw for text, color for colored content, grayscale for photos", () => {
-    expect(chooseAutoFilter(page())).toBe("bw");
-    expect(chooseAutoFilter(page({ shade: true }))).toBe("bw");
-    expect(chooseAutoFilter(page({ color: true }))).toBe("color");
-    const photo = analyzeFilter(page({ photo: true, shade: true }));
-    expect(photo.mode).toBe("grayscale");
-    expect(photo.midtoneFraction).toBeGreaterThan(0.03);
+  it("auto picks the clear look for every page, whatever is on it, and natural tones for a photo", () => {
+    for (const [opts, reason] of [
+      [{}, "text"],
+      [{ shade: true }, "text"],
+      [{ color: true }, "color_content"],
+      [{ photo: true, shade: true }, "gray_content"],
+    ] as const) {
+      const a = analyzeFilter(page(opts));
+      expect([a.mode, a.reason]).toEqual(["clear", reason]);
+    }
     const auto = applyFilter(page({ color: true }), "auto");
     expect(pixel(auto, 660, 65)[0]).toBeGreaterThan(150);
+    const picture = page();
+    fillRectRgb(picture, 80, 100, 740, 930, [70, 130, 180]); // one line is left below it: a caption
+    expect(chooseAutoFilter(picture)).toBe("enhance");
+    const article = page();
+    fillRectRgb(article, 80, 100, 740, 640, [70, 130, 180]); // half a page of text below the picture
+    expect(chooseAutoFilter(article)).toBe("clear");
   });
 
   it("enhanceWhiteboard: board → white, faint marker → deeper and more saturated", () => {

@@ -121,6 +121,34 @@ export function orderQuad(pts: readonly Point[]): Quad {
   return q as Quad;
 }
 
+/** Is `p` inside the convex `q` (clockwise on the screen, see `orderQuad`), at least `margin` pixels from every side? */
+export function pointInConvex(p: Point, q: Quad, margin: number): boolean {
+  for (let i = 0; i < 4; i++) {
+    const a = q[i];
+    const b = q[(i + 1) % 4];
+    const len = dist(a, b) || 1;
+    const cross = ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / len;
+    if (cross < margin) return false;
+  }
+  return true;
+}
+
+/** The part of a convex polygon inside the picture (pixel centres 0 … w − 1, 0 … h − 1). */
+export function clipToFrame(poly: readonly Point[], w: number, h: number): Point[] {
+  let p = poly.slice();
+  for (const [nx, ny, c] of [[1, 0, 0], [-1, 0, 1 - w], [0, 1, 0], [0, -1, 1 - h]]) {
+    const kept: Point[] = [];
+    for (let i = 0; i < p.length; i++) {
+      const [a, b] = [p[i], p[(i + 1) % p.length]];
+      const [da, db] = [nx * a.x + ny * a.y - c, nx * b.x + ny * b.y - c];
+      if (da >= 0) kept.push(a);
+      if (da * db < 0) kept.push({ x: a.x + ((b.x - a.x) * da) / (da - db), y: a.y + ((b.y - a.y) * da) / (da - db) });
+    }
+    p = kept;
+  }
+  return p;
+}
+
 /** Line in normal form n·p = c with |n| = 1. */
 export interface Line {
   nx: number;

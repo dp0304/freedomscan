@@ -142,7 +142,13 @@ export function estimateForegroundMask(img: RgbaImage, face?: FaceBox, opts: For
     const px1 = Math.min(w, Math.ceil(fb.x + 0.88 * fb.w));
     const py0 = Math.max(0, Math.floor(fb.y + 0.1 * fb.h));
     const py1 = Math.min(h, Math.ceil(fb.y + fb.h));
-    for (let y = py0; y < py1; y++) protect.fill(1, y * w + px0, y * w + px1);
+    for (let y = py0; y < py1; y++) {
+      // the lower half of a face is a half ellipse: beside the chin there is background
+      const t = Math.max(0, (y + 0.5 - (fb.y + 0.55 * fb.h)) / (0.45 * fb.h));
+      const half = 0.38 * fb.w * Math.sqrt(Math.max(0, 1 - t * t));
+      const mid = fb.x + fb.w / 2;
+      protect.fill(1, y * w + Math.max(px0, Math.floor(mid - half)), y * w + Math.min(px1, Math.ceil(mid + half)));
+    }
     // neck / chest column down to the bottom edge
     const nx0 = Math.max(0, Math.floor(fb.x + 0.3 * fb.w));
     const nx1 = Math.min(w, Math.ceil(fb.x + 0.7 * fb.w));

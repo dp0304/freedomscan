@@ -2,6 +2,7 @@
  * Single-channel (plane) operations on typed arrays: blur, morphology, histograms,
  * thresholds. Everything is O(pixels) or O(pixels · kernel) with no per-pixel allocation.
  */
+import { maxRect } from "./morph.ts";
 
 /** Separable box blur with radius r (window 2r+1), edges replicated. */
 export function boxBlur(input: ArrayLike<number>, w: number, h: number, r: number): Float32Array {
@@ -109,119 +110,16 @@ export function fastGaussianBlur(input: ArrayLike<number>, w: number, h: number,
 }
 
 // ---------------------------------------------------------------------------
-// Morphology: van Herk / Gil-Werman running max, O(1) per pixel for any radius.
-// Erosion reuses the max filter on inverted values (x ^ 255 = 255 − x), applied while
-// reading/writing, so there are no per-pixel branches.
+// Morphology (O(1) per pixel for any radius, see morph.ts)
 // ---------------------------------------------------------------------------
-
-function maxRows(src: Uint8Array, w: number, h: number, r: number, inv: number): Uint8Array {
-  const out = new Uint8Array(w * h);
-  const k = 2 * r + 1;
-  const n = w + 2 * r;
-  const buf = new Uint8Array(n); // padding stays 0 = identity for max
-  const g = new Uint8Array(n);
-  const hh = new Uint8Array(n);
-  for (let y = 0; y < h; y++) {
-    const row = y * w;
-    for (let x = 0; x < w; x++) buf[r + x] = src[row + x] ^ inv;
-    for (let b = 0; b < n; b += k) {
-      const e = Math.min(n, b + k);
-      let m = 0;
-      for (let i = b; i < e; i++) {
-        const v = buf[i];
-        if (v > m) m = v;
-        g[i] = m;
-      }
-      m = 0;
-      for (let i = e - 1; i >= b; i--) {
-        const v = buf[i];
-        if (v > m) m = v;
-        hh[i] = m;
-      }
-    }
-    const r2 = 2 * r;
-    for (let x = 0; x < w; x++) {
-      const a = hh[x];
-      const c = g[x + r2];
-      out[row + x] = (a > c ? a : c) ^ inv;
-    }
-  }
-  return out;
-}
-
-function maxCols(src: Uint8Array, w: number, h: number, r: number, inv: number): Uint8Array {
-  const k = 2 * r + 1;
-  const H = h + 2 * r;
-  const g = new Uint8Array(H * w);
-  const hh = new Uint8Array(H * w);
-  // padded row Y ↔ source row Y − r; rows outside the source are 0 (identity for max)
-  for (let b = 0; b < H; b += k) {
-    const e = Math.min(H, b + k);
-    for (let Y = b; Y < e; Y++) {
-      const sy = Y - r;
-      const gb = Y * w;
-      const inside = sy >= 0 && sy < h;
-      const sb = sy * w;
-      if (Y === b) {
-        if (inside) for (let x = 0; x < w; x++) g[gb + x] = src[sb + x] ^ inv;
-        // else stays 0
-      } else {
-        const pb = gb - w;
-        if (inside) {
-          for (let x = 0; x < w; x++) {
-            const v = src[sb + x] ^ inv;
-            const p = g[pb + x];
-            g[gb + x] = v > p ? v : p;
-          }
-        } else g.copyWithin(gb, pb, gb);
-      }
-    }
-    for (let Y = e - 1; Y >= b; Y--) {
-      const sy = Y - r;
-      const hb = Y * w;
-      const inside = sy >= 0 && sy < h;
-      const sb = sy * w;
-      if (Y === e - 1) {
-        if (inside) for (let x = 0; x < w; x++) hh[hb + x] = src[sb + x] ^ inv;
-      } else {
-        const nb = hb + w;
-        if (inside) {
-          for (let x = 0; x < w; x++) {
-            const v = src[sb + x] ^ inv;
-            const p = hh[nb + x];
-            hh[hb + x] = v > p ? v : p;
-          }
-        } else hh.copyWithin(hb, nb, nb + w);
-      }
-    }
-  }
-  const out = new Uint8Array(w * h);
-  const r2 = 2 * r * w;
-  for (let y = 0; y < h; y++) {
-    const ob = y * w;
-    for (let x = 0; x < w; x++) {
-      const a = hh[ob + x];
-      const c = g[ob + r2 + x];
-      out[ob + x] = (a > c ? a : c) ^ inv;
-    }
-  }
-  return out;
-}
-
-function morph(src: Uint8Array, w: number, h: number, rx: number, ry: number, inv: number): Uint8Array {
-  let cur = src;
-  if (rx > 0) cur = maxRows(cur, w, h, rx, inv);
-  if (ry > 0) cur = maxCols(cur, w, h, ry, inv);
-  return cur === src ? src.slice() : cur;
-}
 
 /** Grayscale dilation over a (2rx+1) × (2ry+1) rectangle. Works on 0/1 masks too. */
 export function maxFilter(src: Uint8Array, w: number, h: number, rx: number, ry = rx): Uint8Array {
-  return morph(src, w, h, rx, ry, 0);
+  return maxRect(src, w, h, rx, ry);
 }
 /** Grayscale erosion over a (2rx+1) × (2ry+1) rectangle. Works on 0/1 masks too (as 0/1). */
 export function minFilter(src: Uint8Array, w: number, h: number, rx: number, ry = rx): Uint8Array {
-  return morph(src, w, h, rx, ry, 255);
+  return maxRect(src, w, h, rx, ry, true);
 }
 
 // ---------------------------------------------------------------------------

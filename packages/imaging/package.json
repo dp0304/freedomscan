@@ -4,13 +4,24 @@
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",
+  "sideEffects": false,
   "description": "Image processing: edge detection, perspective, filters, ID card layout, ID photos, handwriting removal.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./modes": "./src/modes.ts",
+    "./picture-file": "./src/picture-file.ts",
+    "./sizes": "./src/sizes.ts",
+    "./warp": "./src/warp.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run --maxWorkers=2 --passWithNoTests"
+    "test": "vitest run --maxWorkers=2 --passWithNoTests",
+    "bench": "node bench/run.ts"
   },
-  "dependencies": { "@freedomscan/schema": "workspace:*" }
+  "dependencies": {
+    "@freedomscan/schema": "workspace:*"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
 }

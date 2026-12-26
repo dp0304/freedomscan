@@ -91,6 +91,19 @@ export interface WarpOptions {
    * or "edges" (longest opposite edges, like most scanner apps).
    */
   aspect?: "perspective" | "edges";
+  /**
+   * Leave out the outermost 0.15 % of the page on each side. Corners that were found are right to a
+   * pixel or two, and a sliver of desk beside the paper turns into a dashed line in black and white.
+   */
+  trim?: boolean;
+}
+
+const TRIM = 0.0015;
+
+/** The corners moved inwards by a share of the sides that meet there. */
+function trimmed([tl, tr, br, bl]: Quad, share: number): Quad {
+  const inwards = (p: Point, a: Point, b: Point): Point => ({ x: p.x + share * (a.x + b.x - 2 * p.x), y: p.y + share * (a.y + b.y - 2 * p.y) });
+  return [inwards(tl, tr, bl), inwards(tr, tl, br), inwards(br, bl, tr), inwards(bl, br, tl)];
 }
 
 /** Homography warp of `quad` to a rectangle (output size inferred from edge lengths if omitted). */
@@ -118,6 +131,7 @@ export function warpPerspective(img: RgbaImage, quad: Quad, out?: WarpOptions): 
   }
   W = Math.max(1, Math.round(W as number));
   H = Math.max(1, Math.round(H as number));
+  if (out?.trim) quad = trimmed(quad, TRIM);
 
   // Pre-shrink the source when the warp minifies a lot (bilinear alone would alias).
   const minif = Math.max(

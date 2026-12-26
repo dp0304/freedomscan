@@ -4,10 +4,12 @@
  */
 import type { Rect, RgbaImage } from "./types.ts";
 import { crop } from "./basics.ts";
-import { boxBlur, maxFilter, minFilter } from "./internal/channel.ts";
-import { isSkin } from "./internal/color.ts";
+import { boxBlur, maxFilter } from "./internal/channel.ts";
 import { labelComponents } from "./internal/components.ts";
-import { fastDownscale, upsamplePlane } from "./internal/resample.ts";
+import { fingersOn } from "./internal/fingers.ts";
+import { PAGE_PAPER, paperOf, rememberPaper } from "./internal/paper.ts";
+import { fastDownscale } from "./internal/resample.ts";
+import { between, uncover } from "./internal/uncover.ts";
 import { assertImage, median } from "./internal/util.ts";
 
 export interface FingerDetection {
@@ -17,109 +19,62 @@ export interface FingerDetection {
   boxes: Rect[];
 }
 
+/** Fewer pixels than a finger needs to look round would be left of it on a till receipt, were the length alone to count. */
+const fingerSide = (w: number, h: number): number => Math.round(400 * Math.min(3, Math.max(1, Math.max(w, h) / Math.min(w, h) / 1.5)));
+
 /**
- * Skin-tone regions touching the image border (fingers holding the page). Large skin-colored
- * areas (> 15% of the image, e.g. a wooden desk) are ignored.
+ * Fingers holding the page: regions with the colour of skin that reach in from the border of the image, lie
+ * on paper and are round (internal/fingers.ts). A photograph has none: what a finger hides there no paper can fill,
+ * and most of what looks like one is part of the picture.
  */
 export function detectFingers(img: RgbaImage): FingerDetection {
   assertImage(img, "detectFingers");
-  const { image: small, sx, sy } = fastDownscale(img, 400);
+  const W = img.width;
+  const H = img.height;
+  const mask = new Uint8Array(W * H);
+  const boxes: Rect[] = [];
+  const page = paperOf(img);
+  if (page.photo || page.paperFraction < PAGE_PAPER) return { mask, boxes };
+  const { image: small, sx, sy } = fastDownscale(img, fingerSide(W, H));
   const w = small.width;
   const h = small.height;
-  const n = w * h;
-  const d = small.data;
-  let skin: Uint8Array = new Uint8Array(n);
-  for (let i = 0, p = 0; i < n; i++, p += 4) skin[i] = isSkin(d[p], d[p + 1], d[p + 2]) ? 1 : 0;
-  skin = maxFilter(minFilter(skin, w, h, 1), w, h, 1); // opening: drop specks
-  const comps = labelComponents(skin, w, h, true);
-  const keep = new Uint8Array(comps.count + 1);
-  const boxes: Rect[] = [];
-  for (let l = 1; l <= comps.count; l++) {
-    const a = comps.area[l];
-    if (a < 0.001 * n || a > 0.15 * n) continue;
-    const touches = comps.minX[l] === 0 || comps.minY[l] === 0 || comps.maxX[l] === w - 1 || comps.maxY[l] === h - 1;
-    if (!touches) continue;
-    keep[l] = 1;
-    boxes.push({
-      x: comps.minX[l] / sx,
-      y: comps.minY[l] / sy,
-      width: (comps.maxX[l] - comps.minX[l] + 1) / sx,
-      height: (comps.maxY[l] - comps.minY[l] + 1) / sy,
-    });
-  }
-  const m = new Uint8Array(n);
-  for (let i = 0; i < n; i++) if (keep[comps.labels[i]]) m[i] = 255;
+  const m = fingersOn(small, page);
+  if (!m) return { mask, boxes };
   // Grow over the finger's soft edge / shadow, then feather while upsampling.
-  const grown = maxFilter(m, w, h, 2);
-  const soft = boxBlur(grown, w, h, 1);
-  const full = upsamplePlane(soft, w, h, img.width, img.height);
-  const mask = new Uint8Array(img.width * img.height);
-  for (let i = 0; i < mask.length; i++) {
-    const v = (full[i] - 40) * (255 / 175); // sharpen the feather a little
-    mask[i] = v <= 0 ? 0 : v >= 255 ? 255 : v;
+  const comps = labelComponents(m, w, h, true);
+  const soft = boxBlur(maxFilter(m, w, h, 2), w, h, 1);
+  // Upsample only around the fingers (the mask is 0 elsewhere).
+  const by = { w, h, sx, sy };
+  const v1 = new Float32Array(1);
+  const mx = Math.ceil(4 / sx);
+  const my = Math.ceil(4 / sy);
+  for (let l = 1; l <= comps.count; l++) {
+    const b = { x: comps.minX[l] / sx, y: comps.minY[l] / sy, width: (comps.maxX[l] - comps.minX[l] + 1) / sx, height: (comps.maxY[l] - comps.minY[l] + 1) / sy };
+    boxes.push(b);
+    for (let y = Math.max(0, Math.floor(b.y) - my); y < Math.min(H, Math.ceil(b.y + b.height) + my); y++) {
+      for (let x = Math.max(0, Math.floor(b.x) - mx); x < Math.min(W, Math.ceil(b.x + b.width) + mx); x++) {
+        between(soft, by, x, y, v1, 1);
+        const v = (v1[0] - 40) * (255 / 175); // sharpen the feather a little
+        mask[y * W + x] = v <= 0 ? 0 : v >= 255 ? 255 : v;
+      }
+    }
   }
   return { mask, boxes };
 }
 
-/** Remove fingers holding the page at the edges (skin-tone regions touching the border). */
+/**
+ * Remove fingers holding the page at the edges (`detectFingers`). The paper right beside a finger goes on in its
+ * place, with its grain, and the shadow it throws on the paper around it (up to 4 % of the image size away) is
+ * lifted; print in the shadow keeps its contrast, shaded rows and columns of a table stay shaded. What is under the
+ * finger cannot be recovered.
+ */
 export function removeFingers(img: RgbaImage): RgbaImage {
   assertImage(img, "removeFingers");
   const { mask, boxes } = detectFingers(img);
+  const page = paperOf(img);
+  if (boxes.length) return uncover(img, mask, boxes, page, Math.round(1.28 * fingerSide(img.width, img.height)));
   const out = { width: img.width, height: img.height, data: new Uint8ClampedArray(img.data) };
-  if (!boxes.length) return out;
-  const W = img.width;
-  const H = img.height;
-  const s = img.data;
-  const o = out.data;
-  // Paper color: median of bright non-skin pixels in a ring around each finger.
-  for (const b of boxes) {
-    const pad = Math.max(4, Math.round(0.03 * Math.max(W, H)));
-    const x0 = Math.max(0, Math.floor(b.x - pad));
-    const y0 = Math.max(0, Math.floor(b.y - pad));
-    const x1 = Math.min(W, Math.ceil(b.x + b.width + pad));
-    const y1 = Math.min(H, Math.ceil(b.y + b.height + pad));
-    const rs: number[] = [];
-    const gs: number[] = [];
-    const bs: number[] = [];
-    const step = Math.max(1, Math.round(Math.sqrt(((x1 - x0) * (y1 - y0)) / 4000)));
-    for (let y = y0; y < y1; y += step) {
-      for (let x = x0; x < x1; x += step) {
-        const i = y * W + x;
-        if (mask[i] > 0) continue;
-        const p = i * 4;
-        if (isSkin(s[p], s[p + 1], s[p + 2])) continue;
-        rs.push(s[p]);
-        gs.push(s[p + 1]);
-        bs.push(s[p + 2]);
-      }
-    }
-    if (rs.length < 8) continue;
-    // brightest half = paper (not text)
-    const lum = rs.map((r, k) => 0.299 * r + 0.587 * gs[k] + 0.114 * bs[k]);
-    const cut = median(lum);
-    const pr: number[] = [];
-    const pg: number[] = [];
-    const pb: number[] = [];
-    for (let k = 0; k < lum.length; k++) {
-      if (lum[k] >= cut) {
-        pr.push(rs[k]);
-        pg.push(gs[k]);
-        pb.push(bs[k]);
-      }
-    }
-    const paper = [median(pr), median(pg), median(pb)];
-    for (let y = Math.max(0, Math.floor(b.y - 2)); y < Math.min(H, Math.ceil(b.y + b.height + 2)); y++) {
-      for (let x = Math.max(0, Math.floor(b.x - 2)); x < Math.min(W, Math.ceil(b.x + b.width + 2)); x++) {
-        const i = y * W + x;
-        const a = mask[i] / 255;
-        if (a <= 0) continue;
-        const p = i * 4;
-        o[p] = s[p] * (1 - a) + paper[0] * a;
-        o[p + 1] = s[p + 1] * (1 - a) + paper[1] * a;
-        o[p + 2] = s[p + 2] * (1 - a) + paper[2] * a;
-      }
-    }
-  }
+  rememberPaper(out, page);
   return out;
 }
 
@@ -190,6 +145,95 @@ export function findBookGutter(img: RgbaImage): GutterEstimate {
   const emptiness = 1 - sInk[best] / iMax;
   const confidence = Math.max(0, Math.min(1, 0.6 * depth + 0.4 * emptiness));
   return { x: Math.round((best + 0.5) / sx), confidence };
+}
+
+/**
+ * Lift the gutter shadow of a book spread (and other vertical shading bands) to the page's own
+ * paper tone. Per column and channel, the paper level is the 85th percentile over the rows (text
+ * covers far less than 15 % of a column); columns darker than the bright paper get a gain
+ * `paper / column` (1…maxGain, never darkened). Unlike `removeShadows` the paper keeps its color
+ * (cream stays cream) and nothing outside the shadow changes. Background columns (much darker
+ * than paper, e.g. the table beside the book) are left alone.
+ */
+export function removeGutterShadow(img: RgbaImage, opts: { maxGain?: number } = {}): RgbaImage {
+  assertImage(img, "removeGutterShadow");
+  const maxGain = opts.maxGain ?? 3;
+  const { image: small } = fastDownscale(img, 640);
+  const w = small.width;
+  const h = small.height;
+  const d = small.data;
+  const y0 = Math.floor(h * 0.04);
+  const y1 = Math.max(y0 + 1, Math.ceil(h * 0.96));
+  const rows = y1 - y0;
+  const level = [new Float32Array(w), new Float32Array(w), new Float32Array(w)];
+  const hist = new Int32Array(256);
+  const target = Math.floor(rows * 0.85);
+  for (let c = 0; c < 3; c++) {
+    for (let x = 0; x < w; x++) {
+      hist.fill(0);
+      for (let y = y0; y < y1; y++) hist[d[(y * w + x) * 4 + c]]++;
+      let acc = 0;
+      let v = 255;
+      for (let k = 0; k < 256; k++) {
+        acc += hist[k];
+        if (acc > target) {
+          v = k;
+          break;
+        }
+      }
+      level[c][x] = v;
+    }
+  }
+  const sm = level.map((p) => boxBlur(p, w, 1, Math.max(1, Math.round(w / 300))));
+  const lum = new Float32Array(w);
+  for (let x = 0; x < w; x++) lum[x] = 0.299 * sm[0][x] + 0.587 * sm[1][x] + 0.114 * sm[2][x];
+  const sorted = Float32Array.from(lum).sort();
+  const ref = sorted[Math.floor(w * 0.9)];
+  const refRgb = [0, 1, 2].map((c) => {
+    const vals: number[] = [];
+    for (let x = 0; x < w; x++) if (lum[x] >= ref * 0.97) vals.push(sm[c][x]);
+    return vals.length ? median(vals) : 255;
+  });
+  const gains = [new Float32Array(w), new Float32Array(w), new Float32Array(w)];
+  let any = false;
+  for (let x = 0; x < w; x++) {
+    // background (table, cover) far darker than paper: leave it
+    const paperLike = lum[x] >= 0.3 * ref;
+    for (let c = 0; c < 3; c++) {
+      const g = paperLike ? Math.min(maxGain, Math.max(1, refRgb[c] / Math.max(1, sm[c][x]))) : 1;
+      gains[c][x] = g;
+      if (g > 1.02) any = true;
+    }
+  }
+  const out = { width: img.width, height: img.height, data: new Uint8ClampedArray(img.data) };
+  if (!any) return out;
+  // Smooth the transition into background columns, then apply per full-resolution column.
+  const W = img.width;
+  const H = img.height;
+  const gFull = gains.map((g) => {
+    const sg = boxBlur(g, w, 1, 1);
+    const full = new Float32Array(W);
+    for (let x = 0; x < W; x++) {
+      let u = ((x + 0.5) * w) / W - 0.5;
+      if (u < 0) u = 0;
+      if (u > w - 1) u = w - 1;
+      const i0 = Math.floor(u);
+      const i1 = Math.min(w - 1, i0 + 1);
+      full[x] = sg[i0] + (sg[i1] - sg[i0]) * (u - i0);
+    }
+    return full;
+  });
+  const o = out.data;
+  const [gr, gg, gb] = gFull;
+  for (let y = 0; y < H; y++) {
+    let p = y * W * 4;
+    for (let x = 0; x < W; x++, p += 4) {
+      o[p] = o[p] * gr[x];
+      o[p + 1] = o[p + 1] * gg[x];
+      o[p + 2] = o[p + 2] * gb[x];
+    }
+  }
+  return out;
 }
 
 /** Book mode: split a two-page spread at the gutter. */

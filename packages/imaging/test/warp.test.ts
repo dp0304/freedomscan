@@ -100,6 +100,28 @@ describe("warpPerspective", () => {
     expect(est.height).toBe(400);
   });
 
+  it("leaves out the outermost sliver when asked, at the same size", () => {
+    // White paper on a black desk, its corners found two pixels too far out.
+    const desk = { width: 1200, height: 1600, data: new Uint8ClampedArray(1200 * 1600 * 4) };
+    for (let y = 0; y < 1600; y++) for (let x = 0; x < 1200; x++) desk.data.fill(x >= 100 && x < 1100 && y >= 100 && y < 1500 ? 255 : 0, (y * 1200 + x) * 4, (y * 1200 + x) * 4 + 3);
+    const found: Quad = [
+      { x: 99, y: 98 },
+      { x: 1101, y: 98 },
+      { x: 1101, y: 1502 },
+      { x: 99, y: 1502 },
+    ];
+    const darkest = (out: { width: number; height: number; data: Uint8ClampedArray }) => {
+      let min = 255;
+      for (let i = 0; i < out.width * out.height; i++) min = Math.min(min, out.data[i * 4]!);
+      return min;
+    };
+    const plain = warpPerspective(desk, found);
+    const trim = warpPerspective(desk, found, { trim: true });
+    expect(darkest(plain)).toBeLessThan(20);
+    expect(darkest(trim)).toBe(255);
+    expect([trim.width, trim.height]).toEqual([plain.width, plain.height]);
+  });
+
   it("only width given → height from the inferred aspect", () => {
     const out = warpPerspective(img, quad, { width: 160 });
     expect(out.width).toBe(160);

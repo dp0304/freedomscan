@@ -140,6 +140,39 @@ export function fillRectRgb(img: RgbaImage, x: number, y: number, w: number, h: 
   }
 }
 
+/**
+ * A finger from beyond the picture: its tip at `tip`, its root in the direction of `angle` (0: to the right), half as
+ * thick as `r`. It is round, so darker towards its rim. `shadow`: how far its shadow is shifted, how deep and soft it is.
+ * Returns how far a place is from its outline (negative: under it).
+ */
+export function drawFinger(
+  img: RgbaImage,
+  tip: Point,
+  angle: number,
+  r: number,
+  skin: RGB,
+  shadow?: { dx: number; dy: number; depth: number; soft: number },
+): (x: number, y: number) => number {
+  const [ux, uy] = [Math.cos(angle), Math.sin(angle)];
+  const off = (x: number, y: number): number => {
+    const along = Math.max(0, (x - tip.x) * ux + (y - tip.y) * uy);
+    return Math.hypot(x - tip.x - along * ux, y - tip.y - along * uy) - r;
+  };
+  for (let y = 0, p = 0; y < img.height; y++) {
+    for (let x = 0; x < img.width; x++, p += 4) {
+      if (shadow) {
+        const k = 1 - shadow.depth * Math.min(1, Math.max(0, (shadow.soft - off(x - shadow.dx, y - shadow.dy)) / shadow.soft));
+        for (let c = 0; c < 3; c++) img.data[p + c] *= k;
+      }
+      const o = off(x, y);
+      if (o >= 0.5) continue;
+      const light = 0.6 + 0.4 * Math.sqrt(1 - Math.min(1, (o + r) / r) ** 2);
+      blendPixel(img.data, p, [skin[0] * light, skin[1] * light, skin[2] * light], Math.min(1, 0.5 - o));
+    }
+  }
+  return off;
+}
+
 /** Simple independent box blur (radius r, `passes` times). */
 export function blurImage(img: RgbaImage, r: number, passes = 1): RgbaImage {
   let cur = img;
@@ -299,4 +332,10 @@ export function log(...args: unknown[]): void {
 export function now(): number {
   const perf = (globalThis as unknown as { performance?: { now(): number } }).performance;
   return perf ? perf.now() : Date.now();
+}
+
+/** Milliseconds this process has worked, for bounds that hold on a machine that is busy with other things as well. */
+export function worked(): number {
+  const cpu = (globalThis as unknown as { process?: { cpuUsage?(): { user: number } } }).process?.cpuUsage?.();
+  return cpu ? cpu.user / 1000 : now();
 }

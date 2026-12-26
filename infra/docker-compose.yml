@@ -1,7 +1,7 @@
-# Freedomscan server, self-hosted.  Quick start (from this folder):
+# Freedomscan server with its web app, self-hosted.  Quick start (from this folder):
 #   cp .env.example .env   # then edit PUBLIC_BASE_URL, mail, keys …
 #   docker compose up -d --build
-#   curl http://localhost:8787/v1/health
+#   open http://localhost:8787
 #
 # Data (SQLite database, encrypted files, generated keys) lives in the `freedomscan-data` volume.
 # Back up the whole volume; files can't be decrypted without DATA_DIR/keys (or DATA_ENCRYPTION_KEY).
@@ -13,6 +13,8 @@ services:
     build:
       context: ..
       dockerfile: infra/Dockerfile
+      args:
+        REGION: "${REGION:-intl-us}"
     image: freedomscan/server:local
     restart: unless-stopped
     env_file: .env

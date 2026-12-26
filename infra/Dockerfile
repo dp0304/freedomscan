@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 #
-# Freedomscan API server (services/server), self-hostable. AGPL-3.0-only.
+# Freedomscan server (services/server) with its web app, self-hostable. AGPL-3.0-only.
 # Build from the REPOSITORY ROOT (the build needs the workspace libraries):
 #
 #   docker build -f infra/Dockerfile -t freedomscan/server .
@@ -9,19 +9,30 @@
 
 ARG NODE_VERSION=24
 
-# --- build: install the server's workspace deps and bundle it into one file ------------------
+# --- build: install the server's workspace deps, bundle it, and prove that the bundle runs alone --
 FROM node:${NODE_VERSION}-slim AS build
 ARG PNPM_VERSION=12.18.0
+# The web app and the pages behind links (/s/…, /r/…, /h/…) come with the server, under its own address.
+# SITE=false leaves them out, for a server that only the phone apps talk to.
+ARG SITE=true
+# Edition of the web app; the same as REGION of the server.
+ARG REGION=intl-us
 RUN npm install -g "pnpm@${PNPM_VERSION}" && pnpm --version
 WORKDIR /src
 COPY . .
-RUN pnpm install --frozen-lockfile --filter "@freedomscan/server..." \
- && pnpm --filter @freedomscan/server build
+# "models": the networks with which the web app reads scans (100 MB, checked against their checksums).
+RUN pnpm install --frozen-lockfile --filter "@freedomscan/server..." --filter "@freedomscan/web..." --filter "@freedomscan/portal..." \
+ && pnpm --filter @freedomscan/server build \
+ && if [ "$SITE" = "true" ]; then \
+      pnpm --filter @freedomscan/ocr models \
+      && REGION="$REGION" pnpm --filter @freedomscan/server build:site; \
+    fi \
+ && pnpm --filter @freedomscan/server smoke
 
-# --- runtime: Node + the bundle + fonts for non-Latin PDF text ---------------------------------
+# --- runtime: Node + dist/ (the bundle, pdf.js and its canvas, the pages) + fonts for non-Latin PDF text ----
 FROM node:${NODE_VERSION}-slim
-# CJK + Cyrillic/Greek fonts so generated PDFs and watermarks work in every language
-# (set INSTALL_FONTS=false for a ~100 MB smaller image; such text then fails with a clear 501).
+# CJK + Cyrillic/Greek fonts so generated PDFs and watermarks work in every language: the server finds them by itself
+# (set INSTALL_FONTS=false for a ~100 MB smaller image; such text is then refused with a clear sentence).
 ARG INSTALL_FONTS=true
 RUN if [ "$INSTALL_FONTS" = "true" ]; then \
       apt-get update \
@@ -32,8 +43,7 @@ RUN if [ "$INSTALL_FONTS" = "true" ]; then \
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=8787 \
-    DATA_DIR=/data \
-    PDF_FONT_FILES=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf,/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+    DATA_DIR=/data
 
 WORKDIR /app
 COPY --from=build /src/services/server/dist/ ./

@@ -1,0 +1,39 @@
+{
+  "name": "@freedomscan/studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "Everything drawn on or around a page with a 2D canvas: edit layers (signature, text, pen, stamps, watermark), the touch editor, collages, long images, cards, evidence and camera stamps.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./types": "./src/types.ts",
+    "./paint": "./src/paint/index.ts",
+    "./words": "./src/words/index.ts",
+    "./stage": "./src/stage/index.ts",
+    "./fit": "./src/stage/fit.ts",
+    "./create": "./src/create.ts",
+    "./forms": "./src/forms.ts",
+    "./compose": "./src/compose/index.ts",
+    "./compose/collage": "./src/compose/collage.ts",
+    "./compose/long-image": "./src/compose/long-image.ts",
+    "./compose/lunar": "./src/compose/kit/lunar.ts",
+    "./compose/codes": "./src/compose/code/facts.ts",
+    "./compose/registry": "./src/compose/registry/index.ts",
+    "./qr": "./src/compose/code/encode.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --maxWorkers=2 --passWithNoTests"
+  },
+  "dependencies": {
+    "@freedomscan/imaging": "workspace:*",
+    "@freedomscan/schema": "workspace:*"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "jsqr": "^1.4.0",
+    "playwright-core": "1.66.1",
+    "zxing-wasm": "^3.1.9"
+  }
+}

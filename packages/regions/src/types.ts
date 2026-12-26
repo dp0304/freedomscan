@@ -71,7 +71,7 @@ export interface RegionProfile {
   };
   /** Host names (no scheme). */
   domains: { app: string; tools: string; share: string; api: string };
-  /** True while the domains are placeholders (cn: pending ICP filing). */
+  /** True while nobody has registered them (cn: ICP filing pending too): no link may lead there, nor to the two addresses in `legal`. */
   domainsArePlaceholders?: boolean;
   /** Data residency of Freedomscan Cloud for this region. */
   dataResidency: "us" | "eu" | "cn";

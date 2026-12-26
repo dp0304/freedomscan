@@ -186,7 +186,7 @@ export const ID_PHOTO_SPECS: readonly IdPhotoSpec[] = [
     headHeightMm: { min: 32, max: 36 },
     backgrounds: ["white"],
     glassesAllowed: true,
-    notes: "Same layout as the passport photo per App. E.",
+    notes: "Same layout as the passport photo.",
     source: { url: null, checkedAt: null, note: "Not verified — check the household registration office (戶政事務所)." },
   },
   {
@@ -232,7 +232,7 @@ export const ID_PHOTO_SPECS: readonly IdPhotoSpec[] = [
     headHeightMm: { min: 28, max: 33 },
     backgrounds: ["white"],
     glassesAllowed: false,
-    notes: "Same layout as the Chinese visa photo per App. E.",
+    notes: "Same layout as the Chinese visa photo.",
     source: { url: null, checkedAt: null, note: "Not verified — check the National Immigration Administration (国家移民管理局)." },
   },
   {
@@ -304,7 +304,7 @@ export const ID_PHOTO_SPECS: readonly IdPhotoSpec[] = [
     heightMm: 32,
     backgrounds: ["white"],
     glassesAllowed: true,
-    notes: "Same photo as the DNI per App. E.",
+    notes: "Same photo as the DNI.",
     source: { url: null, checkedAt: null, note: "Not verified — Ministry of the Interior page refused automated access on 2026-12-21." },
   },
   {

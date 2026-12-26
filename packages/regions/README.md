@@ -58,7 +58,7 @@ Deviations from App. D/E found while verifying:
 - Germany: since 1 May 2025 only digital photos from the authority or a certified photographer are accepted.
 - France: white background is not accepted (light blue or light grey).
 
-Also flagged in the profiles: OpenAI/Gemini model ids and all CN providers (`verifyBeforeLaunch`, CN: filed models only), EU prices (`pricesArePlaceholders`), CN domains (`domainsArePlaceholders`, pending ICP), US state auto-renewal notices and digital-consent ages (legal review).
+Also flagged in the profiles: OpenAI/Gemini model ids and all CN providers (`verifyBeforeLaunch`, CN: filed models only), EU prices (`pricesArePlaceholders`), the domains of every edition (`domainsArePlaceholders`: none is registered yet, CN also waits for its ICP filing; they end in `.invalid`, and nothing may link to them or to `legal.privacyPolicyUrl` / `termsUrl` until then), US state auto-renewal notices and digital-consent ages (legal review).
 
 ## Contributing
 

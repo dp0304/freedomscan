@@ -1,7 +1,6 @@
 import { DestinationPreset, IdPhotoSpec, PacketTemplate, type PacketRequirement } from "@freedomscan/schema";
 import { describe, expect, it } from "vitest";
-// Test-only consistency check against the shared i18n catalog (both packages belong to the
-// content workstream; runtime code never imports across libraries).
+// The catalog is only read here, to see that every spec has its texts: the package itself doesn't need it.
 import { en } from "../../i18n/src/catalogs/en.ts";
 import {
   getDestinationPreset,

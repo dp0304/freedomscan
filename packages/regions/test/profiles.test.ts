@@ -89,13 +89,19 @@ describe("region profiles", () => {
     expect(cn.share).toMatchObject({ extractionCodeByDefault: true, contentModeration: true, reportAbuse: true, defaultExpiryDays: 7 });
     expect(cn.inbox).toEqual({ verification: "phone", contentModeration: true });
     expect(cn.legal).toMatchObject({ consentBeforeAnything: true, separateSensitiveConsent: true, autoRenewNoticeDays: 5, minAgeWithoutGuardian: 14 });
-    expect(cn.domainsArePlaceholders).toBe(true);
-    expect(Object.values(cn.domains).every((d) => d.endsWith(".invalid"))).toBe(true);
     expect(cn.dataResidency).toBe("cn");
     const us = getRegionProfile("intl-us");
     expect(us.legal).toMatchObject({ consentBeforeAnything: false, autoRenewNoticeDays: null, minAgeWithoutGuardian: "local_digital_consent_age" });
     expect(us.inbox.verification).toBe("email");
-    expect(getRegionProfile("intl-eu").domains.api).toBe("api.eu.freedomscan.app");
+  });
+
+  it("sends nobody to an address that isn't ours", () => {
+    for (const p of listRegionProfiles()) {
+      expect(p.domainsArePlaceholders, p.code).toBe(true);
+      const pages = [p.legal.privacyPolicyUrl, p.legal.termsUrl].map((url) => url.replace(/^https:\/\/|\/.*$/gu, ""));
+      expect([...Object.values(p.domains), ...pages].filter((host) => !host.endsWith(".invalid")), p.code).toEqual([]);
+    }
+    expect(getRegionProfile("intl-eu").domains.api).not.toBe(getRegionProfile("intl-us").domains.api);
   });
 
   it("names the brand per UI language", () => {

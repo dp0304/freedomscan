@@ -6,7 +6,7 @@
  *
  * Returned objects are shared and frozen — copy before modifying.
  *
- * CONTRACT: the exported names and signatures below are relied on by other workstreams.
+ * The names exported here are what the other packages and the apps rely on: change one together with its users.
  */
 import type { DestinationPreset, Edition, IdPhotoSpec, Locale, PacketTemplate, RegionCode, SourceRef } from "@freedomscan/schema";
 import { countryDefaults, DEFAULT_DIGITAL_CONSENT_AGE, DIGITAL_CONSENT_AGES, normalizeCountry } from "./countries.ts";

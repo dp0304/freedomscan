@@ -245,6 +245,10 @@ const INTL_ACCOUNT_OPTIONAL: StorageKind[] = ["device", "icloud_drive", "google_
 const INTL_LEGAL_NOTES =
   "Minimum age follows the local digital-consent age (see getDigitalConsentAge). US state auto-renewal laws (e.g. California) may require reminders for yearly plans — legal review before launch.";
 
+// Nobody has registered an address for either edition yet. A name that merely sounds like ours would belong to whoever
+// takes it first, so until then these lead nowhere (".invalid" is reserved for that, RFC 2606).
+const INTL_PLACEHOLDER_HOST = "intl-domain-pending.invalid";
+
 const INTL_US: RegionProfile = {
   code: "intl-us",
   edition: "intl",
@@ -265,12 +269,18 @@ const INTL_US: RegionProfile = {
     separateSensitiveConsent: false,
     autoRenewNoticeDays: null,
     minAgeWithoutGuardian: "local_digital_consent_age",
-    privacyPolicyUrl: "https://freedomscan.app/privacy",
-    termsUrl: "https://freedomscan.app/terms",
+    privacyPolicyUrl: `https://${INTL_PLACEHOLDER_HOST}/privacy`,
+    termsUrl: `https://${INTL_PLACEHOLDER_HOST}/terms`,
     healthDataExplicitConsent: true,
     notes: INTL_LEGAL_NOTES,
   },
-  domains: { app: "app.freedomscan.app", tools: "freedomscan.app", share: "share.freedomscan.app", api: "api.freedomscan.app" },
+  domains: {
+    app: `app.${INTL_PLACEHOLDER_HOST}`,
+    tools: INTL_PLACEHOLDER_HOST,
+    share: `share.${INTL_PLACEHOLDER_HOST}`,
+    api: `api.${INTL_PLACEHOLDER_HOST}`,
+  },
+  domainsArePlaceholders: true,
   dataResidency: "us",
 };
 
@@ -288,7 +298,7 @@ const INTL_EU: RegionProfile = {
     ...INTL_US.legal,
     notes: "Minimum age follows the member state's GDPR Art. 8 age (see getDigitalConsentAge). EU DSA: keep notice-and-action (report abuse) for share links.",
   },
-  domains: { ...INTL_US.domains, share: "share.eu.freedomscan.app", api: "api.eu.freedomscan.app" },
+  domains: { ...INTL_US.domains, share: `share.eu.${INTL_PLACEHOLDER_HOST}`, api: `api.eu.${INTL_PLACEHOLDER_HOST}` },
   dataResidency: "eu",
 };
 

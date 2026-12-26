@@ -1,0 +1,140 @@
+/**
+ * Draws the tool icons and illustrations: SVG code → WebP (transparent) for the apps.
+ *   node packages/ui/art/build.mjs [--sheet /path/sheet.png] [--only id,id]
+ *   node packages/ui/art/build.mjs --share apps/tools/public/share.jpg   the picture of links in chats
+ * Uses the installed Chrome through playwright-core.
+ */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { icons } from "./src/icons.mjs";
+import { Defs } from "./src/kit.mjs";
+import { scenes } from "./src/scenes.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const arg = (n) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1] : undefined);
+const only = arg("--only")?.split(",");
+const sheet = arg("--sheet");
+const require = createRequire(process.env.PLAYWRIGHT_FROM ? resolve(process.env.PLAYWRIGHT_FROM, "x.js") : import.meta.url);
+const { chromium } = require("playwright-core");
+
+/** 48 dp at 3.5×. */
+const ICON_PX = 168;
+
+const svgOf = (body, w, h) => {
+  const d = new Defs();
+  const inner = body(d);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="100%" height="100%">${d}${inner}</svg>`;
+};
+
+const browser = await chromium.launch({ channel: "chrome" });
+const page = await browser.newPage({ viewport: { width: 800, height: 800 } });
+await page.setContent("<body style='margin:0;background:transparent'></body>");
+
+async function render(svg, w, h, quality = 0.9) {
+  return Buffer.from(
+    await page.evaluate(
+      async ({ svg, w, h, quality }) => {
+        const img = new Image();
+        const s = svg.replace('width="100%" height="100%"', `width="${w}" height="${h}"`);
+        img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(s)}`;
+        await img.decode();
+        const c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        c.getContext("2d").drawImage(img, 0, 0, w, h);
+        return c.toDataURL("image/webp", quality).split(",")[1];
+      },
+      { svg, w, h, quality },
+    ),
+    "base64",
+  );
+}
+
+if (process.argv.includes("--share")) {
+  const { brandMark } = await import("../src/brand.ts");
+  const mark = `<svg viewBox="0 0 24 24" width="132" height="132"><rect width="24" height="24" rx="5.4" fill="#fff"/><path d="${brandMark.path}" transform="${brandMark.tile.markTransform}" fill="none" stroke="#2148E0" stroke-width="${brandMark.tile.markStrokeWidth}" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  await page.setViewportSize({ width: 1200, height: 630 });
+  await page.setContent(`<style>body{margin:0;height:630px;display:grid;grid-template-columns:330px 1fr;align-items:center;justify-items:center;background:radial-gradient(120% 140% at 100% 0%,rgb(255 255 255/.26),transparent 52%),linear-gradient(120deg,#2148E0,#2E5BFF 48%,#6484FF)}.m{margin-left:70px;filter:drop-shadow(0 18px 30px rgb(23 47 140/.5))}.h{width:800px;height:458px;margin-left:-10px;filter:drop-shadow(0 26px 34px rgb(23 47 140/.45))}</style><div class="m">${mark}</div><div class="h">${svgOf(scenes.hero[1], 640, 366)}</div>`);
+  await page.screenshot({ path: arg("--share"), type: "jpeg", quality: 88 });
+  await browser.close();
+  process.exit(0);
+}
+
+let bytes = 0;
+const done = [];
+mkdirSync(join(here, "icons"), { recursive: true });
+for (const [id, body] of Object.entries(icons)) {
+  if (only && !only.includes(id)) continue;
+  const svg = svgOf(body, 96, 96);
+  const b = await render(svg, ICON_PX, ICON_PX);
+  writeFileSync(join(here, "icons", `${id}.webp`), b);
+  bytes += b.length;
+  done.push([id, svg]);
+}
+console.log(`${done.length} icons, ${(bytes / 1024).toFixed(0)} KB`);
+
+/** Scene sizes in units; drawn at 1.65 px per unit (≈ 3.3 px per dp at half scale). */
+const SCENE = { tall: [360, 210], wide: [190, 150], third: [220, 160], hero: [640, 366], ai: [360, 236], desk: [412, 470], page: [214, 292] };
+/** Pictures shown larger than at half scale: the desk fills the width of a phone. */
+const DENSITY = { desk: 2.7, page: 3 };
+const doneScenes = [];
+bytes = 0;
+mkdirSync(join(here, "scenes"), { recursive: true });
+for (const [id, [kind, body]] of Object.entries(scenes)) {
+  if (only && !only.includes(id)) continue;
+  const [w, h] = SCENE[kind];
+  const svg = svgOf(body, w, h);
+  const k = DENSITY[kind] ?? 1.65;
+  const b = await render(svg, Math.round(w * k), Math.round(h * k), kind === "desk" ? 0.8 : 0.88);
+  writeFileSync(join(here, "scenes", `${id}.webp`), b);
+  bytes += b.length;
+  doneScenes.push([id, kind, svg]);
+}
+console.log(`${doneScenes.length} scenes, ${(bytes / 1024).toFixed(0)} KB`);
+
+if (!only) {
+  // `require` lists for Metro (it needs literal paths).
+  const list = (dir, ids) => ids.map((id) => `  ${id}: require("./${dir}/${id}.webp") as number,`).join("\n");
+  writeFileSync(
+    join(here, "native.ts"),
+    `/** Generated by build.mjs. Tool icons and illustrations as React Native image sources. */
+declare const require: (path: string) => unknown;
+
+export const iconArt = {
+${list("icons", done.map(([id]) => id))}
+} as const;
+export type IconArt = keyof typeof iconArt;
+
+export const sceneArt = {
+${list("scenes", doneScenes.map(([id]) => id))}
+} as const;
+export type SceneArt = keyof typeof sceneArt;
+
+/** Width / height of each scene. */
+export const sceneAspect: Record<SceneArt, number> = {
+${doneScenes.map(([id, kind]) => `  ${id}: ${(SCENE[kind][0] / SCENE[kind][1]).toFixed(4)},`).join("\n")}
+};
+`,
+  );
+}
+
+if (sheet) {
+  const cell = (id, svg) => `<div class="c"><div class="i">${svg}</div><div class="s">${svg}</div><span>${id}</span></div>`;
+  const html = (bg, fg) => `<div class="g" style="background:${bg};color:${fg}">${done.map(([id, s]) => cell(id, s)).join("")}</div>`;
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await page.setContent(`<style>body{margin:0;font:11px -apple-system}.g{display:grid;grid-template-columns:repeat(12,1fr);gap:8px;padding:18px}.c{display:flex;flex-direction:column;align-items:center;gap:4px}.i{width:88px;height:88px}.s{width:32px;height:32px}</style>${html("#FFFFFF", "#475467")}${html("#1A1C22", "#B4BCC8")}`);
+  await page.screenshot({ path: sheet, fullPage: true });
+  // Scenes on the card tints they are used with.
+  const tint = { light: ["#E8F0FF", "#EDE9FE", "#DDF6F2", "#E1F3FF", "#FFF1E0", "#FFE9F3"], dark: ["#1C2747", "#2A2350", "#12322F", "#122F45", "#3A2A14", "#3B1B30"] };
+  const card = ([id, kind, svg], i, mode) => {
+    const [w, h] = SCENE[kind].map((v) => v / 2);
+    return `<div style="border-radius:18px;background:${tint[mode][i % 6]};color:${mode === "light" ? "#101828" : "#F2F4F7"};position:relative;overflow:hidden;width:${kind === "third" ? 117 : kind === "hero" ? 372 : 185}px;height:${kind === "tall" || kind === "ai" ? 160 : kind === "wide" ? 80 : kind === "hero" ? 230 : 132}px"><b style="position:absolute;left:14px;top:12px;font-size:15px">${id}</b><div style="position:absolute;right:${kind === "wide" ? 0 : `calc(50% - ${w / 2}px)`}${kind === "wide" ? "px" : ""};bottom:0;width:${w}px;height:${h}px">${svg}</div></div>`;
+  };
+  const block = (mode) => `<div style="display:flex;flex-wrap:wrap;gap:10px;padding:18px;background:${mode === "light" ? "#F4F6FB" : "#0F1014"}">${doneScenes.map((s, i) => card(s, i, mode)).join("")}</div>`;
+  await page.setViewportSize({ width: 1210, height: 900 });
+  await page.setContent(`<style>body{margin:0;font-family:-apple-system,'PingFang TC'}</style>${block("light")}${block("dark")}`);
+  await page.screenshot({ path: sheet.replace(/\.png$/, "-scenes.png"), fullPage: true });
+}
+await browser.close();

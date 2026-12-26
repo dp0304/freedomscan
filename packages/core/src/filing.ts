@@ -1,6 +1,7 @@
 /** Default folders (§7.3), filing rules and rule suggestions (§8.8.5). */
 import {
   ALWAYS_CREATED_FOLDERS,
+  DOCUMENT_FIELDS,
   SENSITIVE_FOLDER_KEYS,
   TYPE_DEFAULT_FOLDER,
   USE_CASE_FOLDERS,
@@ -9,11 +10,15 @@ import {
   type DocumentType,
   type FilingRule,
   type RuleCondition,
+  type Sensitivity,
   type UseCase,
 } from "@freedomscan/schema";
 import type { MoveEvent, PlannedFolder, RuleSubject } from "./types.ts";
-import { foldAccents, isCjk, isWordChar, safeNormalize, squash } from "./util/text.ts";
+import { commonNames, isCompany, isName, personMatches, plainName, sameSender, senderKey, senderMatches, TextToFind } from "./senders.ts";
+import { foldAccents, safeNormalize } from "./util/text.ts";
 import { fnv1a32, hex32 } from "./util/hash.ts";
+
+export { normalizeVendor } from "./senders.ts";
 
 /** Capture modes that file into their own folder when the content is not otherwise recognized. */
 const MODE_FOLDER: Partial<Record<CaptureMode, DefaultFolderKey>> = {
@@ -79,7 +84,130 @@ export function planDefaultFolders(uses: UseCase[], opts: { year: number }): Pla
 // Rules
 // ---------------------------------------------------------------------------
 
+/**
+ * What a condition can ask for besides a single value of the paper (`vendor`, `dueDate` …), so that one condition fits every
+ * kind of paper. A condition names several things at once with "|" between them; one of them is enough.
+ *
+ * - `type`    "receipt|invoice"
+ * - `party`   whom the paper comes from: the shop, the sender, the bank, whatever the kind calls it. Every spelling fits.
+ * - `person`  whose paper it is: the name on a card, the insured, the recipient.
+ * - `amount`  the sum that counts on this kind of paper, from "50..200", "50.." or "..200"; or `gte`, `lte` and the like.
+ * - `text`    words of the title or the text.
+ */
+const PARTY_KEYS = ["vendor", "issuer", "institution", "bank", "employer", "insurer", "payer", "landlord", "company", "sender", "purchasePlace", "brand", "parties"];
+const PERSON_KEYS = ["name", "holder", "insured", "recipient"];
+const AMOUNT_KEYS = ["total", "amount", "amountDue", "netPay", "grossPay", "monthlyRent", "premium", "closingBalance"];
+
 const fold = (s: string) => foldAccents(safeNormalize(s, "NFKC")).trim();
+const keyOf = (field: string) => field.replace(/^(?:field:|fields\.)/, "");
+const oneOf = (value: RuleCondition["value"]): string[] => String(value ?? "").split("|").map((s) => s.trim()).filter(Boolean);
+
+function namesIn(subject: RuleSubject, keys: readonly string[]): string[] {
+  return keys.flatMap((key) => {
+    const v = subject.fields.find((f) => f.key === key)?.value;
+    return (Array.isArray(v) ? v : [v]).filter((x): x is string => typeof x === "string" && x.trim() !== "");
+  });
+}
+
+/** Whom a paper comes from; null when nothing on it says so. Of two parties of a contract nobody can tell which one is the other. */
+export function senderOf(subject: Pick<RuleSubject, "type" | "fields">): string | null {
+  return namesIn(subject as RuleSubject, PARTY_KEYS.filter((k) => k !== "parties")).find(isName)?.trim() ?? null;
+}
+
+/** The names a rule may look at. Where a shop should stand and none could be read, the title may still say it ("Uber 機場"). */
+function sendersIn(subject: RuleSubject): string[] {
+  const names = namesIn(subject, PARTY_KEYS);
+  return names.length > 0 || !DOCUMENT_FIELDS[subject.type].some((f) => PARTY_KEYS.includes(f.key)) ? names : [subject.title];
+}
+
+/** Whose paper it is. A business card names a stranger. */
+export const peopleOf = (subject: Pick<RuleSubject, "type" | "fields">): string[] => (subject.type === "business_card" ? [] : namesIn(subject as RuleSubject, PERSON_KEYS).filter(isName));
+
+/** A name to choose, and on how many papers it stands. */
+export interface KnownName {
+  name: string;
+  count: number;
+  /** How the papers spell it besides. */
+  also?: string[];
+}
+const mostFirst = (names: KnownName[]): KnownName[] => names.sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : 1));
+
+/** Whom these papers come from: one name for all spellings of one. */
+export function knownSenders(papers: readonly Pick<RuleSubject, "type" | "fields">[]): KnownName[] {
+  const groups = new Map<string, string[]>();
+  for (const p of papers) {
+    const name = senderOf(p);
+    if (name === null) continue;
+    const g = groups.get(senderKey(name));
+    if (g) g.push(name);
+    else groups.set(senderKey(name), [name]);
+  }
+  return mostFirst(
+    [...groups.values()].map((all) => {
+      const name = commonNames(all)[0] ?? all[0]!;
+      const also = [...new Set(all.map(plainName))].filter((n) => n !== name);
+      return { name, count: all.length, ...(also.length ? { also } : {}) };
+    }),
+  );
+}
+
+/** Whose papers these are: `own` first (the people of the ID wallet). A company that stands on a single one is somebody the paper only speaks of. */
+export function knownPeople(papers: readonly Pick<RuleSubject, "type" | "fields">[], own: readonly string[] = []): KnownName[] {
+  const out: KnownName[] = [];
+  const add = (name: string, count: number) => {
+    const same = out.find((k) => personMatches(k.name, name) || personMatches(name, k.name));
+    if (same) same.count += count;
+    else out.push({ name, count });
+  };
+  for (const name of own) if (isName(name)) add(name.trim(), 0);
+  const owned = out.length;
+  for (const p of papers) for (const name of new Set(peopleOf(p))) add(name.trim(), 1);
+  return [...out.slice(0, owned), ...mostFirst(out.slice(owned).filter((k) => k.count > 1 || !isCompany(k.name)))];
+}
+
+/** The sum that counts on it. */
+export function amountOf(subject: Pick<RuleSubject, "fields">): number | null {
+  for (const key of AMOUNT_KEYS) {
+    const n = asNumber(subject.fields.find((f) => f.key === key)?.value);
+    if (n !== null) return n;
+  }
+  return null;
+}
+
+const words = new WeakMap<RuleSubject, TextToFind>();
+/** Every rule looks into the same text. */
+function textOf(subject: RuleSubject): TextToFind {
+  let t = words.get(subject);
+  if (!t) {
+    t = new TextToFind(`${subject.title}\n${subject.text ?? ""}`);
+    words.set(subject, t);
+  }
+  return t;
+}
+
+const RANGE = /^\s*(-?\d+(?:\.\d+)?)?\s*\.\.\s*(-?\d+(?:\.\d+)?)?\s*$/;
+
+/** The conditions that ask in terms of a paper; null for those about a single value. */
+function asks(subject: RuleSubject, c: RuleCondition): boolean | null {
+  if (c.op !== "eq" && c.op !== "contains") return null;
+  switch (keyOf(c.field)) {
+    case "type":
+      return oneOf(c.value).includes(subject.type);
+    case "party":
+      return sendersIn(subject).some((have) => oneOf(c.value).some((want) => senderMatches(have, want)));
+    case "person":
+      return peopleOf(subject).some((have) => oneOf(c.value).some((want) => personMatches(have, want)));
+    case "text":
+      return oneOf(c.value).some((want) => textOf(subject).has(want));
+    case "amount": {
+      const range = RANGE.exec(String(c.value ?? ""));
+      const n = amountOf(subject);
+      if (!range) return null;
+      return n !== null && (range[1] === undefined || n >= +range[1]) && (range[2] === undefined || n <= +range[2]);
+    }
+  }
+  return null;
+}
 
 function lookup(subject: RuleSubject, field: string): unknown {
   switch (field) {
@@ -95,9 +223,14 @@ function lookup(subject: RuleSubject, field: string): unknown {
     case "tag":
     case "tags":
       return subject.tags;
+    case "party":
+      return namesIn(subject, PARTY_KEYS);
+    case "person":
+      return peopleOf(subject);
+    case "amount":
+      return amountOf(subject);
   }
-  const key = field.replace(/^(?:field:|fields\.)/, "");
-  return subject.fields.find((f) => f.key === key)?.value;
+  return subject.fields.find((f) => f.key === keyOf(field))?.value;
 }
 
 function asNumber(v: unknown): number | null {
@@ -140,6 +273,8 @@ function compareOne(actual: unknown, op: RuleCondition["op"], expected: RuleCond
 }
 
 export function conditionMatches(subject: RuleSubject, c: RuleCondition): boolean {
+  const asked = asks(subject, c);
+  if (asked !== null) return asked;
   const actual = lookup(subject, c.field);
   if (c.op === "exists") {
     const present = Array.isArray(actual) ? actual.length > 0 : actual !== undefined && actual !== null && actual !== "";
@@ -157,89 +292,164 @@ export function ruleMatches(subject: RuleSubject, rule: FilingRule): boolean {
   return rule.match === "any" ? rule.conditions.some((c) => conditionMatches(subject, c)) : rule.conditions.every((c) => conditionMatches(subject, c));
 }
 
+/** The order rules are asked in. */
+export const rulesInOrder = (rules: readonly FilingRule[]): FilingRule[] => rules.map((r, i) => ({ r, i })).sort((a, b) => a.r.order - b.r.order || a.i - b.i).map(({ r }) => r);
+
 /** First matching enabled rule by `order`, or null. */
 export function evaluateRules(subject: RuleSubject, rules: FilingRule[]): FilingRule | null {
-  const sorted = rules.map((r, i) => ({ r, i })).filter(({ r }) => r.enabled).sort((a, b) => a.r.order - b.r.order || a.i - b.i);
-  for (const { r } of sorted) if (ruleMatches(subject, r)) return r;
-  return null;
+  return rulesInOrder(rules).find((r) => r.enabled && ruleMatches(subject, r)) ?? null;
 }
 
-const PARTY_KEYS = ["vendor", "issuer", "institution", "bank", "employer", "insurer", "payer", "landlord", "company"];
-const SUFFIX = /\b(?:inc|llc|ltd|limited|corp|corporation|co|company|gmbh|ag|sa|plc|wholesale|store|stores)\b\.?|株式会社|有限公司|股份有限公司|公司/g;
-
-/** "COSTCO WHOLESALE #123" and "Costco" → "costco". */
-export function normalizeVendor(s: string): string {
-  const t = fold(s).toLowerCase().replace(/#\s*\d+/g, " ").replace(SUFFIX, " ");
-  let out = "";
-  for (const ch of t) out += ch === "&" || isWordChar(ch.codePointAt(0)!) || isCjk(ch.codePointAt(0)!) ? ch : " ";
-  return squash(out);
-}
-
-function partyOf(subject: RuleSubject): { key: string; value: string; norm: string } | null {
-  for (const key of PARTY_KEYS) {
-    const v = subject.fields.find((f) => f.key === key)?.value;
-    if (typeof v === "string" && v.trim()) {
-      const norm = normalizeVendor(v);
-      if (norm) return { key, value: v.trim(), norm };
-    }
-  }
-  return null;
-}
-
-/** "You always move Costco receipts to Home — create a rule?" (§8.8.5). */
-export function suggestRule(history: MoveEvent[], opts: { minOccurrences?: number; existing?: FilingRule[] } = {}): FilingRule | null {
-  const min = Math.max(2, opts.minOccurrences ?? 3);
-  const events = [...history].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
-  type Group = { type: DocumentType; party?: { key: string; value: string; norm: string }; moves: MoveEvent[] };
-  const groups = new Map<string, Group>();
-  for (const e of events) {
-    const p = partyOf(e.subject);
-    const k = `${e.subject.type}|${p?.norm ?? ""}`;
-    const g = groups.get(k) ?? { type: e.subject.type, party: p ?? undefined, moves: [] };
-    g.moves.push(e);
-    groups.set(k, g);
-  }
-  let best: { group: Group; folder: string; count: number; last: string } | null = null;
-  for (const g of groups.values()) {
-    if (!g.party) continue;
-    const counts = new Map<string, number>();
-    for (const m of g.moves) counts.set(m.toFolderId, (counts.get(m.toFolderId) ?? 0) + 1);
-    const lastFolder = g.moves[g.moves.length - 1]!.toFolderId;
-    const count = counts.get(lastFolder) ?? 0;
-    if (count < min || count / g.moves.length < 0.8) continue;
-    const subject = g.moves[g.moves.length - 1]!.subject;
-    const covered = (opts.existing ?? []).some((r) => r.enabled && r.action.moveToFolderId === lastFolder && ruleMatches(subject, r));
-    if (covered) continue;
-    const last = g.moves[g.moves.length - 1]!.at;
-    if (!best || count > best.count || (count === best.count && last > best.last)) best = { group: g, folder: lastFolder, count, last };
-  }
-  if (!best) return null;
-  const { group, folder } = best;
-  const party = group.party!;
-  const display = squash(party.value.replace(/#\s*\d+/g, " "));
-  const conditions: RuleCondition[] = [
-    { field: "type", op: "eq", value: group.type },
-    { field: party.key, op: "contains", value: shortest(group.moves.map((m) => partyOf(m.subject)?.value ?? display), display) },
-  ];
-  const maxOrder = Math.max(-1, ...(opts.existing ?? []).map((r) => r.order));
+/** What a rule makes of a new paper. `there`: whether a folder is still there and papers may go into it. */
+export function applyRule<T extends { title: string; folderId: string; tags?: string[] | undefined; sensitivity?: Sensitivity | undefined }>(paper: T, { action }: Pick<FilingRule, "action">, there: (folderId: string) => boolean): T {
   return {
-    id: `rule_${hex32(fnv1a32(`${group.type}|${party.norm}|${folder}`))}`,
-    name: `${display} · ${group.type}`,
-    order: maxOrder + 1,
-    enabled: true,
-    match: "all",
-    conditions,
-    action: { moveToFolderId: folder },
+    ...paper,
+    ...(action.moveToFolderId && there(action.moveToFolderId) ? { folderId: action.moveToFolderId } : {}),
+    ...(action.addTags?.length ? { tags: [...new Set([...(paper.tags ?? []), ...action.addTags])] } : {}),
+    ...(action.rename ? { title: action.rename } : {}),
+    ...(action.setSensitivity ? { sensitivity: action.setSensitivity } : {}),
   };
 }
 
-/** The common core of the vendor spellings seen ("Costco Wholesale #481", "COSTCO" → "Costco"). */
-function shortest(values: string[], fallback: string): string {
-  const norm = values.map((v) => fold(v).toLowerCase());
-  const words = squash(values[values.length - 1] ?? fallback).split(" ");
-  for (let n = 1; n <= words.length; n++) {
-    const cand = words.slice(0, n).join(" ").replace(/[#,.]+$/, "");
-    if (cand && norm.every((v) => v.includes(fold(cand).toLowerCase()))) return cand;
+// ---------------------------------------------------------------------------
+// What people see of a rule: the lines of a form (the sentence made from them: filing-words.ts)
+// ---------------------------------------------------------------------------
+
+/** What a rule asks for. Every line that is filled in is one condition. */
+export interface RuleAsks {
+  kinds: DocumentType[];
+  senders: string[];
+  words: string[];
+  people: string[];
+  /** The amount, in whatever currency stands on the paper. */
+  from: number | null;
+  to: number | null;
+  /** Conditions that were made over the API and have no line: they are kept as they are. */
+  others: RuleCondition[];
+}
+
+export const NOTHING_ASKED: RuleAsks = { kinds: [], senders: [], words: [], people: [], from: null, to: null, others: [] };
+
+export function ruleAsks(rule: Pick<FilingRule, "conditions" | "match">): RuleAsks {
+  const out: RuleAsks = { kinds: [], senders: [], words: [], people: [], from: null, to: null, others: [] };
+  // A second condition of the same sort is one more way in ("any"), or has to be true as well and has no line of its own.
+  const add = <T>(list: T[], more: T[], c: RuleCondition) => {
+    if (list.length > 0 && rule.match === "all") out.others.push(c);
+    else for (const x of more) if (!list.includes(x)) list.push(x);
+  };
+  for (const c of rule.conditions) {
+    const key = keyOf(c.field);
+    const equal = c.op === "eq" || c.op === "contains";
+    const range = key === "amount" && equal ? RANGE.exec(String(c.value ?? "")) : null;
+    const n = asNumber(c.value);
+    if (key === "type" && equal) add(out.kinds, oneOf(c.value) as DocumentType[], c);
+    else if ((key === "party" || PARTY_KEYS.includes(key)) && equal && typeof c.value === "string") add(out.senders, oneOf(c.value), c);
+    else if (key === "person" && equal) add(out.people, oneOf(c.value), c);
+    else if ((key === "text" || key === "title") && equal) add(out.words, oneOf(c.value), c);
+    else if (range && out.from === null && out.to === null) [out.from, out.to] = [range[1] === undefined ? null : +range[1], range[2] === undefined ? null : +range[2]];
+    else if (AMOUNT_KEYS.includes(key) && rule.match === "all" && n !== null && c.op === "gte" && out.from === null) out.from = n;
+    else if (AMOUNT_KEYS.includes(key) && rule.match === "all" && n !== null && c.op === "lte" && out.to === null) out.to = n;
+    else out.others.push(c);
   }
-  return fallback;
+  return out;
+}
+
+/** The other way round. Empty when nothing was asked for: that is no rule. */
+export function ruleConditions(a: RuleAsks): RuleCondition[] {
+  const list = (values: readonly string[]) => values.map((v) => v.replace(/\|/g, " ").trim()).filter(Boolean).join("|");
+  const out: RuleCondition[] = [];
+  if (a.kinds.length > 0) out.push({ field: "type", op: "eq", value: list(a.kinds) });
+  if (list(a.senders)) out.push({ field: "party", op: "contains", value: list(a.senders) });
+  if (list(a.words)) out.push({ field: "text", op: "contains", value: list(a.words) });
+  if (a.from !== null || a.to !== null) out.push({ field: "amount", op: "eq", value: `${a.from ?? ""}..${a.to ?? ""}` });
+  if (list(a.people)) out.push({ field: "person", op: "contains", value: list(a.people) });
+  return [...out, ...a.others];
+}
+
+/**
+ * The rules with a new one at its place: before those that ask for less. Somebody who has "receipts" and then says
+ * "receipts from Costco" means the exception, and the other way round the general case.
+ */
+export function withNewRule(rules: readonly FilingRule[], rule: FilingRule): FilingRule[] {
+  const weight = (r: FilingRule) => (r.match === "any" ? 1 : r.conditions.length);
+  const list = rulesInOrder(rules.filter((r) => r.id !== rule.id));
+  const at = list.findIndex((r) => weight(r) <= weight(rule));
+  list.splice(at < 0 ? list.length : at, 0, rule);
+  return list.map((r, order) => (r.order === order ? r : { ...r, order }));
+}
+
+// ---------------------------------------------------------------------------
+// Rules the app proposes (§8.8.5)
+// ---------------------------------------------------------------------------
+
+export interface FiledByHand extends MoveEvent {
+  /** The document: whoever moves it three times has still filed one. */
+  id?: string;
+}
+
+/** A rule that would have filed these papers there: by their kinds and, where they say so, whom they come from. */
+export function ruleLike(papers: readonly Pick<RuleSubject, "type" | "fields">[], toFolderId: string): FilingRule | null {
+  // "Other" is what the app does not know, not a kind to go by.
+  const kinds = papers.some((p) => p.type === "other") ? [] : [...new Set(papers.map((p) => p.type))];
+  const senders = commonNames(papers.map(senderOf).filter((s): s is string => s !== null));
+  const conditions = ruleConditions({ ...NOTHING_ASKED, kinds, senders });
+  if (conditions.length === 0) return null;
+  return {
+    id: `rule_${hex32(fnv1a32(`${kinds.join("|")}|${senders.map(senderKey).join("|")}|${toFolderId}`))}`,
+    name: [...senders, ...kinds].join(" · "),
+    order: 0,
+    enabled: true,
+    match: "all",
+    conditions,
+    action: { moveToFolderId: toFolderId },
+  };
+}
+
+/** What a proposal is about. After "no" the same one is not made again; it may change its wording meanwhile. */
+export function proposalKey(rule: Pick<FilingRule, "conditions" | "match" | "action">): string {
+  const a = ruleAsks(rule);
+  return [[...a.kinds].sort().join(","), a.senders.map(senderKey).sort().join(","), rule.action.moveToFolderId ?? ""].join("|");
+}
+
+/**
+ * "You always move Costco receipts to Home — create a rule?" (§8.8.5). Papers of one sender and kind, those of one sender
+ * whatever they are, or those of a kind that names no sender, all put into the same folder by hand. With `latest` only
+ * what the last move is about: that is the moment to ask.
+ */
+export function suggestRule(history: FiledByHand[], opts: { minOccurrences?: number; existing?: FilingRule[]; declined?: readonly string[]; latest?: boolean } = {}): FilingRule | null {
+  const min = Math.max(2, opts.minOccurrences ?? 3);
+  const byTime = [...history].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  // The last word about each document.
+  const events = byTime.filter((e, i) => e.id === undefined || !byTime.slice(i + 1).some((later) => later.id === e.id));
+  type Group = { sender: string | null; type: DocumentType | null; moves: FiledByHand[] };
+  const groups: Group[] = [];
+  for (const e of events) {
+    const sender = senderOf(e.subject);
+    const { type } = e.subject;
+    const join = (t: DocumentType | null) => {
+      const g = groups.find((x) => x.type === t && (sender === null ? x.sender === null : x.sender !== null && sameSender(x.sender, sender)));
+      if (g) g.moves.push(e);
+      else groups.push({ sender, type: t, moves: [e] });
+    };
+    join(type);
+    if (sender !== null) join(null);
+  }
+  const last = events[events.length - 1];
+  let best: { rule: FilingRule; count: number; at: string; exact: boolean } | null = null;
+  for (const g of groups) {
+    const newest = g.moves[g.moves.length - 1]!;
+    if (opts.latest && newest !== last) continue;
+    const there = g.moves.filter((m) => m.toFolderId === newest.toFolderId);
+    if (there.length < min || there.length / g.moves.length < 0.8 || g.type === "other") continue;
+    // Without a sender the rule is about all papers of this kind: none of them may have gone somewhere else.
+    if (g.sender === null && events.some((e) => e.subject.type === g.type && e.toFolderId !== newest.toFolderId)) continue;
+    const papers = there.map((m) => m.subject);
+    const rule = ruleLike(papers, newest.toFolderId);
+    if (!rule || opts.declined?.includes(proposalKey(rule))) continue;
+    if ((opts.existing ?? []).some((r) => r.enabled && r.action.moveToFolderId === newest.toFolderId && papers.every((p) => ruleMatches(p, r)))) continue;
+    const exact = g.type !== null;
+    // Bills and statements of the same bank in two folders: each kind for itself says more than the sender alone.
+    if (!best || Number(exact) > Number(best.exact) || (exact === best.exact && (there.length > best.count || (there.length === best.count && newest.at > best.at)))) best = { rule, count: there.length, at: newest.at, exact };
+  }
+  return best ? { ...best.rule, order: Math.max(-1, ...(opts.existing ?? []).map((r) => r.order)) + 1 } : null;
 }

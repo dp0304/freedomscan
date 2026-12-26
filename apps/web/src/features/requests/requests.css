@@ -1,0 +1,180 @@
+/* What a connected AI asks for: one sentence, what would change, the pages as they would be, and two equal answers. */
+.page--requests {
+  display: grid;
+  align-content: start;
+  gap: var(--fs-space-5);
+}
+
+.request {
+  display: grid;
+  gap: var(--fs-space-5);
+  padding: var(--fs-space-6);
+  border-radius: var(--fs-radius-lg);
+  background: var(--fs-surface);
+  box-shadow: inset 0 0 0 1px var(--fs-border), var(--fs-shadow-xs);
+  scroll-margin-top: 72px;
+}
+
+.request__head {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-4);
+}
+
+.request__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-primary-subtle);
+  color: var(--fs-primary-text);
+}
+
+.request__title {
+  margin: 0;
+  font: var(--fs-text-headline);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.request__when {
+  margin: 0;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}
+
+.request__rows {
+  display: grid;
+  margin: 0;
+}
+
+.request__rows > div {
+  display: grid;
+  grid-template-columns: minmax(88px, 160px) minmax(0, 1fr);
+  gap: var(--fs-space-5);
+  padding-block: var(--fs-space-3);
+  border-top: 1px solid var(--fs-border);
+}
+
+.request__rows > div:last-child {
+  border-bottom: 1px solid var(--fs-border);
+}
+
+.request__rows dt,
+.request__name {
+  margin: 0;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-callout);
+}
+
+.request__rows dd {
+  margin: 0;
+  font: var(--fs-text-callout);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.request__arrow {
+  margin-inline: var(--fs-space-3);
+  color: var(--fs-text-tertiary);
+  vertical-align: -2px;
+}
+
+.request__pages {
+  display: grid;
+  justify-items: start;
+  gap: var(--fs-space-4);
+}
+
+.request__pages ul {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--fs-space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.request-page {
+  display: block;
+  width: 168px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--fs-radius-paper);
+  background: #fff;
+  box-shadow: var(--fs-shadow-paper);
+  cursor: zoom-in;
+}
+
+.request-page:focus-visible {
+  outline: 2px solid var(--fs-focus);
+  outline-offset: 2px;
+}
+
+.request-page img,
+.request-page .fs-skeleton,
+.request-large img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.request-large {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  background: #fff;
+  color: #101828;
+}
+
+.request__failed {
+  margin: 0;
+  color: var(--fs-text-secondary);
+}
+
+.request__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fs-space-4);
+}
+
+.request__link.text-link {
+  margin-inline-start: auto;
+  font: var(--fs-text-subhead);
+}
+
+.request-past {
+  display: grid;
+  gap: var(--fs-space-4);
+}
+
+@media (max-width: 640px) {
+  .request {
+    padding: var(--fs-space-5);
+  }
+
+  .request__rows > div {
+    grid-template-columns: minmax(64px, 28%) minmax(0, 1fr);
+    gap: var(--fs-space-4);
+  }
+
+  .request-page {
+    width: 136px;
+  }
+
+  .request__foot > .fs-btn {
+    flex: 1;
+  }
+
+  .request__link.text-link {
+    justify-content: center;
+    width: 100%;
+    min-height: 44px;
+    margin-inline-start: 0;
+  }
+}

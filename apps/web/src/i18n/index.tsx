@@ -18,6 +18,7 @@ import {
   createTranslator,
   docTypeLabel,
   fieldLabel,
+  fieldValueLabel,
   folderLabel,
   formatBytes as libFormatBytes,
   formatDate as libFormatDate,
@@ -26,51 +27,19 @@ import {
   formatRelativeDays as libFormatRelativeDays,
   modeLabel,
   useCaseLabel,
+  type NamedCountry,
+  type Params,
   type Translator,
 } from "@freedomscan/i18n/core";
-import { isNotImplemented, tryLibSync } from "../lib/errors.ts";
-import { domainFallback } from "./domain.ts";
-import { enMessages, type MessageKey } from "./messages.ts";
-import { createLocalTranslator, type Messages, type Params, type SimpleTranslator } from "./translator.ts";
+import { appLanguage, type MessageKey, type Messages } from "./messages.ts";
 
 export type { MessageKey } from "./messages.ts";
-export type { Params } from "./translator.ts";
-
-/**
- * Builds the app translator: the shared @freedomscan/i18n catalog merged with the app catalogs
- * (`createTranslator(locale, extra)`), falling back to local catalogs + domain fallbacks while the
- * shared package is not implemented or lacks a key.
- */
-export function buildTranslator(locale: Locale, appMessages: Messages): SimpleTranslator {
-  const fallbackDomain = domainFallback[locale as keyof typeof domainFallback] ?? {};
-  const local = createLocalTranslator(locale, {
-    en: { ...domainFallback.en, ...enMessages },
-    [locale]: { ...fallbackDomain, ...appMessages },
-  });
-  let shared: Translator | null = null;
-  try {
-    shared = createTranslator(locale, { en: enMessages, [locale]: appMessages });
-  } catch (e) {
-    if (!isNotImplemented(e)) throw e;
-  }
-  if (!shared) return local;
-  const s = shared;
-  return {
-    locale,
-    has: (key) => s.has(key) || local.has(key),
-    t: (key, params) => {
-      if (s.has(key)) {
-        const out = s.t(key, params);
-        if (out !== key) return out;
-      }
-      return local.t(key, params);
-    },
-  };
-}
+export type { Params } from "@freedomscan/i18n/core";
 
 export interface Labels {
   docType(type: DocumentType): string;
-  field(key: string): string;
+  /** `type`: some words are others on another paper (the day of an invoice, the day of a contract). */
+  field(key: string, type?: DocumentType): string;
   folderKey(key: DefaultFolderKey, year?: number): string;
   useCase(use: UseCase): string;
   shortcut(s: Shortcut): string;
@@ -91,7 +60,12 @@ export interface Formatters {
   /** "in 255 days" / "還有 255 天" / "3 days ago". */
   relativeDays(target: string | Date, now?: Date): string;
   number(n: number, opts?: Intl.NumberFormatOptions): string;
-  fieldValue(field: Field, type?: DocumentType): string;
+  /** "1、3、5" / "1, 3, 5". */
+  list(items: string[]): string;
+  /** A month, a stretch of time from one day to another ("2026-11", "2026-01-01/2026-12-31"), or one day. */
+  period(value: string): string;
+  /** `country` knows the countries by their three letters: `countryOf` of @freedomscan/core, too large for the first chunk. */
+  fieldValue(field: Field, type?: DocumentType, country?: (code: string) => NamedCountry | null | undefined): string;
 }
 
 export interface I18nValue {
@@ -115,102 +89,70 @@ export function daysBetween(from: Date, to: Date): number {
   return Math.round((b - a) / 86_400_000);
 }
 
-function makeLabels(locale: Locale, tr: SimpleTranslator): Labels {
-  const viaT = (ns: string, key: string, params?: Params) => tr.t(`${ns}.${key}`, params);
+function makeLabels(locale: Locale, tr: Translator): Labels {
+  const viaT = (ns: string, key: string) => tr.t(`${ns}.${key}`);
   return {
-    docType: (type) => tryLibSync(() => docTypeLabel(type, locale), () => viaT("docType", type)),
-    field: (key) => tryLibSync(() => fieldLabel(key, locale), () => (tr.has(`field.${key}`) ? viaT("field", key) : key)),
-    folderKey: (key, year) =>
-      key === "tax_year" ? String(year ?? new Date().getFullYear()) : tryLibSync(() => folderLabel(key, locale), () => viaT("folder", key)),
-    useCase: (use) => tryLibSync(() => useCaseLabel(use, locale), () => viaT("use", use)),
+    docType: (type) => docTypeLabel(type, locale),
+    field: (key, type) => fieldLabel(key, locale, type),
+    folderKey: (key, year) => (key === "tax_year" ? String(year ?? new Date().getFullYear()) : folderLabel(key, locale)),
+    useCase: (use) => useCaseLabel(use, locale),
     shortcut: (s) => viaT("shortcut", s),
     sync: (s) => viaT("sync", s),
     permission: (p) => viaT("permission", p),
     plan: (p) => viaT("plan", p),
     storage: (k) => viaT("storage", k),
-    mode: (m) => tryLibSync(() => modeLabel(m, locale), () => viaT("mode", m)),
+    mode: (m) => modeLabel(m, locale),
     reminder: (k) => viaT("reminder", k),
   };
 }
 
-function makeFormatters(locale: Locale, labels: Labels, tr: SimpleTranslator): Formatters {
-  const dateFmt = new Map<string, Intl.DateTimeFormat>();
-  const getDateFmt = (style: "short" | "medium" | "long") => {
-    let f = dateFmt.get(style);
-    if (!f) {
-      f = new Intl.DateTimeFormat(locale, { dateStyle: style });
-      dateFmt.set(style, f);
-    }
-    return f;
-  };
+function makeFormatters(locale: Locale, tr: Translator): Formatters {
   const fmt: Formatters = {
-    date: (d, style = "medium") =>
-      tryLibSync(
-        () => libFormatDate(d, locale, { style }),
-        () => getDateFmt(style).format(parseDate(d)),
-      ),
+    date: (d, style = "medium") => libFormatDate(d, locale, { style }),
     dateTime: (d) => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(parseDate(d)),
     time: (d) => new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(parseDate(d)),
-    money: (amount, currency) =>
-      tryLibSync(
-        () => libFormatMoney(amount, currency, locale),
-        () => {
-          try {
-            return new Intl.NumberFormat(locale, { style: "currency", currency }).format(amount);
-          } catch {
-            return `${amount.toFixed(2)} ${currency}`;
-          }
-        },
-      ),
-    bytes: (n) =>
-      tryLibSync(
-        () => libFormatBytes(n, locale),
-        () => {
-          const units = ["B", "KB", "MB", "GB", "TB"];
-          let v = n;
-          let i = 0;
-          while (v >= 1024 && i < units.length - 1) {
-            v /= 1024;
-            i++;
-          }
-          const digits = i === 0 || v >= 100 ? 0 : 1;
-          return `${new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(v)} ${units[i]}`;
-        },
-      ),
-    relativeDays: (target, now = new Date()) =>
-      tryLibSync(
-        () => libFormatRelativeDays(target, locale, now),
-        () => new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(daysBetween(now, parseDate(target)), "day"),
-      ),
-    number: (n, opts) => tryLibSync(() => libFormatNumber(n, locale, opts), () => new Intl.NumberFormat(locale, opts).format(n)),
-    fieldValue: (field, type) => {
+    money: (amount, currency) => libFormatMoney(amount, currency, locale),
+    bytes: (n) => libFormatBytes(n, locale),
+    relativeDays: (target, now = new Date()) => libFormatRelativeDays(target, locale, now),
+    number: (n, opts) => libFormatNumber(n, locale, opts),
+    list: (items) => items.join(/^(zh|ja)/.test(locale) ? "、" : ", "),
+    period: (value) => {
+      const month = /^(\d{4})-(\d{2})$/.exec(value);
+      if (month) return new Intl.DateTimeFormat(locale, { year: "numeric", month: locale.startsWith("en") ? "short" : "long" }).format(new Date(Number(month[1]), Number(month[2]) - 1, 1));
+      const [from, to] = value.split("/");
+      if (![from, to ?? from].every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d ?? ""))) return value;
+      return to && to !== from ? `${fmt.date(from!)} – ${fmt.date(to)}` : fmt.date(from!);
+    },
+    fieldValue: (field, type, country) => {
       const v = field.value;
       if (v === null || v === undefined || v === "") return "—";
       const def = (type ? DOCUMENT_FIELDS[type] : Object.values(DOCUMENT_FIELDS).flat()).find((f) => f.key === field.key);
-      const kind = def?.kind;
-      if (Array.isArray(v)) return v.join(", ");
+      // (what this kind of paper doesn't have by itself: as it looks)
+      const kind = def?.kind ?? (field.currency ? "money" : "date");
+      if (Array.isArray(v)) return fmt.list(v.map(String));
       if (typeof v === "boolean") return v ? tr.t("misc.yes") : tr.t("misc.no");
       if (kind === "money" && typeof v === "number") return fmt.money(v, field.currency ?? "USD");
       if (kind === "date" && typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v)) return fmt.date(v);
-      if (typeof v === "number") return fmt.number(v);
-      if (field.key === "background" || field.key === "sex") return String(v);
-      return String(v);
+      if (kind === "period" && typeof v === "string") return fmt.period(v);
+      // a year is no amount: 2026, not 2,026
+      if (typeof v === "number" && field.key !== "taxYear") return fmt.number(v);
+      // What is kept as a code, in words: "M", "auto", "TWN".
+      return (type && fieldValueLabel(type, field.key, String(v), locale, country)) || String(v);
     },
   };
-  void labels;
   return fmt;
 }
 
 const I18nContext = createContext<I18nValue | null>(null);
 
 export function createI18nValue(locale: Locale, appMessages: Messages): I18nValue {
-  const tr = buildTranslator(locale, appMessages);
+  const tr = createTranslator(locale, { [appLanguage(locale)]: appMessages });
   const labels = makeLabels(locale, tr);
   return {
     locale,
     t: (key, params) => tr.t(key, params),
     labels,
-    fmt: makeFormatters(locale, labels, tr),
+    fmt: makeFormatters(locale, tr),
   };
 }
 

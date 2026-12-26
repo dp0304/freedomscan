@@ -17,8 +17,22 @@ export interface Prefs {
   docsSort: "document_date" | "captured_at" | "title";
   /** CN edition: separate consent recorded (§8.20, App. I). */
   consentAt: string | null;
+  /** CN edition: when somebody agreed to keeping papers with sensitive information, by account ("here": without one). */
+  sensitiveConsent: Record<string, string>;
   /** Expanded folder ids in the sidebar tree. */
   expandedFolders: string[];
+  /** Read the text of photos and scans when they are added. null: nobody was asked yet. */
+  readText: boolean | null;
+  /** Scripts whose reader nobody wanted when documents were added ("kore"): those are not asked about there again. */
+  withoutScripts: string[];
+  /** What was translated into the last time ("en"). */
+  translateTo: string | null;
+  /** "Not now" to moving the documents of this browser to the server: only the settings offer it from then on. */
+  keepHere: boolean;
+  /** How the last collage was laid out (`CollageLook`). */
+  collage: Record<string, unknown> | null;
+  /** Reading aloud: how fast, and by language ("zh") the voice somebody chose. */
+  aloud: { rate: number; voices: Record<string, string> };
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -27,14 +41,21 @@ export const DEFAULT_PREFS: Prefs = {
   uses: [],
   onboarded: false,
   homeShortcuts: null,
-  docsView: "list",
+  docsView: "grid",
   docsSort: "document_date",
   consentAt: null,
+  sensitiveConsent: {},
   expandedFolders: [],
+  readText: null,
+  withoutScripts: [],
+  translateTo: null,
+  keepHere: false,
+  collage: null,
+  aloud: { rate: 1, voices: {} },
 };
 
 const PREFS_KEY = "fs.prefs";
-const SESSION_KEY = "fs.session";
+export const SESSION_KEY = "fs.session";
 
 function read<T>(key: string): T | null {
   try {
@@ -62,6 +83,9 @@ export function loadPrefs(): Prefs {
   return prefs;
 }
 
+/** Whoever comes for the first time, and not for a page in particular, is asked a few things first. */
+export const needsWelcome = (prefs: Prefs, pathname: string): boolean => !prefs.onboarded && pathname === "/";
+
 export function savePrefs(prefs: Prefs): void {
   write(PREFS_KEY, prefs);
 }
@@ -75,11 +99,10 @@ export interface StoredSession {
   serverUrl: string;
 }
 
+/** Whether it still counts is for the server to say: there its end moves on with every use. */
 export function loadSession(): StoredSession | null {
   const s = read<StoredSession>(SESSION_KEY);
-  if (!s?.session?.token || !s.serverUrl) return null;
-  if (s.session.expiresAt && Date.parse(s.session.expiresAt) < Date.now()) return null;
-  return s;
+  return s?.session?.token && s.serverUrl ? s : null;
 }
 
 export function saveSession(s: StoredSession | null): void {

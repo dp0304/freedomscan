@@ -1,0 +1,308 @@
+/* The film of ScanDemo.tsx. Only transform, opacity, clip-path and one stroke move. */
+.scan-demo {
+  --find: 0.7s;
+  --pull: 1.65s;
+  --clean: 2.5s;
+  --done: 3.5s;
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: #3a2b20;
+  color: #fff;
+  cursor: pointer;
+}
+
+.scan-demo:focus-visible {
+  outline: 3px solid var(--fs-focus);
+  outline-offset: -6px;
+}
+
+.scan-demo__desk {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.scan-demo__film {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  perspective: 1100px;
+}
+
+.scan-demo__dim {
+  position: absolute;
+  inset: 0;
+  background: #07090f;
+  opacity: 0.52;
+  animation: scan-demo-dim 0.85s ease-in-out var(--pull) backwards;
+}
+
+.scan-demo__page {
+  position: relative;
+  height: min(62%, 560px);
+  margin-top: -40px;
+  aspect-ratio: 642 / 876;
+  border-radius: 6px;
+  background: #c9b998;
+  box-shadow:
+    0 3px 6px rgb(0 0 0 / 0.35),
+    0 24px 48px rgb(0 0 0 / 0.5);
+  animation: scan-demo-straighten 0.8s cubic-bezier(0.65, 0, 0.35, 1) var(--pull) backwards;
+}
+
+.scan-demo__page > .scene,
+.scan-demo__clean > .scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 6px;
+}
+
+.scan-demo__clean {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0);
+  animation: scan-demo-wipe 0.9s ease-in-out var(--clean) backwards;
+}
+
+/* The light that wipes the shadow away. */
+.scan-demo__light {
+  position: absolute;
+  inset: 0 -14px;
+  opacity: 0;
+  animation: scan-demo-light 0.9s ease-in-out var(--clean);
+}
+
+.scan-demo__light::before {
+  position: absolute;
+  inset: -72px 14px auto;
+  height: 72px;
+  background: linear-gradient(to top, rgb(61 104 255 / 0.5), rgb(61 104 255 / 0));
+  content: "";
+}
+
+.scan-demo__light::after {
+  position: absolute;
+  inset: -2px 0 auto;
+  height: 3px;
+  border-radius: 2px;
+  background: #dce6ff;
+  box-shadow: 0 0 16px 4px rgb(91 128 255 / 0.95);
+  content: "";
+}
+
+.scan-demo__frame {
+  position: absolute;
+  inset: 0;
+  background: rgb(91 128 255 / 0.17);
+  opacity: 0;
+  animation: scan-demo-frame calc(var(--clean) + 0.05s - var(--find)) linear var(--find);
+}
+
+.scan-demo__frame > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.scan-demo__frame path {
+  stroke: #5b80ff;
+  stroke-width: 6;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  animation: scan-demo-draw 0.55s ease-out var(--find) backwards;
+}
+
+.scan-demo__frame > i {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 20px;
+  height: 20px;
+  margin: -10px;
+  border: 4px solid #3d68ff;
+  border-radius: 50%;
+  background: #fff;
+  animation: scan-demo-pop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) var(--find) backwards;
+}
+
+.scan-demo__frame > i:nth-of-type(2) {
+  left: 100%;
+  animation-delay: calc(var(--find) + 0.13s);
+}
+
+.scan-demo__frame > i:nth-of-type(3) {
+  top: 100%;
+  left: 100%;
+  animation-delay: calc(var(--find) + 0.26s);
+}
+
+.scan-demo__frame > i:nth-of-type(4) {
+  top: 100%;
+  animation-delay: calc(var(--find) + 0.39s);
+}
+
+.scan-demo__check {
+  position: absolute;
+  right: -22px;
+  bottom: -20px;
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: linear-gradient(150deg, #5fdda5, var(--fs-hue-emerald-main) 45%, var(--fs-hue-emerald-deep));
+  box-shadow: 0 8px 18px rgb(0 0 0 / 0.35);
+  animation: scan-demo-pop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) var(--done) backwards;
+}
+
+.scan-demo__caption {
+  position: absolute;
+  bottom: 9%;
+  display: grid;
+  justify-items: center;
+}
+
+.scan-demo__act {
+  display: inline-flex;
+  grid-area: 1 / 1;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 18px 0 14px;
+  border-radius: 19px;
+  background: rgb(13 15 21 / 0.8);
+  font: 600 15px/1 var(--fs-font);
+  opacity: 0;
+}
+
+.scan-demo__act--look {
+  animation: scan-demo-act calc(var(--find) + 0.42s) linear;
+}
+
+.scan-demo__act--found {
+  animation: scan-demo-act calc(var(--pull) - var(--find) - 0.42s) linear calc(var(--find) + 0.42s);
+}
+
+.scan-demo__act--pull {
+  animation: scan-demo-act calc(var(--clean) - var(--pull)) linear var(--pull);
+}
+
+.scan-demo__act--clean {
+  animation: scan-demo-act calc(var(--done) - var(--clean)) linear var(--clean);
+}
+
+.scan-demo__act--done {
+  background: var(--fs-hue-emerald-deep);
+  opacity: 1;
+  animation: scan-demo-appear 0.2s ease-out var(--done) backwards;
+}
+
+@keyframes scan-demo-dim {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes scan-demo-straighten {
+  from {
+    transform: translate(1.5%, 3%) rotateX(33deg) rotateZ(-12deg) scale(1.02);
+  }
+}
+
+@keyframes scan-demo-wipe {
+  from {
+    clip-path: inset(0 0 100%);
+  }
+}
+
+@keyframes scan-demo-light {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(100%);
+  }
+}
+
+@keyframes scan-demo-frame {
+  from,
+  92% {
+    opacity: 1;
+  }
+}
+
+@keyframes scan-demo-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes scan-demo-pop {
+  from {
+    transform: scale(0);
+  }
+}
+
+@keyframes scan-demo-act {
+  from,
+  99% {
+    opacity: 1;
+  }
+}
+
+@keyframes scan-demo-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 1023px) {
+  .scan-demo__page {
+    height: 66%;
+    margin-top: -34px;
+  }
+
+  .scan-demo__check {
+    right: -14px;
+    bottom: -14px;
+    width: 42px;
+    height: 42px;
+  }
+
+  .scan-demo__check > .fs-icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  .scan-demo__caption {
+    bottom: 14px;
+  }
+
+  .scan-demo__act {
+    height: 32px;
+    font-size: 13px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scan-demo * {
+    animation: none !important;
+  }
+}

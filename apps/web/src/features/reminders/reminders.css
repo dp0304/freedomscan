@@ -1,0 +1,130 @@
+/* The page with all the reminders: a leaf of a calendar for each day. */
+.rem-part {
+  margin-bottom: var(--fs-space-8);
+}
+
+.rem-list .fs-row__thumb {
+  width: 44px;
+}
+
+.rem-list > li + li::before {
+  left: 72px;
+}
+
+.rem-item {
+  gap: var(--fs-space-4);
+  min-height: 72px;
+}
+
+.rem-item__when {
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rem-item .fs-row__trailing {
+  margin-left: var(--fs-space-3);
+}
+
+.rem-item__near {
+  display: none;
+}
+
+/* Over, or switched off: still there, but it asks for nothing. */
+.rem-item--off .fs-row__title {
+  color: var(--fs-text-secondary);
+  font-weight: 400;
+}
+
+/* ---------------------------------------------------------------- into the calendar that rings */
+.rem-calendar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--fs-space-4) var(--fs-space-5);
+  margin-bottom: var(--fs-space-8);
+  padding: var(--fs-space-5);
+  border-radius: var(--fs-radius-lg);
+  background: var(--fs-bg);
+}
+
+.rem-calendar__text {
+  display: grid;
+  gap: 2px;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}
+
+.rem-calendar__title {
+  color: var(--fs-text);
+  font: var(--fs-text-headline);
+}
+
+.rem-calendar__note {
+  color: var(--fs-text-tertiary);
+}
+
+.rem-calendar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fs-space-2);
+}
+
+/* ---------------------------------------------------------------- which document */
+.rem-pick {
+  height: min(420px, 50vh);
+  margin: var(--fs-space-3) calc(-1 * var(--fs-space-3)) 0;
+  overflow-y: auto;
+}
+
+.rem-pick + .muted {
+  margin-top: calc(-1 * min(420px, 50vh) + var(--fs-space-3));
+}
+
+@container panel (max-width: 640px) {
+  .rem-calendar {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    padding: var(--fs-space-4);
+  }
+
+  .rem-calendar__actions {
+    grid-column: 1 / -1;
+  }
+
+  .rem-calendar__actions > * {
+    flex: 1;
+  }
+
+  /* What it is about has a line for itself, and below it when that is and when it will ring. */
+  .rem-item__about,
+  .rem-item__lead {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* "30 and 7 days before" is no name that could be cut off: it goes on below. */
+  .rem-item__lead {
+    white-space: normal;
+  }
+
+  .rem-item__near {
+    display: inline;
+  }
+
+  .rem-item__sep,
+  .rem-item__far,
+  .rem-item .fs-row__badges {
+    display: none;
+  }
+
+  .rem-item {
+    padding-inline: var(--fs-space-4) var(--fs-space-3);
+  }
+
+  .rem-item .fs-row__trailing {
+    margin-left: 0;
+  }
+}

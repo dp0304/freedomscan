@@ -20,7 +20,7 @@ export interface RouteRequest<K extends RouteKey> {
 }
 
 export interface ApiClientOptions {
-  /** e.g. "https://api.freedomscan.app" (from VITE_API_BASE_URL or Settings › Account). */
+  /** e.g. "https://scan.example.org" (from VITE_API_BASE_URL or Settings › Account). */
   baseUrl: string;
   getToken?: () => string | null;
   onUnauthorized?: () => void;
@@ -70,7 +70,58 @@ export class ApiClient {
     return `${this.baseUrl}${filled}${qs ? `?${qs}` : ""}`;
   }
 
+  private async fetch(url: string, init: RequestInit): Promise<Response> {
+    const doFetch = this.opts.fetch ?? fetch.bind(globalThis);
+    try {
+      return await doFetch(url, init);
+    } catch (e) {
+      if ((e as Error)?.name === "AbortError") throw e;
+      throw new ApiRequestError(0, "network", (e as Error)?.message ?? "Network error");
+    }
+  }
+
+  /**
+   * A link to a file that the server has signed, under the address this browser knows the server by. The server names
+   * its own (`PUBLIC_BASE_URL`), which at home may be another one than that of the Wi-Fi.
+   */
+  link(signed: string): string {
+    const file = /\/v1\/files\/.*$/.exec(signed)?.[0];
+    return file ? `${this.baseUrl}${file}` : new URL(signed, `${this.baseUrl}/`).toString();
+  }
+
+  /** What such a link leads to. */
+  async file(signed: string, signal?: AbortSignal): Promise<Uint8Array> {
+    const res = await this.fetch(this.link(signed), signal ? { signal } : {});
+    if (!res.ok) throw new ApiRequestError(res.status, res.status === 404 || res.status === 410 ? "not_found" : "internal", res.statusText);
+    return new Uint8Array(await res.arrayBuffer());
+  }
+
+  /** Whether anything answers at this address, even if the browser may not show us what. */
+  async answers(): Promise<boolean> {
+    try {
+      await this.fetch(this.url("GET /v1/health"), { mode: "no-cors", cache: "no-store" });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** What an answer says besides its body, e.g. the address of the calendar feed. */
+  async header<K extends RouteKey>(key: K, name: string, req: RouteRequest<K> = {}): Promise<string | null> {
+    return (await this.send(key, req)).headers.get(name);
+  }
+
   async call<K extends RouteKey>(key: K, req: RouteRequest<K> = {}): Promise<RouteResponse<K>> {
+    const res = await this.send(key, req);
+    if (res.status === 204) return undefined as RouteResponse<K>;
+    const type = res.headers.get("content-type") ?? "";
+    if (type.includes("application/json")) return (await res.json()) as RouteResponse<K>;
+    if (type.includes("application/pdf") || type.startsWith("image/")) return (await res.arrayBuffer()) as RouteResponse<K>;
+    return (await res.text()) as RouteResponse<K>;
+  }
+
+  /** An answer that is not an error; those are thrown. */
+  private async send<K extends RouteKey>(key: K, req: RouteRequest<K>): Promise<Response> {
     const { method } = splitRouteKey(key);
     const url = this.url(key, req);
     const headers: Record<string, string> = { Accept: "application/json", ...req.headers };
@@ -84,14 +135,7 @@ export class ApiClient {
         body = JSON.stringify(req.body);
       }
     }
-    const doFetch = this.opts.fetch ?? fetch.bind(globalThis);
-    let res: Response;
-    try {
-      res = await doFetch(url, { method, headers, body, signal: req.signal });
-    } catch (e) {
-      if ((e as Error)?.name === "AbortError") throw e;
-      throw new ApiRequestError(0, "network", (e as Error)?.message ?? "Network error");
-    }
+    const res = await this.fetch(url, { method, headers, body, signal: req.signal });
     if (!res.ok) {
       let payload: ApiError | null = null;
       try {
@@ -103,9 +147,6 @@ export class ApiClient {
       const code = payload?.error?.code ?? (res.status === 404 ? "not_found" : res.status === 401 ? "unauthorized" : "internal");
       throw new ApiRequestError(res.status, code, payload?.error?.message ?? res.statusText, payload?.error?.details);
     }
-    if (res.status === 204) return undefined as RouteResponse<K>;
-    const type = res.headers.get("content-type") ?? "";
-    if (type.includes("application/json")) return (await res.json()) as RouteResponse<K>;
-    return (await res.text()) as RouteResponse<K>;
+    return res;
   }
 }

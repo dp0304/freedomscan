@@ -2,30 +2,43 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { useNavigate } from "react-router";
 import { LOCALES } from "@freedomscan/schema";
 import { Dialog, Icon, type IconName } from "@freedomscan/ui";
-import { paths, TOOLS } from "../app/paths.ts";
+import { paths, toolPath, TOOLS } from "../app/paths.ts";
 import { useServices } from "../app/services.tsx";
 import { useData } from "../data/hooks.ts";
 import { useI18n, type MessageKey } from "../i18n/index.tsx";
 import { localeEndonym } from "../i18n/locales.ts";
-import { useShell } from "./ShellContext.tsx";
+import { useScanAction, useShell } from "./ShellContext.tsx";
 
 interface Command {
   id: string;
-  group: "navigate" | "actions" | "documents" | "tools";
+  group: "navigate" | "actions" | "documents" | "tools" | "find";
   label: string;
   icon: IconName;
   keywords?: string;
   run: () => void;
 }
 
-function matches(cmd: Command, q: string): boolean {
-  if (!q) return true;
-  const hay = `${cmd.label} ${cmd.keywords ?? ""}`.toLowerCase();
-  return q
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean)
-    .every((w) => hay.includes(w));
+const GROUPS: readonly Command["group"][] = ["navigate", "actions", "tools", "documents"];
+
+/** 0: the words stand in its name. 1: in what else it goes by (another word for a tool, a tag). 2: nowhere. */
+function distance(cmd: Command, words: readonly string[]): 0 | 1 | 2 {
+  const name = cmd.label.toLowerCase();
+  if (words.every((w) => name.includes(w))) return 0;
+  const all = `${name} ${(cmd.keywords ?? "").toLowerCase()}`;
+  return words.every((w) => all.includes(w)) ? 1 : 2;
+}
+
+/**
+ * In the order they stand on the screen, which is the order of the arrow keys. What is called like that comes before
+ * what only has to do with it, its group included: Enter after "lease" opens the lease, not the tool that packs papers for one.
+ */
+function find(commands: readonly Command[], query: string): Command[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  // Without a query, documents and languages keep out of the way.
+  if (!words.length) return GROUPS.flatMap((g) => commands.filter((c) => c.group === g && g !== "documents" && !c.id.startsWith("lang-")));
+  const far = new Map(commands.map((c) => [c, distance(c, words)]));
+  const groups = GROUPS.map((g) => commands.filter((c) => c.group === g && far.get(c)! < 2).sort((a, b) => far.get(a)! - far.get(b)!)).filter((g) => g.length);
+  return groups.sort((a, b) => far.get(a[0]!)! - far.get(b[0]!)!).flat().slice(0, 50);
 }
 
 /** ⌘K / Ctrl+K: jump anywhere, run any action, open any document (§12.5 keyboard). */
@@ -33,8 +46,9 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
   const { t } = useI18n();
   const navigate = useNavigate();
   const shell = useShell();
+  const scan = useScanAction();
   const { prefs, updatePrefs, setLocale } = useServices();
-  const docs = useData(async (ds) => (await ds.listDocuments({ limit: 500 })).items, []);
+  const docs = useData((ds) => ds.allDocuments(), []);
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -51,6 +65,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
       { id: "search", group: "navigate", label: t("nav.search"), icon: "search", run: go(paths.search()) },
       { id: "review", group: "navigate", label: t("home.toReview"), icon: "warning", run: go(paths.review) },
       { id: "expiring", group: "navigate", label: t("home.expiring"), icon: "clock", run: go(paths.expiring) },
+      { id: "reminders", group: "navigate", label: t("rem.title"), icon: "calendar", run: go(paths.reminders) },
       { id: "tools", group: "navigate", label: t("nav.tools"), icon: "tools", run: go(paths.tools) },
       { id: "packets", group: "navigate", label: t("nav.packets"), icon: "packet", run: go(paths.packets) },
       { id: "links", group: "navigate", label: t("nav.sendReceive"), icon: "link", run: go(paths.links) },
@@ -67,13 +82,13 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
         },
       },
       {
-        id: "handoff",
+        id: "scan",
         group: "actions",
-        label: t("shell.scanWithPhone"),
-        icon: "qr",
+        label: scan.label,
+        icon: scan.icon,
         run: () => {
           onClose();
-          shell.openHandoff();
+          scan.onClick();
         },
       },
       {
@@ -104,8 +119,8 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
         group: "tools",
         label: t(`tools.${tool.id}.title` as MessageKey),
         icon: tool.icon,
-        keywords: tool.id.replace(/-/g, " "),
-        run: go("href" in tool && tool.href ? tool.href : paths.tool(tool.id)),
+        keywords: `${tool.id.replace(/-/g, " ")} ${t(`tools.${tool.id}.words` as MessageKey)}`,
+        run: go(toolPath(tool.id)),
       })),
     ];
     for (const d of docs.data ?? []) {
@@ -115,10 +130,12 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
   }, [t, navigate, onClose, shell, prefs.theme, updatePrefs, setLocale, docs.data]);
 
   const filtered = useMemo(() => {
-    const out = commands.filter((c) => matches(c, q.trim()));
-    // Without a query, keep documents out of the way.
-    return q.trim() ? out.slice(0, 50) : out.filter((c) => c.group !== "documents" && !c.id.startsWith("lang-")).slice(0, 30);
-  }, [commands, q]);
+    const query = q.trim();
+    const out = find(commands, query);
+    // Never a dead end: the words may stand inside a document.
+    if (query) out.push({ id: "find", group: "find", label: t("palette.find", { query }), icon: "search", run: () => (onClose(), navigate(paths.search(query))) });
+    return out;
+  }, [commands, q, t, onClose, navigate]);
 
   useEffect(() => setActive(0), [q]);
   useEffect(() => {
@@ -138,39 +155,41 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
     }
   };
 
-  const groups: Command["group"][] = ["navigate", "actions", "tools", "documents"];
-  let index = -1;
+  const groups = [...new Set(filtered.map((c) => c.group))];
 
   return (
-    <Dialog open={open} onClose={onClose} title={t("palette.title")} closeLabel={t("shell.close")} size="md" className="palette" initialFocus={inputRef}>
-      <input
-        ref={inputRef}
-        className="palette__input"
-        role="combobox"
-        aria-expanded="true"
-        aria-controls="palette-list"
-        aria-activedescendant={filtered[active] ? `cmd-${filtered[active]!.id}` : undefined}
-        aria-label={t("palette.placeholder")}
-        placeholder={t("palette.placeholder")}
-        value={q}
-        onChange={(e) => setQ(e.currentTarget.value)}
-        onKeyDown={onKeyDown}
-        autoComplete="off"
-      />
+    <Dialog open={open} onClose={onClose} title={t("palette.title")} closeLabel={t("shell.close")} size="md" className="palette" initialFocus={inputRef} hideHeader>
+      <div className="palette__search">
+        <Icon name="search" size={20} className="palette__search-icon" />
+        <input
+          ref={inputRef}
+          className="palette__input"
+          role="combobox"
+          aria-expanded="true"
+          aria-controls="palette-list"
+          aria-activedescendant={filtered[active] ? `cmd-${filtered[active]!.id}` : undefined}
+          aria-label={t("palette.placeholder")}
+          placeholder={t("palette.placeholder")}
+          value={q}
+          onChange={(e) => setQ(e.currentTarget.value)}
+          onKeyDown={onKeyDown}
+          autoComplete="off"
+        />
+        <kbd className="fs-kbd" aria-hidden="true">
+          esc
+        </kbd>
+      </div>
       <ul id="palette-list" ref={listRef} role="listbox" className="palette__list" aria-label={t("palette.title")}>
-        {filtered.length === 0 ? <li className="palette__empty">{t("palette.empty")}</li> : null}
         {groups.map((g) => {
-          const items = filtered.filter((c) => c.group === g);
-          if (!items.length) return null;
+          const name = g === "find" ? t("nav.search") : t(`palette.group.${g}`);
           return (
             <li key={g} role="presentation">
               <div className="palette__group" aria-hidden="true">
-                {t(`palette.group.${g}` as MessageKey)}
+                {name}
               </div>
-              <ul role="group" aria-label={t(`palette.group.${g}` as MessageKey)}>
-                {items.map((c) => {
-                  index++;
-                  const i = filtered.indexOf(c);
+              <ul role="group" aria-label={name}>
+                {filtered.map((c, i) => {
+                  if (c.group !== g) return null;
                   return (
                     <li
                       key={c.id}
@@ -182,8 +201,15 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
                       onMouseMove={() => setActive(i)}
                       onClick={() => c.run()}
                     >
-                      <Icon name={c.icon} size={18} />
-                      <span>{c.label}</span>
+                      <span className="palette__icon" aria-hidden="true">
+                        <Icon name={c.icon} size={16} />
+                      </span>
+                      <span className="palette__label">{c.label}</span>
+                      {i === active ? (
+                        <kbd className="fs-kbd palette__enter" aria-hidden="true">
+                          ↵
+                        </kbd>
+                      ) : null}
                     </li>
                   );
                 })}
@@ -194,7 +220,6 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
       </ul>
       <p className="palette__hint" aria-hidden="true">
         {t("palette.hint")}
-        {index < 0 ? null : null}
       </p>
     </Dialog>
   );

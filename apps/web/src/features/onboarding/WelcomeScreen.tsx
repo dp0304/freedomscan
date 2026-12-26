@@ -1,120 +1,110 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { UseCase } from "@freedomscan/schema";
-import { Banner, Button, ConsentDialog, FilterChip, Icon, StorageOptionCard, TextField } from "@freedomscan/ui";
-import { normalizeServerUrl, saveServerUrl } from "../../app/config.ts";
+import type { UseCase } from "@freedomscan/schema";
+import { Button, ConsentDialog, Icon, StorageOptionCard } from "@freedomscan/ui";
+import { useServerInfo } from "../../api/useServerInfo.ts";
 import { paths } from "../../app/paths.ts";
+import type { StoredSession } from "../../app/prefs.ts";
 import { useServices } from "../../app/services.tsx";
-import { useErrorText } from "../../components/states.tsx";
+import { BrandTile } from "../../components/Brand.tsx";
+import { legalPages } from "../../components/LegalLinks.tsx";
+import { UseCards } from "../../components/UseCards.tsx";
 import { useI18n } from "../../i18n/index.tsx";
-import { ApiRequestError } from "../../lib/errors.ts";
-import { BrandMark } from "../../shell/Sidebar.tsx";
+import { ScanDemo } from "./ScanDemo.tsx";
+import { SignInForm } from "./SignInForm.tsx";
 
 type Step = "welcome" | "uses" | "where" | "signin";
-type Where = "browser" | "cloud" | "drive" | "selfhost";
-
-export function useStorageLabels() {
-  const { t } = useI18n();
-  return {
-    whoCanSee: t("storageCard.whoCanSee"),
-    web: t("storageCard.web"),
-    remoteAi: t("storageCard.remoteAi"),
-    yes: t("storageCard.yes"),
-    no: t("storageCard.no"),
-    needsRemoteAccess: t("storageCard.needsRemoteAccess"),
-    selfHostOnly: t("storageCard.selfHostOnly"),
-    goodFor: t("storageCard.goodFor"),
-  };
-}
+type Where = "browser" | "server" | "selfhost";
 
 /** First run (§13.1, §13.2, §13.16): promises → uses → where documents live → (sign in). */
 export default function WelcomeScreen() {
-  const { t, labels } = useI18n();
-  const { prefs, updatePrefs, config, local, publicClient, signIn, session } = useServices();
+  const { t, locale } = useI18n();
+  const { prefs, updatePrefs, config, local, publicClient, signIn } = useServices();
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const storageLabels = useStorageLabels();
-  const errorText = useErrorText();
+  const storageLabels = { web: t("storageCard.web"), remoteAi: t("storageCard.remoteAi"), yes: t("storageCard.yes"), no: t("storageCard.no"), selfHostOnly: t("storageCard.selfHostOnly") };
   const [step, setStep] = useState<Step>((params.get("step") as Step | null) ?? "welcome");
   const [uses, setUses] = useState<UseCase[]>(prefs.uses);
   const [where, setWhere] = useState<Where | null>(null);
-  const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
-  const [server, setServer] = useState(session?.serverUrl ?? config.apiBaseUrl ?? "");
-  const [codeSent, setCodeSent] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  /** The server this copy comes with: Freedomscan's own, or that of whoever set this copy up. */
+  const { apiBaseUrl } = config;
+  const info = useServerInfo(apiBaseUrl);
+  const isCloud = info?.selfHosted === false;
   const needsConsent = config.edition === "cn" && !prefs.consentAt;
 
-  const finish = async (chosenUses: UseCase[]) => {
+  // Folders and sample papers are made while somebody answers the questions. Whoever only looks at the first page, or has an account, doesn't download them.
+  useEffect(() => {
+    if (step === "uses" || step === "where") local?.init().catch(() => undefined);
+  }, [step, local]);
+
+  const finish = (chosenUses: UseCase[]) => {
     updatePrefs({ uses: chosenUses, onboarded: true });
-    if (local) await local.applyUses(chosenUses);
+    // Not waited for: the pages of the library wait themselves, and show that they do.
+    local?.applyUses(chosenUses).catch((e: unknown) => console.warn("Could not make the folders for the chosen uses", e));
     navigate(paths.home, { replace: true });
   };
 
-  const sendCode = async (e: FormEvent) => {
-    e.preventDefault();
-    const url = normalizeServerUrl(server);
-    if (!url) {
-      setError(t("onboard.noServer"));
-      return;
-    }
-    setBusy(true);
-    setError(null);
+  /** Signed in: the choices made on the way here go along, or those of the account come here. */
+  const enter = async (stored: StoredSession) => {
+    const api = publicClient(stored.serverUrl, stored.session.token);
+    let mine = uses;
     try {
-      await publicClient(url).call("POST /v1/auth/email/start", { body: { email: email.trim() } });
-      setCodeSent(true);
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setBusy(false);
+      if (uses.length) {
+        await api.call("PATCH /v1/me", { body: { useProfile: { uses } } });
+        await api.call("POST /v1/folders/defaults", { body: { uses, locale, year: new Date().getFullYear() } });
+      } else mine = (await api.call("GET /v1/me")).useProfile?.uses ?? [];
+    } catch (e) {
+      // Being signed in is what counts; folders are made when something goes into them.
+      console.warn("Could not take the chosen uses along", e);
     }
+    updatePrefs({ uses: mine, onboarded: true });
+    signIn(stored);
+    const next = params.get("next");
+    navigate(next?.startsWith("/") && !next.startsWith("//") ? next : paths.home, { replace: true });
   };
-
-  const verify = async (e: FormEvent) => {
-    e.preventDefault();
-    const url = normalizeServerUrl(server);
-    if (!url) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const s = await publicClient(url).call("POST /v1/auth/email/verify", { body: { email: email.trim(), code: code.trim(), deviceName: "Web" } });
-      if (url !== config.apiBaseUrl) saveServerUrl(url);
-      signIn({ session: s, serverUrl: url });
-      updatePrefs({ uses, onboarded: true });
-      navigate(paths.home, { replace: true });
-    } catch (err) {
-      setError(err instanceof ApiRequestError && (err.status === 400 || err.status === 401 || err.code === "validation") ? t("onboard.codeInvalid") : errorText(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const toggleUse = (u: UseCase, on: boolean) => setUses((list) => (on ? [...list, u] : list.filter((x) => x !== u)));
 
   return (
-    <main id="main" className="welcome" tabIndex={-1}>
-      <div className="welcome__card">
+    <main id="main" className={`welcome welcome--${step}`} tabIndex={-1}>
+      <div className="welcome__panel">
         <div className="welcome__brand">
-          <BrandMark size={40} />
+          <BrandTile size={32} />
+          <span>{t("app.name")}</span>
         </div>
+        <div className="welcome__body">
 
         {step === "welcome" ? (
           <>
-            <h1 className="welcome__title" tabIndex={-1} data-page-title="">
-              {t("onboard.title")}
+            <h1 className="welcome__display" tabIndex={-1} data-page-title="">
+              {t("onboard.tagline")}
             </h1>
             <ul className="promise-list">
-              {(["promise1", "promise2", "promise3"] as const).map((k) => (
-                <li key={k}>
-                  <Icon name="check" size={20} />
+              {(
+                [
+                  ["promise1", "star", "amber"],
+                  ["promise2", "folder", "cobalt"],
+                  ["promise3", "shield", "emerald"],
+                ] as const
+              ).map(([k, icon, hue]) => (
+                <li key={k} data-hue={hue}>
+                  <span className="promise-list__icon" aria-hidden="true">
+                    <Icon name={icon} size={18} />
+                  </span>
                   <span>{t(`onboard.${k}`)}</span>
                 </li>
               ))}
             </ul>
-            <div className="welcome__actions">
-              <Button variant="primary" onClick={() => setStep("uses")} data-autofocus="">
+            <div className="welcome__actions welcome__actions--start">
+              <Button variant="primary" iconEnd="arrowRight" onClick={() => setStep("uses")} data-autofocus="">
                 {t("onboard.start")}
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setWhere("server");
+                  setStep("signin");
+                }}
+              >
+                {t("onboard.haveAccount")}
               </Button>
             </div>
           </>
@@ -126,13 +116,7 @@ export default function WelcomeScreen() {
               {t("onboard.usesTitle")}
             </h1>
             <p className="welcome__hint">{t("onboard.usesHint")}</p>
-            <div className="chip-row chip-row--large" role="group" aria-label={t("onboard.usesTitle")}>
-              {UseCase.options.map((u) => (
-                <FilterChip key={u} selected={uses.includes(u)} onChange={(on) => toggleUse(u, on)}>
-                  {labels.useCase(u)}
-                </FilterChip>
-              ))}
-            </div>
+            <UseCards value={uses} onChange={setUses} label={t("onboard.usesTitle")} />
             <div className="welcome__actions">
               <Button
                 variant="text"
@@ -163,7 +147,7 @@ export default function WelcomeScreen() {
                 name={t("onboard.browser")}
                 icon="monitor"
                 visibility={t("onboard.browserWho")}
-                web="yes"
+                web="no"
                 remoteAi="no"
                 goodFor={t("onboard.browserGood")}
                 note={t("onboard.browserNote")}
@@ -171,65 +155,48 @@ export default function WelcomeScreen() {
                 onSelect={() => setWhere("browser")}
                 labels={storageLabels}
               />
-              <StorageOptionCard
-                groupName="where"
-                value="cloud"
-                name={t("onboard.cloud")}
-                icon="cloud"
-                badge={t("onboard.cloudBadge")}
-                visibility={t("onboard.cloudWho")}
-                web="yes"
-                remoteAi="yes"
-                goodFor={t("onboard.cloudGood")}
-                selected={where === "cloud"}
-                onSelect={() => setWhere("cloud")}
-                labels={storageLabels}
-              />
-              {/* CN: the user's own drive there is Baidu Netdisk, which has no CORS and needs a server
-                  proxy — not available on the web yet. */}
-              {config.edition === "cn" ? null : (
-              <StorageOptionCard
-                groupName="where"
-                value="drive"
-                name={t("onboard.drive")}
-                icon="folder"
-                visibility={t("onboard.driveWho")}
-                web="yes"
-                remoteAi="needs_remote_access"
-                goodFor={t("onboard.driveGood")}
-                note={t("onboard.driveNote")}
-                selected={where === "drive"}
-                onSelect={() => setWhere("drive")}
-                labels={storageLabels}
-              />
-              )}
-              <StorageOptionCard
-                groupName="where"
-                value="selfhost"
-                name={t("onboard.selfHost")}
-                icon="server"
-                visibility={t("onboard.selfHostWho")}
-                web="yes"
-                remoteAi="self_host_only"
-                goodFor={t("onboard.selfHostGood")}
-                selected={where === "selfhost"}
-                onSelect={() => setWhere("selfhost")}
-                labels={storageLabels}
-              />
+              {apiBaseUrl ? (
+                <StorageOptionCard
+                  groupName="where"
+                  value="server"
+                  name={isCloud ? t("onboard.cloud") : new URL(apiBaseUrl).host}
+                  icon={isCloud ? "cloud" : "server"}
+                  badge={isCloud ? t("onboard.cloudBadge") : undefined}
+                  visibility={t(isCloud ? "onboard.cloudWho" : "onboard.serverWho")}
+                  web="yes"
+                  remoteAi={isCloud ? "yes" : "self_host_only"}
+                  goodFor={t("onboard.cloudGood")}
+                  selected={where === "server"}
+                  onSelect={() => setWhere("server")}
+                  labels={storageLabels}
+                />
+              ) : null}
+              {/* Whoever set up this copy with a server of their own has said where the documents go. */}
+              {!apiBaseUrl || isCloud ? (
+                <StorageOptionCard
+                  groupName="where"
+                  value="selfhost"
+                  name={t("onboard.selfHost")}
+                  icon="server"
+                  visibility={t("onboard.serverWho")}
+                  web="yes"
+                  remoteAi="self_host_only"
+                  goodFor={t("onboard.selfHostGood")}
+                  selected={where === "selfhost"}
+                  onSelect={() => setWhere("selfhost")}
+                  labels={storageLabels}
+                />
+              ) : null}
             </div>
-            <details className="welcome__help">
-              <summary>{t("onboard.help")}</summary>
-              <p>{t("onboard.helpBody")}</p>
-            </details>
             <div className="welcome__actions">
-              <Button variant="text" onClick={() => void finish(uses)}>
+              <Button variant="text" onClick={() => finish(uses)}>
                 {t("onboard.later")}
               </Button>
               <Button
                 variant="primary"
                 disabled={!where}
                 onClick={() => {
-                  if (where === "browser") void finish(uses);
+                  if (where === "browser") finish(uses);
                   else setStep("signin");
                 }}
               >
@@ -245,34 +212,18 @@ export default function WelcomeScreen() {
               {t("onboard.signInTitle")}
             </h1>
             <p className="welcome__hint">{t("onboard.signInHint")}</p>
-            {!config.apiBaseUrl && where !== "selfhost" ? <Banner tone="info">{t("onboard.noServer")}</Banner> : null}
-            {!codeSent ? (
-              <form className="form-stack" onSubmit={sendCode}>
-                <TextField label={t("onboard.email")} type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.currentTarget.value)} />
-                {where === "selfhost" || !config.apiBaseUrl ? (
-                  <TextField label={t("onboard.server")} hint={t("onboard.serverHint")} inputMode="url" value={server} onChange={(e) => setServer(e.currentTarget.value)} placeholder="https://" />
-                ) : null}
-                <Button type="submit" variant="primary" loading={busy} disabled={!email.trim()}>
-                  {t("onboard.sendCode")}
-                </Button>
-              </form>
-            ) : (
-              <form className="form-stack" onSubmit={verify}>
-                <p role="status">{t("onboard.codeSent", { email })}</p>
-                <TextField label={t("onboard.code")} inputMode="numeric" autoComplete="one-time-code" required value={code} onChange={(e) => setCode(e.currentTarget.value)} />
-                <Button type="submit" variant="primary" loading={busy} disabled={!code.trim()}>
-                  {t("onboard.verify")}
-                </Button>
-              </form>
-            )}
-            {error ? <Banner tone="error">{error}</Banner> : null}
+            <SignInForm serverField={where === "selfhost"} onSignedIn={(stored) => void enter(stored)} />
             <div className="welcome__actions">
-              <Button variant="text" onClick={() => void finish(uses)}>
+              <Button variant="text" onClick={() => finish(uses)}>
                 {t("onboard.useBrowser")}
               </Button>
             </div>
           </>
         ) : null}
+        </div>
+      </div>
+      <div className="welcome__art">
+        <ScanDemo />
       </div>
 
       <ConsentDialog
@@ -285,10 +236,7 @@ export default function WelcomeScreen() {
           updatePrefs({ consentAt: null, onboarded: true });
           navigate(paths.home, { replace: true });
         }}
-        links={[
-          { label: t("onboard.terms"), href: "/legal/terms" },
-          { label: t("onboard.privacy"), href: "/legal/privacy" },
-        ]}
+        links={legalPages(info).map(({ key, href }) => ({ label: t(key), href }))}
       >
         <p>{t("onboard.consentBody")}</p>
         <ul>

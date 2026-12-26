@@ -1,39 +1,40 @@
 import type { Locale } from "@freedomscan/schema";
-import enCore, { type CoreKey } from "./locales/en/core.ts";
-import enTools, { type ToolsKey } from "./locales/en/tools.ts";
-import enSettings, { type SettingsKey } from "./locales/en/settings.ts";
+import type { CoreKey } from "./locales/en/core.ts";
+import type { ToolsKey } from "./locales/en/tools.ts";
+import type { PapersKey } from "./locales/en/papers.ts";
+import type { PicturesKey } from "./locales/en/pictures.ts";
+import type { SettingsKey } from "./locales/en/settings.ts";
+import type { FormsKey } from "./locales/en/forms.ts";
+import type { CompareKey } from "./locales/en/compare.ts";
+import type { AloudKey } from "./locales/en/aloud.ts";
+import type { RulesKey } from "./locales/en/rules.ts";
 import { loadCatalog } from "@freedomscan/i18n/core";
-import type { Messages } from "./translator.ts";
+
+export type Messages = Record<string, string>;
 
 type DomainNamespace = "docType" | "field" | "folder" | "use" | "shortcut" | "sync" | "permission" | "plan" | "storage" | "mode" | "reminder";
-/** Shared-catalog keys (from @freedomscan/i18n, with local fallbacks in domain.ts). */
+/** Keys of the shared catalog in @freedomscan/i18n. */
 export type DomainKey = `${DomainNamespace}.${string}`;
-export type AppKey = CoreKey | ToolsKey | SettingsKey;
+export type AppKey = CoreKey | ToolsKey | PapersKey | PicturesKey | SettingsKey | FormsKey | CompareKey | AloudKey | RulesKey;
 export type MessageKey = AppKey | DomainKey;
 
-export const enMessages: Messages = { ...enCore, ...enTools, ...enSettings };
+/** App strings by language, each a chunk of its own. Every one has all keys, so nobody loads two. */
+const OWN: Partial<Record<Locale, () => Promise<{ default: Messages }>>> = {
+  en: () => import("./locales/en/index.ts"),
+  "zh-Hant": () => import("./locales/zh-Hant/index.ts"),
+  "zh-Hans": () => import("./locales/zh-Hans/index.ts"),
+};
+
+/** The language the app's own strings are in: ja, ko, es, pt, fr, de and it show the English ones for now. */
+export const appLanguage = (locale: Locale): Locale => (OWN[locale] ? locale : "en");
 
 /**
  * App strings for `locale`, plus the shared @freedomscan/i18n catalog (document types, fields,
- * folders…) for it and for the English fallback. Each catalog is its own chunk; English app
- * strings are bundled, zh-Hant / zh-Hans load on demand. Call before rendering in a locale.
+ * folders…) for it. That one has all keys in every language, so the English one is only asked for in the
+ * place of one that did not come. Call before rendering in a locale.
  */
 export async function loadAppMessages(locale: Locale): Promise<Messages> {
-  const shared = Promise.all([loadCatalog("en"), loadCatalog(locale)]).catch(() => undefined); // labels fall back locally
-  const [app] = await Promise.all([appMessages(locale), shared]);
-  return app;
-}
-
-async function appMessages(locale: Locale): Promise<Messages> {
-  switch (locale) {
-    case "en":
-      return enMessages;
-    case "zh-Hant":
-      return (await import("./locales/zh-Hant/index.ts")).default;
-    case "zh-Hans":
-      return (await import("./locales/zh-Hans/index.ts")).default;
-    default:
-      // ja, ko, es, pt, fr, de, it: app strings fall back to English in this first pass.
-      return {};
-  }
+  const shared = loadCatalog(locale).catch(() => loadCatalog("en")).catch(() => undefined); // offline before the first load: labels show their English names
+  const [app] = await Promise.all([OWN[appLanguage(locale)]!(), shared]);
+  return app.default;
 }

@@ -19,8 +19,9 @@ export interface QueryState<T> {
 /**
  * Minimal data hook: runs `fn(ds)` on mount, when `deps` change, and whenever the data source
  * reports a change (subscribe). Keeps previous data while reloading to avoid layout jumps.
+ * `show`: what there is so far, while the rest is on its way.
  */
-export function useData<T>(fn: (ds: DataSource) => Promise<T>, deps: readonly unknown[] = []): QueryState<T> {
+export function useData<T>(fn: (ds: DataSource, show: (soFar: T) => void) => Promise<T>, deps: readonly unknown[] = []): QueryState<T> {
   const ds = useDataSource();
   const [state, setState] = useState<{ data: T | undefined; error: unknown; loading: boolean }>({
     data: undefined,
@@ -36,7 +37,9 @@ export function useData<T>(fn: (ds: DataSource) => Promise<T>, deps: readonly un
   useEffect(() => {
     let cancelled = false;
     setState((s) => (s.loading ? s : { ...s, loading: true }));
-    fnRef.current(ds).then(
+    fnRef.current(ds, (data) => {
+      if (!cancelled) setState((s) => (s.loading ? { data, error: null, loading: true } : s));
+    }).then(
       (data) => {
         if (!cancelled) setState({ data, error: null, loading: false });
       },

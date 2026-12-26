@@ -4,16 +4,33 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#3B5BDB" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F3F5FA" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0E0F13" />
     <meta name="description" content="Every scanner feature, free. Your documents, wherever you choose to keep them." />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="apple-touch-icon" href="/icon-maskable.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>Freedomscan</title>
+    <!-- The look of the sign below. It stands here and not in the style sheet, which comes later. -->
+    <style>
+      html { background: #f3f5fa; }
+      #waiting { position: fixed; inset: 0; display: grid; place-items: center; animation: waiting-in 200ms 250ms both; }
+      #waiting svg { width: 48px; height: 48px; border-radius: 22.5%; background: linear-gradient(135deg, #5b7cff 0%, #2e5bff 55%, #2148e0 100%); box-shadow: 0 8px 20px -6px rgba(46, 91, 255, 0.45); }
+      @keyframes waiting-in { from { opacity: 0; } }
+      @keyframes waiting { to { opacity: 0.55; transform: scale(0.95); } }
+      @media (prefers-color-scheme: dark) { html { background: #0e0f13; } }
+      @media (prefers-reduced-motion: no-preference) { #waiting svg { animation: waiting 900ms 600ms ease-in-out infinite alternate; } }
+    </style>
   </head>
   <body>
+    <!-- What there is to see until the app is there (services.tsx takes it away). On a fast line it doesn't even appear. -->
+    <div id="waiting" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+        <path transform="translate(4.2 4.2) scale(.65)" d="M3.75 9.5V7a2 2 0 0 1 2-2h2.5M3.75 14.5V17a2 2 0 0 0 2 2h2.5M13.25 19h2.5a2 2 0 0 0 2-2v-2.5M13.25 5h7.5" />
+      </svg>
+    </div>
     <div id="root"></div>
-    <noscript>Freedomscan needs JavaScript to run in your browser.</noscript>
+    <noscript><style>#waiting { display: none; }</style>Freedomscan needs JavaScript to run in your browser.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

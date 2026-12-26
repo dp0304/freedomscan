@@ -1,0 +1,66 @@
+/* A leaf of a wall calendar, beside a day that somebody wants to keep in mind. */
+.day-leaf {
+  --head: var(--fs-hue-coral-main);
+  display: grid;
+  flex: none;
+  grid-template-rows: 18px 1fr;
+  width: 46px;
+  height: 50px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--fs-surface);
+  box-shadow: 0 0 0 1px var(--fs-border), var(--fs-shadow-xs);
+  text-align: center;
+}
+
+.day-leaf__month {
+  background: var(--head);
+  color: #fff;
+  font: 600 12px/18px var(--fs-font);
+  white-space: nowrap;
+}
+
+.day-leaf__day {
+  align-self: center;
+  color: var(--fs-text);
+  font: 600 19px/22px var(--fs-font);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--fs-tracking);
+}
+
+.day-leaf--plain {
+  --head: var(--fs-hue-cobalt-main);
+}
+
+.day-leaf--passed {
+  --head: var(--fs-hue-ink-main);
+}
+
+.day-leaf--passed .day-leaf__day {
+  color: var(--fs-text-tertiary);
+}
+
+.day-leaf--small {
+  grid-template-rows: 16px 1fr;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--fs-radius-sm);
+}
+
+.day-leaf--small .day-leaf__month {
+  line-height: 16px;
+}
+
+.day-leaf--small .day-leaf__day {
+  font-size: 16px;
+  line-height: 20px;
+}
+
+/* The line it stands in says already what the switch is for. */
+.rem-switch .fs-switch-row__text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}

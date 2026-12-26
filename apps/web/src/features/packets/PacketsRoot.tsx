@@ -4,11 +4,11 @@ import type { Packet, PacketItem, PacketTemplate } from "@freedomscan/schema";
 import { Badge, Button, Dialog, EmptyState, Icon, ListRow, SelectField, TextField, useToast } from "@freedomscan/ui";
 import { paths } from "../../app/paths.ts";
 import { useServices } from "../../app/services.tsx";
+import { EmptyScene } from "../../components/Art.tsx";
 import { PageHeader } from "../../components/PageHeader.tsx";
-import { ComingSoon, ErrorState, Loading, useErrorText } from "../../components/states.tsx";
+import { ErrorState, Loading, useErrorText } from "../../components/states.tsx";
 import { useData } from "../../data/hooks.ts";
 import { useI18n, type MessageKey } from "../../i18n/index.tsx";
-import { isNotImplemented } from "../../lib/errors.ts";
 import { downloadBytes, safeFileName } from "../../lib/download.ts";
 import { useShell } from "../../shell/ShellContext.tsx";
 
@@ -21,7 +21,6 @@ function NewPacketDialog({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const errorText = useErrorText();
   const [templates, setTemplates] = useState<PacketTemplate[] | null>(null);
-  const [soon, setSoon] = useState(false);
   const [choice, setChoice] = useState("");
   const [purpose, setPurpose] = useState("");
   const [busy, setBusy] = useState(false);
@@ -34,10 +33,8 @@ function NewPacketDialog({ onClose }: { onClose: () => void }) {
         setTemplates(list);
         setChoice(list[0]?.id ?? "");
       })
-      .catch((e: unknown) => {
-        if (isNotImplemented(e)) setSoon(true);
-        setTemplates([]);
-      });
+      // Without the templates a packet can still be made from a sentence.
+      .catch(() => setTemplates([]));
   }, [config.edition]);
 
   const create = async () => {
@@ -48,8 +45,7 @@ function NewPacketDialog({ onClose }: { onClose: () => void }) {
       onClose();
       navigate(paths.packet(p.id));
     } catch (e) {
-      if (isNotImplemented(e)) setSoon(true);
-      else setError(errorText(e));
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -63,21 +59,17 @@ function NewPacketDialog({ onClose }: { onClose: () => void }) {
       closeLabel={t("shell.close")}
       size="md"
       footer={
-        soon ? undefined : (
-          <>
-            <Button variant="secondary" onClick={onClose}>
-              {t("act.cancel")}
-            </Button>
-            <Button variant="primary" loading={busy} disabled={!choice && !purpose.trim()} onClick={() => void create()}>
-              {t("packets.create")}
-            </Button>
-          </>
-        )
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            {t("act.cancel")}
+          </Button>
+          <Button variant="primary" loading={busy} disabled={!choice && !purpose.trim()} onClick={() => void create()}>
+            {t("packets.create")}
+          </Button>
+        </>
       }
     >
-      {soon ? (
-        <ComingSoon feature={t("packets.title")} headingLevel={3} />
-      ) : !templates ? (
+      {!templates ? (
         <Loading inline />
       ) : (
         <div className="form-stack">
@@ -97,38 +89,36 @@ function NewPacketDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** How much of it is there. A packet without a list of what it takes has nothing to count. */
+function useProgress() {
+  const { t } = useI18n();
+  return (p: Packet): string[] => (p.items.length ? [t("packets.progress", { found: p.items.filter((i) => i.status === "found").length, total: p.items.length })] : []);
+}
+
 function PacketList() {
   const { t, fmt } = useI18n();
+  const progress = useProgress();
   const packets = useData((ds) => ds.listPackets(), []);
   const [creating, setCreating] = useState(false);
+  const some = Boolean(packets.data?.length);
   return (
     <div className="page page--narrow">
-      <PageHeader
-        title={t("packets.title")}
-        subtitle={t("packets.intro")}
-        actions={
-          <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>
-            {t("packets.new")}
-          </Button>
-        }
-      />
+      {/* An empty page says all of it in its middle: what a packet is, and how to make one. */}
+      <PageHeader title={t("packets.title")} subtitle={some ? t("packets.intro") : undefined} actions={some ? [{ id: "new", label: t("packets.new"), icon: "plus", variant: "primary", onSelect: () => setCreating(true) }] : []} />
       {packets.loading && !packets.data ? <Loading /> : null}
       {packets.error ? <ErrorState error={packets.error} onRetry={packets.reload} /> : null}
       {packets.data?.length === 0 ? (
-        <EmptyState illustration="inbox" title={t("packets.empty")} action={{ label: t("packets.new"), icon: "plus", onClick: () => setCreating(true) }} />
+        <EmptyState art={<EmptyScene name="packet" hue="teal" />} title={t("packets.empty")} description={t("packets.intro")} action={{ label: t("packets.new"), icon: "plus", onClick: () => setCreating(true) }} />
       ) : null}
-      <ul className="row-list">
-        {(packets.data ?? []).map((p) => (
-          <li key={p.id}>
-            <ListRow
-              title={p.title}
-              leadingIcon="packet"
-              meta={`${t("packets.progress", { found: p.items.filter((i) => i.status === "found").length, total: p.items.length })} · ${fmt.date(p.updatedAt)}`}
-              renderLink={(props) => <Link to={paths.packet(p.id)} {...props} />}
-            />
-          </li>
-        ))}
-      </ul>
+      {some ? (
+        <ul className="row-list row-list--card">
+          {packets.data!.map((p) => (
+            <li key={p.id}>
+              <ListRow title={p.title} leadingIcon="packet" meta={[...progress(p), fmt.date(p.updatedAt)].join(" · ")} renderLink={(props) => <Link to={paths.packet(p.id)} {...props} />} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {creating ? <NewPacketDialog onClose={() => setCreating(false)} /> : null}
     </div>
   );
@@ -166,6 +156,7 @@ function PacketDetail() {
   const toast = useToast();
   const errorText = useErrorText();
   const navigate = useNavigate();
+  const progress = useProgress();
   const packet = useData((ds) => ds.getPacket(id), [id]);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -184,7 +175,7 @@ function PacketDetail() {
       downloadBytes(merged, name);
       toast.show({ message: t("packets.exported", { name }), tone: "success" });
     } catch (e) {
-      toast.show({ message: errorText(e, t("packets.export")), tone: isNotImplemented(e) ? "neutral" : "error" });
+      toast.show({ message: errorText(e), tone: "error" });
     } finally {
       setBusy(null);
     }
@@ -194,18 +185,18 @@ function PacketDetail() {
     <div className="page page--narrow">
       <PageHeader
         title={p.title}
-        subtitle={t("packets.progress", { found: found.length, total: p.items.length })}
+        meta={progress(p)[0]}
         back={{ to: paths.packets, label: t("packets.title") }}
-        actions={
-          <>
-            <Button variant="secondary" icon="sync" loading={busy === "refresh"} onClick={() => void data.refreshPacket(p.id).catch((e) => toast.show({ message: errorText(e), tone: "error" }))}>
-              {t("packets.refresh")}
-            </Button>
-            <Button variant="primary" icon="download" disabled={!found.length} loading={busy === "export"} onClick={() => void exportPdf()}>
-              {t("packets.export")}
-            </Button>
-          </>
-        }
+        actions={[
+          {
+            id: "refresh",
+            label: t("packets.refresh"),
+            icon: "sync",
+            loading: busy === "refresh",
+            onSelect: () => void data.refreshPacket(p.id).catch((e) => toast.show({ message: errorText(e), tone: "error" })),
+          },
+          { id: "export", label: t("packets.export"), icon: "download", variant: "primary", disabled: !found.length, loading: busy === "export", onSelect: () => void exportPdf() },
+        ]}
       />
       <ul className="packet-items">
         {p.items.map((item) => (

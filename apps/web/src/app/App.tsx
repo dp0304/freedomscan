@@ -4,11 +4,13 @@ import type { Locale } from "@freedomscan/schema";
 import { ToastProvider } from "@freedomscan/ui";
 import type { DataSource } from "../data/types.ts";
 import type { LocalStore } from "../data/store.ts";
+import { SignInAgain } from "../features/onboarding/SignInAgain.tsx";
 import { useI18n } from "../i18n/index.tsx";
-import type { Messages } from "../i18n/translator.ts";
+import type { Messages } from "../i18n/messages.ts";
 import type { AppConfig } from "./config.ts";
 import type { Prefs, StoredSession } from "./prefs.ts";
 import { routes } from "./routes.tsx";
+import { SensitiveConsent } from "./SensitiveConsent.tsx";
 import { ServicesProvider } from "./services.tsx";
 
 function LocalizedToasts({ children }: { children: ReactNode }) {
@@ -43,6 +45,8 @@ export function App({ initialEntries, ...services }: AppProps) {
     <ServicesProvider {...services}>
       <LocalizedToasts>
         <Router initialEntries={initialEntries} />
+        <SignInAgain />
+        {services.config.edition === "cn" ? <SensitiveConsent /> : null}
       </LocalizedToasts>
     </ServicesProvider>
   );

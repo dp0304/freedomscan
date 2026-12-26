@@ -1,0 +1,37 @@
+{
+  "name": "@freedomscan/vision",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "license": "AGPL-3.0-only",
+  "description": "Small picture networks that work offline: faces, cutting people out down to the hair, clearing up old and small photos.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./node": "./src/node.ts",
+    "./models": "./src/models.ts",
+    "./faces": "./src/faces.ts",
+    "./portrait": "./src/portrait.ts",
+    "./graphs": "./src/graphs.ts",
+    "./handwriting": "./src/handwriting.ts",
+    "./nets/handwriting.onnx": "./nets/handwriting.onnx",
+    "./clear": "./src/clear.ts",
+    "./types": "./src/types.ts",
+    "./upscale": "./src/upscale.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --maxWorkers=2 --passWithNoTests",
+    "models": "node scripts/fetch-models.ts",
+    "bench": "node bench/portraits.ts"
+  },
+  "dependencies": {
+    "@freedomscan/imaging": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "fast-png": "8.0.0",
+    "jpeg-js": "0.4.4",
+    "onnxruntime-node": "1.31.1"
+  }
+}

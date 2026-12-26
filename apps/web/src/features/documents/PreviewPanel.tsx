@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { useNavigate } from "react-router";
 import type { DocumentSummary } from "@freedomscan/schema";
 import { Button } from "@freedomscan/ui";
@@ -6,7 +7,9 @@ import { DocThumb } from "../../components/DocThumb.tsx";
 import { ErrorState, Loading } from "../../components/states.tsx";
 import { useData } from "../../data/hooks.ts";
 import { useI18n } from "../../i18n/index.tsx";
-import { InfoPanel } from "../document/InfoPanel.tsx";
+
+/** With it come the rules for reading papers, 340 KB: the list is there before them. */
+const InfoPanel = lazy(async () => ({ default: (await import("../document/InfoPanel.tsx")).InfoPanel }));
 
 /** Right column (320) on Documents: preview + key info for the selected document. */
 export function DocumentPreviewPanel({ doc, onClose }: { doc: DocumentSummary; onClose: () => void }) {
@@ -27,7 +30,15 @@ export function DocumentPreviewPanel({ doc, onClose }: { doc: DocumentSummary; o
       <Button variant="primary" icon="external" block onClick={() => navigate(paths.doc(doc.id))}>
         {t("act.open")}
       </Button>
-      {detail.data ? <InfoPanel doc={detail.data} compact /> : detail.error ? <ErrorState error={detail.error} onRetry={detail.reload} /> : <Loading inline />}
+      {detail.data ? (
+        <Suspense fallback={<Loading inline />}>
+          <InfoPanel key={detail.data.id} doc={detail.data} compact />
+        </Suspense>
+      ) : detail.error ? (
+        <ErrorState error={detail.error} onRetry={detail.reload} />
+      ) : (
+        <Loading inline />
+      )}
     </aside>
   );
 }

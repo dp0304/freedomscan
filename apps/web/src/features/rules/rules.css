@@ -1,0 +1,969 @@
+/* 自動歸檔: every rule is a card with a sentence, in the colours of its papers and its folder. */
+
+/* ---------------------------------------------------------------- the look of a rule */
+.rule-sign {
+  display: grid;
+  flex: none;
+  place-items: center;
+  background: linear-gradient(135deg, var(--hue-main), var(--hue-deep));
+  color: var(--fs-on-gradient);
+}
+
+.rule-sign--big {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+}
+
+.rule-art {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}
+
+.rule-art--two {
+  place-items: end start;
+}
+
+.rule-art__behind {
+  position: absolute;
+  top: -3px;
+  right: -5px;
+  opacity: 0.85;
+}
+
+.rule-art--two > :last-child {
+  position: relative;
+  filter: drop-shadow(0 0 0.5px var(--fs-surface)) drop-shadow(0 1px 3px rgb(16 24 40 / 25%));
+}
+
+.rule-body {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.rule-body__text {
+  margin: 0;
+  color: var(--fs-text);
+  font: var(--fs-text-callout);
+  font-weight: 600;
+  letter-spacing: var(--fs-tracking);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  word-break: keep-all; /* Chinese goes on to the next line after a comma, not in the middle of 以上 */
+}
+
+.rule-body__text > button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.rule-body__text > button:focus-visible {
+  outline: none;
+}
+
+.rule-body__text > button:focus-visible::after {
+  outline: 2px solid var(--fs-focus);
+  outline-offset: 2px;
+}
+
+.rule-to {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--fs-space-3);
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-subhead);
+}
+
+.rule-to__folder,
+.rule-to--lost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.rule-to__folder > .fs-icon {
+  color: var(--hue-main);
+}
+
+.rule-to__folder > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rule-to__new {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: var(--fs-radius-full);
+  background: var(--hue-tint);
+  color: var(--hue-text);
+  font: var(--fs-text-label);
+}
+
+.rule-to__tag {
+  padding: 2px 8px;
+  border-radius: var(--fs-radius-full);
+  background: var(--fs-bg-secondary);
+  font: var(--fs-text-label);
+}
+
+.rule-to--lost {
+  flex-wrap: nowrap;
+  color: var(--fs-warning);
+  text-wrap: balance;
+}
+
+/* ---------------------------------------------------------------- the list */
+.sort-list {
+  position: relative;
+  display: grid;
+  gap: var(--fs-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* What stands above the stretched button of a card stays below the open menu of another one. */
+.sort-list > li {
+  position: relative;
+  min-width: 0;
+  isolation: isolate;
+}
+
+.sort-list > li:has([aria-expanded="true"]),
+.rule-card__acts:has([aria-expanded="true"]) {
+  z-index: 3;
+}
+
+.sort-list--moving > li {
+  transition: transform var(--fs-duration) var(--fs-ease);
+}
+
+.sort-list--moving > .sort-list__held {
+  z-index: 2;
+  transition: none;
+}
+
+.sort-list__handle {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--fs-radius-sm);
+  background: none;
+  color: var(--fs-text-tertiary);
+  cursor: grab;
+  touch-action: none;
+}
+
+.sort-list__handle:hover {
+  color: var(--fs-text);
+}
+
+.sort-list__handle:focus-visible {
+  outline: 2px solid var(--fs-focus);
+  outline-offset: -2px;
+}
+
+.sort-list--moving,
+.sort-list--moving .sort-list__handle {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.rule-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  grid-template-areas: "grip main acts" "grip count file";
+  gap: var(--fs-space-3) var(--fs-space-4);
+  align-items: center;
+  padding: var(--fs-space-5) var(--fs-space-4) var(--fs-space-4) var(--fs-space-3);
+  border-radius: var(--fs-radius-lg);
+  background: var(--fs-surface);
+  box-shadow: inset 0 0 0 1px var(--fs-border), var(--fs-shadow-xs);
+  transition:
+    box-shadow var(--fs-duration) var(--fs-ease),
+    transform var(--fs-duration) var(--fs-ease);
+}
+
+.rule-card:hover {
+  box-shadow: inset 0 0 0 1px var(--fs-border), var(--fs-shadow-md);
+}
+
+.sort-list__held > .rule-card {
+  transform: scale(1.015);
+  box-shadow: inset 0 0 0 1px var(--fs-border), var(--fs-shadow-lg);
+}
+
+.rule-card--only {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "main acts" "count file";
+  padding-inline-start: var(--fs-space-5);
+}
+
+.rule-card > .sort-list__handle {
+  position: relative;
+  z-index: 1;
+  grid-area: grip;
+  height: 100%;
+  min-height: 44px;
+}
+
+.rule-card__main {
+  display: flex;
+  grid-area: main;
+  align-items: flex-start;
+  gap: var(--fs-space-4);
+  min-width: 0;
+}
+
+.rule-card__main > .rule-body {
+  align-self: center;
+}
+
+.rule-card__acts {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  grid-area: acts;
+  align-items: center;
+  align-self: start;
+  justify-self: end;
+  gap: var(--fs-space-2);
+}
+
+/* The sentence says what it is about; the switch says it again only to somebody who hears the page. */
+.rule-card__acts .fs-switch-row__text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.rule-card__acts > .fs-switch-row {
+  min-height: 32px;
+}
+
+.rule-card__count {
+  grid-area: count;
+  min-height: 20px;
+  margin: 0;
+  padding-inline-start: 56px;
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+  font-variant-numeric: tabular-nums;
+}
+
+.rule-card__file {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  grid-area: file;
+  align-items: center;
+  justify-self: end;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 8px 4px 14px;
+  border: 0;
+  border-radius: var(--fs-radius-full);
+  background: var(--fs-primary-subtle);
+  color: var(--fs-primary-text);
+  font: var(--fs-text-subhead);
+  text-align: start;
+  cursor: pointer;
+}
+
+.rule-card__file:hover {
+  background: var(--fs-primary-subtle-strong);
+}
+
+.rule-card__file:focus-visible {
+  outline: 2px solid var(--fs-focus);
+  outline-offset: 2px;
+}
+
+.rule-card--off .rule-art {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+
+.rule-card--off .rule-body__text,
+.rule-card--off .rule-to:not(.rule-to--lost) {
+  color: var(--fs-text-tertiary);
+}
+
+.rules-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-5);
+}
+
+.rules-foot > .fs-btn {
+  flex: none;
+}
+
+.rules-foot > p {
+  margin: 0;
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+  text-wrap: pretty;
+}
+
+/* ---------------------------------------------------------------- none yet */
+.rule-examples > h2 {
+  margin: 0 0 var(--fs-space-4);
+  color: var(--fs-text);
+  font: var(--fs-text-headline);
+}
+
+.rule-examples > ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: var(--fs-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rule-example {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fs-space-4);
+  padding: var(--fs-space-5);
+  border-radius: var(--fs-radius-lg);
+  background: linear-gradient(150deg, var(--hue-tint), var(--fs-surface) 70%);
+  box-shadow: inset 0 0 0 1px var(--fs-border), var(--fs-shadow-xs);
+}
+
+.rule-example > .rule-card__main {
+  flex: 1;
+  flex-direction: column;
+}
+
+/* (the pictures have a margin of their own: on one line with the text below) */
+.rule-example .rule-art {
+  margin-inline-start: -4px;
+}
+
+.rule-example .rule-body {
+  align-self: stretch;
+}
+
+.rule-example__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fs-space-3);
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+}
+
+.rule-example__foot > .fs-btn {
+  flex: none;
+}
+
+/* ---------------------------------------------------------------- making one */
+.rule-form,
+.rule-form__fields {
+  display: grid;
+  align-content: start;
+  gap: var(--fs-space-7);
+  min-width: 0;
+}
+
+/* Wide: the form scrolls by itself, and what it says stays beside it. */
+.fs-dialog.rule-dialog--wide {
+  --fs-dialog-width: 1020px;
+}
+
+.rule-dialog--wide .fs-dialog__body {
+  grid-template-rows: minmax(0, 1fr);
+  align-content: stretch;
+  padding: 0;
+  overflow: hidden;
+}
+
+.rule-form--wide {
+  grid-template-columns: minmax(0, 1fr) 368px;
+  grid-template-rows: minmax(0, 1fr);
+  align-content: stretch;
+  gap: 0;
+  min-height: 0;
+}
+
+.rule-form--wide > .rule-form__fields {
+  padding: var(--fs-space-4) var(--fs-space-7) var(--fs-space-7);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.rule-form__said {
+  position: sticky;
+  z-index: 3;
+  top: calc(-1 * var(--fs-space-3));
+  overflow: hidden;
+  border-radius: var(--fs-radius-lg);
+  background: linear-gradient(120deg, var(--hue-tint), var(--hue-tint2)) var(--fs-elevated);
+}
+
+/* As high as the form, however many papers there are. */
+.rule-form__said--beside {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: var(--fs-space-3) var(--fs-space-6) var(--fs-space-6) 0;
+  contain: size;
+}
+
+.rule-form__said--blank {
+  align-items: center;
+  justify-content: center;
+}
+
+.rule-form__said--beside > .rule-form__sentence {
+  flex: none;
+  align-items: flex-start;
+}
+
+/* A single line stands beside the middle of its sign, several begin at the top of it. */
+.rule-form__said--beside .rule-body {
+  align-content: center;
+  min-height: 44px;
+}
+
+.rule-form__said--blank > .rule-form__sentence {
+  flex-direction: column;
+  align-items: center;
+  max-width: 270px;
+  text-align: center;
+}
+
+.rule-form__said--blank .scene {
+  width: 190px;
+}
+
+.rule-form__count {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: 24px;
+  margin: 0;
+  padding: 0 var(--fs-space-6) var(--fs-space-3);
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-subhead);
+  font-variant-numeric: tabular-nums;
+}
+
+.rule-form__said--beside > .rule-papers {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0 var(--fs-space-3) var(--fs-space-3);
+  overflow: auto;
+  border-radius: calc(var(--fs-radius-lg) - var(--fs-space-3));
+  box-shadow: none;
+  overscroll-behavior: contain;
+}
+
+.rule-form__sentence {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-4);
+  min-height: 84px;
+  padding: var(--fs-space-5) var(--fs-space-6);
+}
+
+.rule-form__sentence .rule-body__text {
+  font: var(--fs-text-headline);
+}
+
+.rule-form__sentence .rule-to:empty {
+  display: none;
+}
+
+.rule-form__next {
+  color: var(--hue-text);
+  font: var(--fs-text-subhead);
+}
+
+.rule-form__fits {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-3);
+  width: 100%;
+  min-height: 48px;
+  padding: 6px var(--fs-space-4) 6px var(--fs-space-6);
+  border: 0;
+  background: color-mix(in srgb, var(--fs-elevated) 62%, transparent);
+  color: var(--fs-text);
+  font: var(--fs-text-subhead);
+  text-align: start;
+  cursor: pointer;
+}
+
+.rule-form__fits > :first-child {
+  flex: 1;
+}
+
+.rule-form__fits:disabled {
+  color: var(--fs-text-secondary);
+  cursor: default;
+}
+
+.rule-form__fits:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fs-elevated) 85%, transparent);
+}
+
+.rule-form__fits:focus-visible {
+  outline: 2px solid var(--fs-focus);
+  outline-offset: -2px;
+}
+
+.rule-form__thumbs {
+  display: flex;
+  gap: 5px;
+}
+
+.rule-form__thumbs > .doc-thumb {
+  width: 27px;
+  height: 36px;
+}
+
+.rule-part {
+  display: grid;
+  gap: var(--fs-space-5);
+}
+
+.rule-part > h3,
+.rule-hand > h3 {
+  margin: 0;
+  color: var(--fs-text);
+  font: var(--fs-text-headline);
+}
+
+.rule-line {
+  display: grid;
+  grid-template-columns: 28px 124px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--fs-space-4);
+}
+
+/* (on one line with the first line of the field) */
+.rule-line > .rule-sign {
+  margin-top: 6px;
+}
+
+.rule-line__label {
+  padding-top: 10px;
+  color: var(--fs-text);
+  font: var(--fs-text-subhead);
+}
+
+.rule-line__field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.rule-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-block: 4px;
+}
+
+.rule-amount {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: var(--fs-space-3);
+  max-width: 340px;
+}
+
+.rule-amount > span {
+  padding-top: 9px;
+  color: var(--fs-text-tertiary);
+}
+
+.rule-new-folder {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--fs-space-4);
+  padding: var(--fs-space-4);
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-bg);
+}
+
+.rule-part > .fs-segmented {
+  justify-self: start;
+  margin-inline-start: calc(28px + 124px + 2 * var(--fs-space-4));
+}
+
+.rule-form__delete {
+  margin-inline-end: auto;
+}
+
+/* In the place of the button "Select all", and as high. */
+.rule-form__filed {
+  align-self: center;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-subhead);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--fs-button-height);
+  text-align: center;
+}
+
+.rule-form__leave {
+  flex: 1 1 180px;
+  align-self: center;
+  color: var(--fs-text);
+  font: var(--fs-text-subhead);
+}
+
+.rule-form__none {
+  margin: 0;
+  padding: var(--fs-space-8) 0;
+  color: var(--fs-text-secondary);
+  text-align: center;
+}
+
+.rule-dialog .fs-dialog__footer > .fs-banner {
+  flex-basis: 100%;
+}
+
+/* Several names in one field. */
+.tokens {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tokens__box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--fs-button-height);
+  padding: 4px 6px;
+  border-radius: var(--fs-radius-control);
+  background: var(--fs-surface);
+  box-shadow: inset 0 0 0 1px var(--fs-border-control);
+  cursor: text;
+  transition: box-shadow var(--fs-duration-micro) var(--fs-ease);
+}
+
+.tokens__box:hover {
+  box-shadow: inset 0 0 0 1px var(--fs-text-tertiary);
+}
+
+.tokens__box:focus-within {
+  box-shadow: inset 0 0 0 1px var(--fs-primary), var(--fs-focus-ring);
+}
+
+.tokens__box > input {
+  flex: 1 1 120px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 6px;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--fs-text);
+  font: var(--fs-text-callout);
+}
+
+.tokens__box > input::placeholder {
+  color: var(--fs-text-tertiary);
+  opacity: 1;
+}
+
+.tokens__one {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  height: 30px;
+  padding-inline-start: 11px;
+  border-radius: var(--fs-radius-sm);
+  background: var(--fs-primary-subtle);
+  color: var(--fs-primary-text);
+  font: var(--fs-text-subhead);
+}
+
+.tokens__one > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tokens__one > button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--fs-radius-sm);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.tokens__one > button:hover {
+  background: var(--fs-primary-subtle-strong);
+}
+
+.tokens__one > button:focus-visible {
+  outline: 2px solid var(--fs-focus);
+  outline-offset: -2px;
+}
+
+.tokens__list {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  max-height: 268px;
+  margin: 0;
+  padding: var(--fs-space-2);
+  overflow: auto;
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-elevated);
+  box-shadow: inset 0 0 0 1px var(--fs-border), var(--fs-shadow-lg);
+  list-style: none;
+}
+
+/* The hint stands below the field, not below what is chosen from. */
+.tokens:has(.tokens__hint) > .tokens__list {
+  top: calc(100% - 20px);
+}
+
+.tokens__list > li {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-3);
+  min-height: 36px;
+  padding: 4px 10px;
+  border-radius: var(--fs-radius-sm);
+  color: var(--fs-text);
+  font: var(--fs-text-callout);
+  cursor: pointer;
+}
+
+.tokens__list > li:hover,
+.tokens__list > .tokens__at {
+  background: var(--fs-bg-secondary);
+}
+
+.tokens__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tokens__name > small {
+  margin-inline-start: 8px;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}
+
+.tokens__count {
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.tokens__hint {
+  margin: 0;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}
+
+/* ---------------------------------------------------------------- the papers */
+.rule-papers {
+  margin: 0;
+  padding: var(--fs-space-2);
+  border-radius: var(--fs-radius-lg);
+  background: var(--fs-surface);
+  box-shadow: inset 0 0 0 1px var(--fs-border);
+  list-style: none;
+}
+
+.rule-papers > li + li {
+  border-top: 1px solid var(--fs-border);
+}
+
+.rule-paper {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-4);
+  min-height: 60px;
+  padding: 6px var(--fs-space-4);
+  border-radius: var(--fs-radius-md);
+  color: inherit;
+  text-decoration: none;
+}
+
+.rule-paper:hover {
+  background: var(--fs-surface-hover);
+}
+
+a.rule-paper:focus-visible {
+  outline: 2px solid var(--fs-focus);
+  outline-offset: -2px;
+}
+
+.rule-paper--pick > .fs-check__text,
+.rule-paper--pick > .fs-check__text > span {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--fs-space-4);
+  min-width: 0;
+}
+
+.rule-paper__thumb {
+  flex: none;
+  width: 34px;
+  height: 46px;
+}
+
+.rule-paper__text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rule-paper__name {
+  overflow: hidden;
+  color: var(--fs-text);
+  font: var(--fs-text-callout);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rule-paper__facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+}
+
+.rule-paper__facts > b {
+  color: var(--fs-text-secondary);
+  font-weight: 600;
+}
+
+.rule-hand {
+  display: grid;
+  gap: 2px;
+}
+
+.rule-hand > p {
+  margin: 0 0 var(--fs-space-3);
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}
+
+/* ---------------------------------------------------------------- narrow */
+@media (max-width: 640px) {
+  .rule-line {
+    grid-template-columns: 28px minmax(0, 1fr);
+    align-items: center;
+    gap: var(--fs-space-3) var(--fs-space-4);
+  }
+
+  .rule-line > .rule-sign,
+  .rule-line__label {
+    margin: 0;
+    padding: 0;
+  }
+
+  .rule-line__field {
+    grid-column: 1 / -1;
+  }
+
+  .rule-part > .fs-segmented {
+    justify-self: stretch;
+    margin-inline-start: 0;
+  }
+
+  .rule-amount {
+    max-width: none;
+  }
+
+  .tokens__box > input {
+    font-size: 16px; /* no zoom-on-focus in mobile Safari */
+  }
+
+  .rule-form__said {
+    position: static;
+  }
+
+  .rule-form__sentence {
+    padding: var(--fs-space-5);
+  }
+
+  .rule-form__fits {
+    padding-inline-start: var(--fs-space-5);
+  }
+
+  .rule-form__delete {
+    flex: 1 1 100% !important;
+    order: 1;
+  }
+}
+
+/* A card as wide as a phone: what can be done with it stands below. */
+@container panel (max-width: 560px) {
+  .rule-card {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    grid-template-areas: "grip main main" "grip count acts" "file file file";
+    gap: var(--fs-space-2) var(--fs-space-3);
+  }
+
+  .rule-card--only {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "main main" "count acts" "file file";
+  }
+
+  .rule-card__acts {
+    align-self: center;
+  }
+
+  .rule-card__file {
+    justify-content: space-between;
+    justify-self: stretch;
+    min-height: 40px;
+    margin-top: var(--fs-space-2);
+    border-radius: var(--fs-radius-control);
+  }
+
+  .rules-foot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

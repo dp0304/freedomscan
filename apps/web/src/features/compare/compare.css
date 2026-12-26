@@ -1,0 +1,1226 @@
+/* Comparing two papers: two places for them, then both side by side with everything that differs. */
+
+/* ------------------------------------------------------------------ what the differences look like
+ * One colour and one shape each, the same in the list, on the papers and between them. Paper is white in both
+ * themes, so what lies on it keeps the colours made for light ground. */
+.cmp-tone {
+  --tone: var(--fs-hue-amber-main);
+  --tone-text: var(--fs-hue-amber-text);
+}
+
+.cmp-tone--added {
+  --tone: var(--fs-hue-emerald-main);
+  --tone-text: var(--fs-hue-emerald-text);
+}
+
+.cmp-tone--removed {
+  --tone: var(--fs-hue-coral-main);
+  --tone-text: var(--fs-hue-coral-text);
+}
+
+.cmp-tone--moved {
+  --tone: var(--fs-hue-cobalt-main);
+  --tone-text: var(--fs-hue-cobalt-text);
+}
+
+.cmp-tone--doubt,
+.cmp-tone--numbering {
+  --tone: var(--fs-hue-ink-main);
+  --tone-text: var(--fs-hue-ink-text);
+}
+
+.cmp-side {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--fs-radius-full);
+  background: var(--fs-hue-ink-tint2);
+  color: var(--fs-hue-ink-text);
+  font: var(--fs-text-label);
+  white-space: nowrap;
+}
+
+.cmp-side--b {
+  background: var(--fs-hue-violet-tint2);
+  color: var(--fs-hue-violet-text);
+}
+
+/* ------------------------------------------------------------------ choosing the two */
+.cmp-start {
+  display: grid;
+  gap: var(--fs-space-5);
+}
+
+.cmp-places {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--fs-space-4);
+}
+
+.cmp-place {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: var(--fs-space-2);
+  min-width: 0;
+  min-height: 292px;
+  padding: var(--fs-space-8) var(--fs-space-6) var(--fs-space-6);
+  border: 1.5px dashed color-mix(in srgb, var(--hue-main) 42%, transparent);
+  border-radius: var(--fs-radius-card);
+  background: var(--hue-tint);
+  text-align: center;
+  transition: border-color var(--fs-duration-micro) var(--fs-ease), background-color var(--fs-duration-micro) var(--fs-ease);
+}
+
+.cmp-place--over {
+  border-color: var(--hue-main);
+  background: var(--hue-tint2);
+}
+
+.cmp-place--full {
+  border-style: solid;
+  border-color: transparent;
+}
+
+.cmp-place > .cmp-side {
+  position: absolute;
+  top: var(--fs-space-4);
+  left: var(--fs-space-4);
+}
+
+/* What goes here, and what it is about: a paper, and the one figure in it that is another on the other side. */
+.cmp-ghost {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  width: 92px;
+  height: 116px;
+  margin-bottom: var(--fs-space-3);
+  padding: 14px 12px;
+  border-radius: var(--fs-radius-paper);
+  background: var(--fs-paper);
+  box-shadow: var(--fs-shadow-paper), var(--fs-shadow-md);
+  transform: rotate(-4deg);
+  transition: transform var(--fs-duration) var(--fs-ease);
+}
+
+.cmp-place--b .cmp-ghost {
+  transform: rotate(4deg);
+}
+
+.cmp-place--over .cmp-ghost {
+  transform: translateY(-6px) scale(1.04);
+}
+
+.cmp-ghost > i {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--fs-hue-ink-soft);
+  opacity: 0.55;
+}
+
+.cmp-ghost > i:first-child {
+  width: 46%;
+  height: 6px;
+  margin-bottom: 2px;
+  opacity: 0.9;
+}
+
+.cmp-ghost > i:last-child {
+  width: 70%;
+}
+
+.cmp-ghost > b {
+  justify-self: start;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--fs-hue-coral-main) 16%, white);
+  color: var(--fs-hue-coral-deep);
+  font: 700 12px/16px var(--fs-font);
+  font-variant-numeric: tabular-nums;
+}
+
+.cmp-place--b .cmp-ghost > b {
+  background: color-mix(in srgb, var(--fs-hue-emerald-main) 18%, white);
+  color: var(--fs-hue-emerald-deep);
+}
+
+.cmp-place__title {
+  font: var(--fs-text-headline);
+  letter-spacing: var(--fs-tracking);
+  text-wrap: balance;
+}
+
+.cmp-place__hint {
+  margin-bottom: var(--fs-space-3);
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-subhead);
+  font-weight: 400;
+}
+
+.cmp-place__text {
+  display: grid;
+  gap: 2px;
+  justify-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.cmp-place__name {
+  max-width: 100%;
+  overflow: hidden;
+  font: var(--fs-text-subhead);
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cmp-place__facts {
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+}
+
+.cmp-place__remove {
+  position: absolute;
+  top: var(--fs-space-3);
+  right: var(--fs-space-3);
+}
+
+.cmp-first {
+  position: relative;
+  display: block;
+  height: 168px;
+  aspect-ratio: 1 / 1.414;
+  margin-bottom: var(--fs-space-2);
+  overflow: hidden;
+  border-radius: var(--fs-radius-paper);
+  background: var(--fs-paper);
+  box-shadow: var(--fs-shadow-paper), var(--fs-shadow-md);
+}
+
+.cmp-first--wide {
+  width: 100%;
+  height: auto;
+  max-width: 236px;
+}
+
+.cmp-first__page,
+.cmp-first__page > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.cmp-first__page > canvas {
+  object-fit: cover;
+  object-position: top;
+}
+
+/* A light goes down the paper that is read. */
+.cmp-first--working::after {
+  position: absolute;
+  inset: -40% 0 auto;
+  height: 40%;
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--fs-hue-violet-main) 34%, transparent));
+  border-bottom: 2px solid var(--fs-hue-violet-main);
+  content: "";
+  animation: cmp-read 1.8s var(--fs-ease) infinite;
+}
+
+@keyframes cmp-read {
+  to {
+    transform: translateY(350%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cmp-first--working::after {
+    animation: none;
+  }
+}
+
+/* A page before it is drawn. */
+.cmp-lines {
+  position: absolute;
+  inset: 9% 12%;
+  background: repeating-linear-gradient(to bottom, var(--fs-hue-ink-soft) 0 5%, transparent 5% 11%);
+  opacity: 0.35;
+}
+
+.cmp-version {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-top: var(--fs-space-2);
+  color: var(--fs-text-secondary);
+}
+
+.cmp-version > select {
+  height: 32px;
+  padding: 0 30px 0 var(--fs-space-4);
+  border: 0;
+  border-radius: var(--fs-radius-full);
+  background: var(--fs-surface);
+  color: var(--fs-text);
+  font: var(--fs-text-footnote);
+  appearance: none;
+  cursor: pointer;
+}
+
+.cmp-version > .fs-icon {
+  position: absolute;
+  right: 11px;
+  pointer-events: none;
+}
+
+/* Two arrows that go past each other. */
+.cmp-swap .fs-icon {
+  transform: rotate(90deg);
+}
+
+.cmp-places > .cmp-swap {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 50%;
+  border-radius: 50%;
+  box-shadow: var(--fs-shadow-md);
+  translate: -50% -50%;
+}
+
+.cmp-status:empty {
+  display: none;
+}
+
+.cmp-status__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--fs-space-3);
+  min-height: 32px;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-subhead);
+  font-weight: 400;
+}
+
+.cmp-status__stop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fs-space-4);
+  padding: var(--fs-space-4) var(--fs-space-5);
+  border-radius: var(--fs-radius-card);
+  background: var(--fs-bg-secondary);
+  font: var(--fs-text-subhead);
+  font-weight: 400;
+}
+
+/* As wide as the two papers above it: everything in one row. */
+@media (min-width: 720px) {
+  .cmp-start > .reading {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--fs-space-4) var(--fs-space-5);
+    padding: var(--fs-space-4) var(--fs-space-5);
+  }
+
+  .cmp-start > .reading--ask {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+  }
+
+  .cmp-start > .reading > .reading__actions {
+    display: flex;
+    grid-column: auto;
+  }
+
+  /* The hidden line for screen readers would take the first cell. */
+  .cmp-start > .reading > .fs-visually-hidden {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ------------------------------------------------------------------ the result: a list, and a desk with two papers */
+.page--compare {
+  display: grid;
+  grid-template-columns: 332px minmax(0, 1fr);
+  max-width: none;
+  height: 100%;
+  padding: 0;
+}
+
+/* The papers need the room more than the way to other places does. It comes back with the page. */
+@media (min-width: 1024px) {
+  .shell:has(.page--compare) {
+    grid-template-columns: 0 minmax(0, 1fr);
+  }
+
+  .shell:has(.page--compare) > .shell__sidebar {
+    visibility: hidden;
+    overflow: hidden;
+  }
+
+  .shell:has(.page--compare) > .shell__panel {
+    margin-inline-start: var(--fs-shell-inset);
+  }
+}
+
+.cmp-side-list {
+  min-width: 0;
+  min-height: 0;
+  border-right: 1px solid var(--fs-border);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.cmp-found__head {
+  display: grid;
+  gap: var(--fs-space-4);
+  padding: var(--fs-space-5) var(--fs-space-5) var(--fs-space-4);
+}
+
+.cmp-verdict {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--fs-space-3);
+  text-align: start;
+}
+
+.cmp-verdict--none > .fs-icon {
+  color: var(--fs-success);
+}
+
+.cmp-verdict--apart > .fs-icon {
+  color: var(--fs-warning);
+}
+
+.cmp-verdict__text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cmp-verdict__title {
+  color: var(--fs-text);
+  font: var(--fs-text-title);
+  letter-spacing: var(--fs-tracking);
+  text-wrap: balance;
+}
+
+.cmp-verdict--none .cmp-verdict__title {
+  color: var(--fs-success);
+}
+
+.cmp-verdict__counts,
+.cmp-found__body {
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-subhead);
+  font-weight: 400;
+}
+
+.cmp-verdict--brief .cmp-verdict__title {
+  font: var(--fs-text-headline);
+}
+
+.cmp-verdict--brief .cmp-verdict__counts {
+  font: var(--fs-text-footnote);
+}
+
+.cmp-found__actions,
+.cmp-found__filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fs-space-2);
+}
+
+.cmp-list,
+.cmp-doubts__list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cmp-list {
+  padding: 0 var(--fs-space-3);
+}
+
+.cmp-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--fs-space-3);
+  width: 100%;
+  padding: var(--fs-space-3);
+  border: 0;
+  border-radius: var(--fs-radius-md);
+  background: none;
+  color: var(--fs-text);
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--fs-duration-micro) var(--fs-ease);
+}
+
+.cmp-row:hover {
+  background: var(--fs-surface-hover);
+}
+
+.cmp-row--on,
+.cmp-row--on:hover {
+  background: var(--fs-primary-subtle);
+}
+
+.cmp-row__text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cmp-row__facts {
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+}
+
+/* The number that stands on the band between the papers, too. */
+.cmp-n {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: var(--fs-radius-full);
+  background: color-mix(in srgb, var(--tone) 16%, transparent);
+  color: var(--tone-text);
+  font: 600 12px/22px var(--fs-font);
+  font-variant-numeric: tabular-nums;
+}
+
+.cmp-tone--doubt.cmp-n {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tone) 55%, transparent);
+}
+
+.cmp-said {
+  font: var(--fs-text-subhead);
+  font-weight: 400;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.cmp-said__around {
+  color: var(--fs-text-tertiary);
+}
+
+.cmp-said__pair {
+  white-space: nowrap;
+}
+
+.cmp-said__to {
+  margin: 0 5px;
+  color: var(--fs-text-tertiary);
+}
+
+/* ------------------------------------------------------------------ what is no plain difference: read wrongly perhaps, or only another number */
+.cmp-group {
+  margin: var(--fs-space-4) var(--fs-space-3) 0;
+  padding: var(--fs-space-4) var(--fs-space-3) var(--fs-space-3);
+  border-radius: var(--fs-radius-card);
+  background: var(--fs-bg-secondary);
+}
+
+.cmp-group__title > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fs-space-3);
+  width: 100%;
+  padding: 0 var(--fs-space-1);
+  border: 0;
+  background: none;
+  color: var(--fs-text);
+  font: var(--fs-text-headline);
+  letter-spacing: var(--fs-tracking);
+  text-align: start;
+  text-wrap: balance;
+  cursor: pointer;
+}
+
+.cmp-group__title .fs-icon {
+  flex: none;
+  color: var(--fs-text-tertiary);
+  transition: transform var(--fs-duration-micro) var(--fs-ease);
+}
+
+.cmp-group__title > [aria-expanded="true"] > .fs-icon {
+  transform: rotate(180deg);
+}
+
+.cmp-group__body {
+  margin: 2px 0 var(--fs-space-3);
+  padding: 0 var(--fs-space-1);
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}
+
+.cmp-doubts__list {
+  gap: var(--fs-space-3);
+}
+
+.cmp-doubt {
+  display: grid;
+  gap: var(--fs-space-2);
+  padding: var(--fs-space-3);
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-surface);
+}
+
+.cmp-doubt--on {
+  box-shadow: 0 0 0 2px var(--fs-primary);
+}
+
+.cmp-doubt__open {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--fs-space-3);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fs-text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.cmp-piece {
+  display: grid;
+  gap: 2px;
+}
+
+.cmp-piece__side {
+  color: var(--fs-text-tertiary);
+  font: 500 12px/16px var(--fs-font);
+}
+
+.cmp-piece__paper {
+  position: relative;
+  display: block;
+  height: 52px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--fs-paper);
+}
+
+.cmp-piece__paper::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fs-hue-ink-main) 24%, transparent);
+  content: "";
+  pointer-events: none;
+}
+
+.cmp-piece__host,
+.cmp-piece__host > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.cmp-piece__mark {
+  position: absolute;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--fs-hue-amber-main) 26%, white);
+  outline: 3px solid color-mix(in srgb, var(--fs-hue-amber-main) 26%, white);
+  mix-blend-mode: multiply;
+}
+
+.cmp-doubt__answer {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--fs-space-2);
+  margin-top: var(--fs-space-1);
+}
+
+/* 第七條 → 第六條 */
+.cmp-numbers {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cmp-numbers > li + li {
+  border-top: 1px solid var(--fs-border);
+}
+
+.cmp-numbers__row {
+  display: block;
+  width: 100%;
+  padding: var(--fs-space-2) var(--fs-space-1);
+  border: 0;
+  border-radius: var(--fs-radius-sm);
+  background: none;
+  color: var(--fs-text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.cmp-numbers__row:hover {
+  background: var(--fs-surface-hover);
+}
+
+.cmp-numbers__row--on,
+.cmp-numbers__row--on:hover {
+  background: var(--fs-primary-subtle);
+}
+
+.cmp-number {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: var(--fs-space-3);
+  min-width: 0;
+}
+
+.cmp-number__said {
+  font: var(--fs-text-subhead);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.cmp-number__page {
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+}
+
+.cmp-number__text {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ what else is known about the document */
+.cmp-data {
+  padding: var(--fs-space-5) var(--fs-space-5) 0;
+}
+
+.cmp-data__title {
+  margin-bottom: var(--fs-space-2);
+  font: var(--fs-text-headline);
+  letter-spacing: var(--fs-tracking);
+}
+
+.cmp-data dl {
+  display: grid;
+  gap: var(--fs-space-3);
+  margin: 0;
+}
+
+.cmp-data dt {
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+}
+
+.cmp-data dd {
+  margin: 0;
+}
+
+.cmp-found__foot {
+  display: grid;
+  gap: var(--fs-space-2);
+  padding: var(--fs-space-5) var(--fs-space-5) var(--fs-space-6);
+}
+
+.cmp-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--fs-space-2);
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+}
+
+.cmp-note > .fs-icon {
+  flex: none;
+  margin-top: 1px;
+}
+
+/* In the sheet of a phone, which has margins of its own. */
+.fs-dialog__body > .cmp-found .cmp-found__head {
+  padding: 0 0 var(--fs-space-4);
+}
+
+.fs-dialog__body > .cmp-found .cmp-list,
+.fs-dialog__body > .cmp-found .cmp-group {
+  margin-inline: calc(-1 * var(--fs-space-3));
+  padding-inline: 0;
+}
+
+.fs-dialog__body > .cmp-found .cmp-group {
+  padding-inline: var(--fs-space-3);
+}
+
+.fs-dialog__body > .cmp-found .cmp-found__foot {
+  padding: var(--fs-space-5) 0 0;
+}
+
+/* ------------------------------------------------------------------ the desk */
+.cmp-desk {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--fs-bg);
+  transition: opacity var(--fs-duration) var(--fs-ease);
+}
+
+.cmp-desk--busy {
+  opacity: 0.55;
+}
+
+.cmp-heads {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr);
+  align-items: center;
+  height: 48px;
+}
+
+.cmp-head {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-3);
+  min-width: 0;
+  padding: 0 0 0 20px;
+}
+
+.cmp-head--b {
+  padding: 0 20px 0 0;
+}
+
+.cmp-head__name {
+  overflow: hidden;
+  font: var(--fs-text-subhead);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cmp-swap--small {
+  justify-self: center;
+  border-radius: 50%;
+}
+
+.cmp-papers {
+  position: relative;
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.cmp-papers--one {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cmp-pane {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  /* The other one goes along, and only one of them can say how far they are. */
+  scrollbar-width: none;
+}
+
+.cmp-pane--b {
+  scrollbar-width: thin;
+}
+
+.cmp-pane::-webkit-scrollbar {
+  display: none;
+}
+
+.cmp-pane--b::-webkit-scrollbar {
+  display: initial;
+}
+
+.cmp-papers--one > .cmp-pane {
+  grid-area: 1 / 1;
+}
+
+.cmp-pane:focus-visible {
+  outline: 2px solid var(--fs-primary);
+  outline-offset: -2px;
+}
+
+.cmp-pane--hidden {
+  visibility: hidden;
+}
+
+/* It is held with a finger, too: nothing there is to be picked out or copied. */
+.cmp-column {
+  position: relative;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.cmp-sheet {
+  position: absolute;
+  overflow: hidden;
+  border-radius: var(--fs-radius-paper);
+  background: var(--fs-paper);
+  box-shadow: var(--fs-shadow-paper), var(--fs-shadow-sm);
+}
+
+/* The other paper in the place of this one. */
+.cmp-other {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--fs-paper);
+}
+
+.cmp-other__page {
+  position: absolute;
+}
+
+.cmp-other__page > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.cmp-drawing,
+.cmp-drawing > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ------------------------------------------------------------------ on the paper */
+.cmp-mark {
+  position: absolute;
+  z-index: 1;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--tone) 24%, white);
+  /* A little more than the letters. */
+  outline: 2px solid color-mix(in srgb, var(--tone) 24%, white);
+  cursor: pointer;
+  mix-blend-mode: multiply;
+}
+
+/* Not by the colour alone: what only one paper has is underlined there, what changed has a broken line on both. */
+.cmp-mark::after {
+  position: absolute;
+  inset: auto -2px -3px;
+  border-bottom: 2px solid var(--tone);
+  content: "";
+}
+
+.cmp-tone--changed.cmp-mark::after {
+  border-bottom-style: dashed;
+}
+
+.cmp-tone--doubt.cmp-mark::after {
+  border-bottom-style: dotted;
+}
+
+/* Nothing anybody has to look at: a hair under it says that it was seen. */
+.cmp-tone--numbering.cmp-mark:not(.cmp-mark--on) {
+  background: none;
+  outline: 0;
+}
+
+.cmp-tone--numbering.cmp-mark::after {
+  border-bottom-width: 1px;
+}
+
+/* A single figure is hard to hit. */
+.cmp-tone--numbering.cmp-mark::before {
+  position: absolute;
+  inset: -8px;
+  content: "";
+}
+
+.cmp-mark--on {
+  background: color-mix(in srgb, var(--tone) 42%, white);
+  outline-color: color-mix(in srgb, var(--tone) 42%, white);
+}
+
+/* Here something is missing: an upright line where it would stand. */
+.cmp-mark--none {
+  min-width: 2px;
+  background: var(--tone);
+  outline: 0;
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--tone) 18%, white);
+}
+
+.cmp-mark--none::after {
+  display: none;
+}
+
+/* The way to the edge, where the band to the other paper begins. */
+.cmp-way {
+  position: absolute;
+  margin-block: -2px;
+  padding-block: 2px;
+  box-sizing: content-box;
+  background: color-mix(in srgb, var(--tone) 9%, white);
+  mix-blend-mode: multiply;
+}
+
+.cmp-way--on {
+  background: color-mix(in srgb, var(--tone) 20%, white);
+}
+
+.cmp-papers--one .cmp-way {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ between the papers */
+.cmp-links {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.cmp-link {
+  cursor: pointer;
+}
+
+.cmp-link > path {
+  fill: var(--tone);
+  fill-opacity: 0.16;
+}
+
+.cmp-link:hover > path {
+  fill-opacity: 0.28;
+}
+
+.cmp-link--on > path {
+  fill-opacity: 0.36;
+}
+
+.cmp-link rect {
+  fill: var(--fs-surface);
+  stroke: var(--tone);
+  stroke-width: 1.5;
+}
+
+.cmp-link--on rect {
+  fill: var(--tone);
+}
+
+.cmp-link text {
+  fill: var(--tone-text);
+  font: 600 12px/1 var(--fs-font);
+  font-variant-numeric: tabular-nums;
+}
+
+.cmp-link--on text {
+  fill: #fff;
+}
+
+/* ------------------------------------------------------------------ the bar over the papers */
+.cmp-bar {
+  position: absolute;
+  bottom: var(--fs-space-4);
+  left: 50%;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: var(--fs-space-2);
+  border-radius: calc(var(--fs-radius-md) + var(--fs-space-2));
+  background: var(--fs-surface);
+  box-shadow: var(--fs-shadow-md);
+  translate: -50% 0;
+}
+
+.cmp-bar__at {
+  min-width: 58px;
+  color: var(--fs-text);
+  font: var(--fs-text-footnote);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.cmp-bar__line {
+  width: 1px;
+  height: 20px;
+  margin: 0 var(--fs-space-2);
+  background: var(--fs-border);
+}
+
+.cmp-bar__zoom {
+  min-width: 52px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--fs-radius-sm);
+  background: none;
+  color: var(--fs-text);
+  font: var(--fs-text-footnote);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.cmp-bar__zoom:hover {
+  background: var(--fs-surface-hover);
+}
+
+.cmp-hold {
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.cmp-hold[aria-pressed="true"] {
+  background: var(--fs-primary-subtle);
+  color: var(--fs-primary);
+}
+
+/* ------------------------------------------------------------------ phones: one paper at a time */
+@media (max-width: 900px) {
+  .page--compare {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cmp-switch {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--fs-space-3);
+    padding: var(--fs-space-2) var(--fs-space-4);
+    background: var(--fs-surface);
+  }
+
+  .cmp-switch > .fs-segmented {
+    flex: none;
+  }
+
+  .cmp-switch__name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--fs-text-secondary);
+    font: var(--fs-text-footnote);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .cmp-dock {
+    display: grid;
+    flex: none;
+    gap: var(--fs-space-3);
+    padding: var(--fs-space-3) var(--fs-space-4) calc(var(--fs-space-3) + env(safe-area-inset-bottom));
+    background: var(--fs-surface);
+    box-shadow: var(--fs-shadow-md);
+  }
+
+  .cmp-dock__now {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--fs-space-3);
+    min-height: 48px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fs-text);
+    text-align: start;
+  }
+
+  .cmp-dock .cmp-said {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  /* Beside each other, or each in a row of its own where the words are long. */
+  .cmp-dock > .cmp-found__actions > * {
+    flex: 1 1 auto;
+  }
+
+  .cmp-dock__bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .cmp-dock__go {
+    display: flex;
+    align-items: center;
+  }
+
+  .cmp-pane--b {
+    scrollbar-width: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .cmp-places {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Like every other place for a file on a phone: the words on the left, the picture on the right. */
+  .cmp-place {
+    grid-template-columns: minmax(0, 1fr) auto;
+    justify-items: start;
+    min-height: 0;
+    padding: calc(var(--fs-space-4) + 36px) var(--fs-space-6) var(--fs-space-5) var(--fs-space-5);
+    text-align: start;
+  }
+
+  .cmp-ghost {
+    grid-area: 1 / 2 / span 3 / auto;
+    align-self: center;
+    margin: -28px 0 0;
+  }
+
+  .cmp-place--full {
+    grid-template-columns: auto minmax(0, 1fr);
+    justify-items: start;
+    gap: var(--fs-space-4);
+    min-height: 0;
+    padding: calc(var(--fs-space-4) + 32px) var(--fs-space-4) var(--fs-space-4);
+    text-align: start;
+  }
+
+  .cmp-place--full .cmp-first {
+    height: 96px;
+    margin: 0;
+  }
+
+  .cmp-place--full .cmp-first--wide {
+    width: 112px;
+    height: auto;
+  }
+
+  .cmp-place--full .cmp-place__text {
+    align-content: center;
+    justify-items: start;
+  }
+
+  /* Between the two, wherever that is. */
+  .cmp-places > .cmp-swap {
+    position: relative;
+    top: auto;
+    left: auto;
+    justify-self: center;
+    margin-block: calc(-18px - var(--fs-space-4));
+    translate: none;
+  }
+
+  .cmp-places > .cmp-swap .fs-icon {
+    transform: none;
+  }
+}

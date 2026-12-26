@@ -1,0 +1,850 @@
+/* The info panel of a document: what it is, what it says, where it is filed. Names on the left, facts beside them. */
+.info-panel {
+  display: grid;
+  align-content: start;
+  gap: var(--fs-space-7);
+}
+
+/* ---------------------------------------------------------------- what it is */
+.info-face {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--fs-space-4);
+}
+
+.info-face__art {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-bg);
+}
+
+.info-face__text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  justify-items: start;
+  min-width: 0;
+  padding-top: 5px;
+}
+
+/* The menu of the system lies unseen on the name: the name is as wide as its text. */
+.info-type {
+  position: relative;
+  display: block;
+  max-width: 100%;
+  margin: -2px -6px;
+  padding: 2px 6px;
+  border-radius: var(--fs-radius-xs);
+}
+
+.info-type:hover {
+  background: var(--fs-surface-hover);
+}
+
+.info-type:has(select:focus-visible) {
+  outline: 2px solid var(--fs-focus);
+}
+
+.info-type select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.info-type__name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--fs-text);
+  font: var(--fs-text-headline);
+  letter-spacing: var(--fs-tracking);
+}
+
+.info-type__name .fs-icon {
+  flex: none;
+  color: var(--fs-text-tertiary);
+}
+
+.info-face__facts {
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+  font-variant-numeric: tabular-nums;
+}
+
+.info-face__open {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--fs-space-3);
+  margin-top: var(--fs-space-2);
+  color: var(--fs-warning);
+  font: var(--fs-text-footnote);
+}
+
+/* ---------------------------------------------------------------- groups of rows */
+.info-group {
+  display: grid;
+  gap: var(--fs-space-3);
+  min-width: 0;
+}
+
+.info-group__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fs-space-3);
+  min-height: 28px;
+}
+
+.info-group__title {
+  color: var(--fs-text);
+  font: 600 14px/20px var(--fs-font);
+}
+
+.info-group__head .fs-btn {
+  margin-right: calc(-1 * var(--fs-space-3));
+}
+
+.info-group__head .text-link {
+  font: 500 13px/20px var(--fs-font);
+}
+
+.info-none,
+.info-hint {
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+}
+
+.info-hint {
+  display: flex;
+  gap: 8px;
+}
+
+.info-hint::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--fs-hue-amber-main);
+}
+
+.info-rows {
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-bg);
+}
+
+.info-row {
+  --row: var(--fs-bg);
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--fs-space-2);
+  padding: 0 var(--fs-space-3) 0 var(--fs-space-4);
+  border-radius: var(--fs-radius-md);
+  background: var(--row);
+}
+
+.info-row + .info-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: var(--fs-space-4);
+  left: var(--fs-space-4);
+  height: 1px;
+  background: var(--fs-border);
+}
+
+.info-row__main {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 2px var(--fs-space-3);
+  align-items: baseline;
+  min-width: 0;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: start;
+}
+
+:lang(en) .info-row__main {
+  grid-template-columns: 96px minmax(0, 1fr);
+}
+
+button.info-row__main {
+  cursor: pointer;
+}
+
+button.info-row__main:focus-visible {
+  outline: 2px solid var(--fs-focus);
+  outline-offset: 2px;
+  border-radius: var(--fs-radius-xs);
+}
+
+.info-row--live:hover {
+  --row: var(--fs-bg-secondary);
+}
+
+.info-row--active,
+.info-row--active:hover {
+  --row: var(--fs-primary-subtle);
+  box-shadow: inset 0 0 0 1px var(--fs-primary-subtle-strong);
+}
+
+.info-row--active::before,
+.info-row--active + .info-row::before,
+.info-row--live:hover::before,
+.info-row--live:hover + .info-row::before {
+  opacity: 0;
+}
+
+.info-row--dim .info-row__value {
+  color: var(--fs-text-tertiary);
+}
+
+.info-row__label {
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.info-row__value {
+  min-width: 0;
+  color: var(--fs-text);
+  font: var(--fs-text-subhead);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Not sure about it: the dot stands beside the value, the button that settles it at the end. */
+.info-row--open .info-row__value::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--fs-hue-amber-main);
+  vertical-align: 2px;
+}
+
+.info-row__more,
+.info-row__line {
+  display: block;
+}
+
+.info-row__more {
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+}
+
+/* The filing rule that put it there, below the folder and below the button beside that. */
+.info-rule {
+  display: flex;
+  gap: 5px;
+  margin: 4px -36px 0 0;
+  color: var(--fs-primary-text);
+  font: var(--fs-text-footnote);
+  text-decoration: none;
+  word-break: keep-all;
+}
+
+.info-rule:hover > span {
+  text-decoration: underline;
+}
+
+.info-rule > .fs-icon {
+  flex: none;
+  margin-top: 1px;
+}
+
+.info-row__action {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  min-height: 40px;
+}
+
+.info-ok {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--fs-radius-full);
+  background: var(--fs-surface);
+  box-shadow: inset 0 0 0 1px var(--fs-border), var(--fs-shadow-xs);
+  color: var(--fs-primary-text);
+  font: 600 12px/16px var(--fs-font);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.info-ok:hover {
+  background: var(--fs-primary-subtle);
+}
+
+.info-ok--plain {
+  padding: 0 6px;
+  background: none;
+  box-shadow: none;
+}
+
+.info-eye {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--fs-radius-xs);
+  background: none;
+  color: var(--fs-text-tertiary);
+  cursor: pointer;
+}
+
+.info-eye:hover {
+  background: var(--fs-surface-hover);
+  color: var(--fs-text);
+}
+
+/* The pen takes no room while nobody wants it. Then it lies on the end of the value, which fades below it. */
+@media (pointer: fine) {
+  .info-pen {
+    position: absolute;
+    top: 6px;
+    right: 100%;
+    background: var(--row);
+    box-shadow: -8px 0 8px var(--row);
+    opacity: 0;
+  }
+
+  .info-row:hover .info-pen,
+  .info-row:focus-within .info-pen {
+    opacity: 1;
+  }
+
+  .info-pen:hover {
+    background: var(--fs-surface);
+    box-shadow: 0 0 0 1px var(--fs-border), -8px 0 8px 2px var(--row);
+  }
+}
+
+/* ---------------------------------------------------------------- a value while somebody writes another one into it */
+.info-row.value-edit {
+  --row: var(--fs-primary-subtle);
+  display: grid;
+  gap: var(--fs-space-3);
+  padding: 4px var(--fs-space-4) var(--fs-space-4);
+  box-shadow: inset 0 0 0 1px var(--fs-primary-subtle-strong);
+}
+
+.info-row.value-edit::before,
+.value-edit + .info-row::before,
+.value-edit + .info-add::before {
+  opacity: 0;
+}
+
+.value-edit__head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 32px;
+  margin-right: -6px;
+}
+
+.value-edit__label {
+  flex: 1;
+  min-width: 0;
+  color: var(--fs-primary-text);
+  font: 600 13px/18px var(--fs-font);
+}
+
+.value-edit__keep {
+  color: var(--fs-primary-text);
+}
+
+.value-edit__box {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 36px;
+  border-radius: var(--fs-radius-sm);
+  background: var(--fs-surface);
+  box-shadow: inset 0 0 0 1px var(--fs-border-control);
+}
+
+.value-edit__box:focus-within {
+  box-shadow: inset 0 0 0 1px var(--fs-primary), var(--fs-focus-ring);
+}
+
+.value-edit__box:has([aria-invalid="true"]) {
+  box-shadow: inset 0 0 0 1px var(--fs-danger);
+}
+
+.value-edit__box input,
+.value-edit__box textarea {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--fs-text);
+  color-scheme: inherit;
+  font: var(--fs-text-subhead);
+  font-variant-numeric: tabular-nums;
+  resize: none;
+}
+
+.value-edit__box textarea {
+  max-height: 180px;
+  field-sizing: content;
+}
+
+.value-edit__box input::placeholder {
+  color: var(--fs-text-tertiary);
+  font-weight: 400;
+  opacity: 1;
+}
+
+/* Safari writes today into a field without a date: that must not look like one that was chosen. */
+.value-edit__box input[data-empty] {
+  color: var(--fs-text-tertiary);
+}
+
+.value-edit__sign {
+  flex: none;
+  padding-left: 10px;
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-subhead);
+}
+
+.value-edit__sign + input {
+  padding-left: 6px;
+}
+
+.value-edit__two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 5px;
+  align-items: center;
+  color: var(--fs-text-tertiary);
+}
+
+.value-edit__two input {
+  padding-inline: 7px 4px;
+  font-size: 13px;
+}
+
+.value-edit__two input::-webkit-calendar-picker-indicator {
+  margin-left: 0;
+}
+
+.value-edit__wrong {
+  color: var(--fs-danger);
+  font: var(--fs-text-footnote);
+}
+
+.value-edit__note {
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+}
+
+.value-edit__offers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.value-edit__offers .value-edit__note {
+  width: 100%;
+  margin-bottom: -2px;
+}
+
+.value-pill {
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--fs-radius-full);
+  background: var(--fs-surface);
+  box-shadow: inset 0 0 0 1px var(--fs-border-strong);
+  color: var(--fs-text);
+  font: 500 13px/18px var(--fs-font);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.value-pill:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--fs-primary);
+  color: var(--fs-primary-text);
+}
+
+.value-pill--on,
+.value-pill--on:hover:not(:disabled) {
+  background: var(--fs-primary);
+  box-shadow: none;
+  color: var(--fs-on-primary);
+}
+
+.value-pill--quiet {
+  background: none;
+  box-shadow: none;
+  color: var(--fs-text-secondary);
+}
+
+.value-pill--quiet:hover:not(:disabled) {
+  background: var(--fs-surface);
+  box-shadow: none;
+}
+
+.value-pill:disabled {
+  color: var(--fs-text-disabled);
+  cursor: default;
+}
+
+/* ---------------------------------------------------------------- what could stand here as well */
+.info-add {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 2px;
+  padding: 6px 6px 7px var(--fs-space-4);
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+}
+
+.info-row + .info-add::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: var(--fs-space-4);
+  left: var(--fs-space-4);
+  height: 1px;
+  background: var(--fs-border);
+}
+
+.info-add__lead {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 28px;
+}
+
+.info-add__one {
+  height: 28px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--fs-radius-full);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.info-add__one:hover,
+.info-add--whole:hover {
+  color: var(--fs-primary-text);
+}
+
+.info-add__one:hover {
+  background: var(--fs-primary-subtle);
+}
+
+.info-add--whole {
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  border: 0;
+  border-radius: var(--fs-radius-md);
+  background: none;
+  color: var(--fs-primary-text);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.info-add--whole:hover {
+  background: var(--fs-bg-secondary);
+}
+
+/* ---------------------------------------------------------------- reminders */
+.rem-row__main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--fs-space-4);
+  min-width: 0;
+  padding: 9px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.rem-row__main:focus-visible,
+.info-add--whole:focus-visible {
+  outline: 2px solid var(--fs-focus);
+  outline-offset: -2px;
+  border-radius: var(--fs-radius-sm);
+}
+
+.rem-row__text {
+  display: grid;
+  min-width: 0;
+}
+
+.rem-row__words {
+  color: var(--fs-text);
+  font: var(--fs-text-subhead);
+  overflow-wrap: anywhere;
+}
+
+.rem-row--off .rem-row__words {
+  color: var(--fs-text-tertiary);
+}
+
+.rem-row .info-row__action {
+  align-self: center;
+}
+
+.info-row.rem-form {
+  gap: 6px;
+  scroll-margin-block: var(--fs-space-4);
+}
+
+.rem-form__label {
+  margin-top: 6px;
+  color: var(--fs-text-secondary);
+  font: 500 13px/18px var(--fs-font);
+}
+
+.rem-form__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: var(--fs-space-4);
+}
+
+.rem-form__foot .fs-btn--text {
+  padding-inline: 8px;
+}
+
+.rem-form__delete {
+  margin-right: auto;
+  margin-left: -8px;
+}
+
+.rem-form__delete.fs-btn {
+  color: var(--fs-danger);
+}
+
+/* ---------------------------------------------------------------- tags */
+.info-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: -3px 0;
+}
+
+.info-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding-left: 10px;
+  border-radius: var(--fs-radius-full);
+  background: var(--fs-surface);
+  box-shadow: inset 0 0 0 1px var(--fs-border);
+  font: 500 13px/18px var(--fs-font);
+}
+
+.info-tag button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--fs-text-tertiary);
+  cursor: pointer;
+}
+
+/* (around the cross, a ring outside the button would lie on the word) */
+.info-tag button:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--fs-focus);
+  outline: none;
+}
+
+.info-tag button:hover {
+  color: var(--fs-text);
+}
+
+.info-tags__new {
+  display: inline-flex;
+  flex: 1 1 96px;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 26px;
+  color: var(--fs-text-tertiary);
+}
+
+.info-tags__new input {
+  flex: 1;
+  width: 60px;
+  min-width: 0;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--fs-text);
+  font: 500 13px/18px var(--fs-font);
+}
+
+.info-tags__new:focus-within {
+  box-shadow: 0 1px 0 var(--fs-primary);
+  color: var(--fs-primary-text);
+}
+
+/* A finger needs more room than a pointer, iOS zooms into smaller letters, and there are no keys to copy with. */
+@media (pointer: coarse) {
+  .info-column__note {
+    display: none;
+  }
+
+  .info-ok,
+  .info-tag,
+  .info-tag button,
+  .info-tags__new,
+  .info-tags__new input {
+    height: 32px;
+  }
+
+  .info-tags__new input,
+  .value-edit__box input,
+  .value-edit__box textarea {
+    font-size: 16px;
+  }
+
+  .info-eye {
+    width: 36px;
+    height: 36px;
+  }
+
+  .value-edit__box,
+  .value-edit__box input,
+  .value-edit__box textarea {
+    min-height: 44px;
+  }
+
+  .value-pill,
+  .info-add__one {
+    height: 36px;
+    padding-inline: 14px;
+  }
+
+  .info-add__one {
+    padding-inline: 9px;
+  }
+}
+
+/* ---------------------------------------------------------------- versions */
+.version-list {
+  display: grid;
+  gap: var(--fs-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.version {
+  position: relative;
+  padding-left: var(--fs-space-5);
+}
+
+.version::before {
+  content: "";
+  position: absolute;
+  top: 9px;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--fs-border-strong);
+}
+
+.version:first-child::before {
+  background: var(--fs-primary);
+}
+
+/* A line from one to the next. */
+.version + .version::after {
+  content: "";
+  position: absolute;
+  top: calc(-100% + 9px);
+  bottom: calc(100% - 5px);
+  left: 3px;
+  width: 1px;
+  background: var(--fs-border);
+}
+
+.version__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fs-space-3);
+  min-height: 26px;
+  font: var(--fs-text-subhead);
+}
+
+.version__acts {
+  display: flex;
+  flex: none;
+}
+
+.version__acts > a {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.version__head strong {
+  font-weight: 600;
+}
+
+.version__now {
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+}
+
+.version__meta {
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+}
+
+.version__reason {
+  display: block;
+}

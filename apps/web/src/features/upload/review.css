@@ -1,0 +1,503 @@
+/* Scan look: photos before they are saved. A darkroom as large as the window, dark in both themes like the camera
+   and the editors of the phone: the page is the only bright thing in it. Pages on the left, looks and settings on
+   the right, what is done to the page itself right below it. Under 900 px everything stacks and the body scrolls. */
+.upload-dialog--review.fs-dialog {
+  width: min(1680px, calc(100vw - 32px));
+  height: min(1080px, calc(100dvh - 32px));
+  max-height: none;
+  background: var(--fs-surface);
+}
+
+.upload-dialog--review .fs-dialog__panel {
+  flex: 1;
+}
+
+.upload-dialog--review .fs-dialog__header {
+  padding-block: 10px;
+}
+
+.upload-dialog--review .fs-dialog__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.upload-dialog--review .upload-errors {
+  flex: none;
+  margin: var(--fs-space-4) var(--fs-space-6);
+}
+
+.upload-dialog--review .fs-dialog__footer {
+  align-items: center;
+  padding-block: 14px;
+  border-top: 0;
+}
+
+.upload-dialog--review .fs-dialog__footer > .upload-progress,
+.upload-dialog--review .fs-dialog__footer > .upload-read {
+  flex: 1 1 320px;
+}
+
+.scan-review {
+  display: grid;
+  flex: 1;
+  grid-template: "stage panel" minmax(0, 1fr) / minmax(0, 1fr) 344px;
+  min-height: 0;
+}
+
+.scan-review--multi {
+  grid-template: "strip stage panel" minmax(0, 1fr) / 112px minmax(0, 1fr) 344px;
+}
+
+/* ------------------------------------------------------------------ all pages */
+.scan-review__strip {
+  display: flex;
+  grid-area: strip;
+  flex-direction: column;
+  gap: var(--fs-space-1);
+  min-height: 0;
+  margin: 0;
+  padding: 0 var(--fs-space-4) var(--fs-space-4);
+  overflow-y: auto;
+  list-style: none;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.scan-strip-item {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: var(--fs-space-2) 0 6px;
+  border: 0;
+  border-radius: var(--fs-radius-md);
+  background: transparent;
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-label);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.scan-strip-item:hover {
+  background: var(--fs-surface-hover);
+}
+
+.scan-strip-item__paper {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  width: 68px;
+  height: 88px;
+}
+
+.scan-strip-item__paper > * {
+  grid-area: 1 / 1;
+}
+
+.scan-strip-item__paper img,
+.scan-strip-item__paper .paper-sketch {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 2px;
+  background: var(--fs-paper);
+  outline: 2.5px solid transparent;
+  outline-offset: 2px;
+  opacity: 0.62;
+  transition:
+    outline-color var(--fs-duration-micro) var(--fs-ease),
+    opacity var(--fs-duration-micro) var(--fs-ease);
+}
+
+.scan-strip-item:hover .scan-strip-item__paper img {
+  opacity: 0.85;
+}
+
+.scan-strip-item__paper .paper-sketch {
+  width: 100%;
+  height: 100%;
+}
+
+.scan-strip-item--on {
+  color: var(--fs-text);
+  font-weight: 600;
+}
+
+.scan-strip-item--on .scan-strip-item__paper img,
+.scan-strip-item--on .scan-strip-item__paper .paper-sketch,
+.scan-strip-item--on:hover .scan-strip-item__paper img {
+  outline-color: var(--fs-primary);
+  opacity: 1;
+}
+
+.scan-strip-item__flag {
+  display: grid;
+  place-items: center;
+  align-self: start;
+  justify-self: end;
+  width: 20px;
+  height: 20px;
+  margin: 2px;
+  border-radius: var(--fs-radius-full);
+  background: var(--fs-warning);
+  color: #101828;
+}
+
+/* ------------------------------------------------------------------ the page */
+.scan-review__stage {
+  position: relative;
+  display: flex;
+  grid-area: stage;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--fs-space-6) var(--fs-space-7) 72px;
+  overflow: hidden;
+  border-radius: var(--fs-radius-lg);
+  background: radial-gradient(110% 90% at 50% 8%, #262a34, #15171d 58%, #0c0d11);
+}
+
+.scan-review__sheets {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  align-self: stretch;
+  justify-content: center;
+  gap: var(--fs-space-5);
+  min-width: 0;
+  min-height: 0;
+}
+
+.scan-review__paper {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 2px;
+  background: var(--fs-paper);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.5), 0 18px 48px rgb(0 0 0 / 0.55);
+}
+
+.scan-review__sheets--2 .scan-review__paper {
+  max-width: calc(50% - var(--fs-space-3));
+}
+
+.scan-review__paper[width="0"] {
+  display: none;
+}
+
+.scan-review__loading {
+  display: grid;
+  justify-items: center;
+  gap: var(--fs-space-5);
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}
+
+.scan-review__ghost {
+  display: block;
+  width: clamp(140px, 22vw, 280px);
+  aspect-ratio: 77 / 100;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--fs-paper);
+  animation: scan-ghost 1.4s var(--fs-ease) infinite alternate;
+}
+
+@keyframes scan-ghost {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    opacity: 0.3;
+  }
+}
+
+.scan-review__loading-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fs-space-2);
+}
+
+.scan-review__note {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-2);
+  max-width: 44ch;
+  margin: 0;
+  padding: var(--fs-space-4) var(--fs-space-5);
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-elevated);
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}
+
+.scan-review__note > .fs-icon {
+  flex: none;
+  color: var(--fs-warning);
+}
+
+/* Turning, corners, comparing: below the page they are about. */
+.scan-review__overlay {
+  position: absolute;
+  right: var(--fs-space-4);
+  bottom: var(--fs-space-4);
+  left: var(--fs-space-4);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.scan-tools {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 4px;
+  border-radius: calc(var(--fs-radius-md) + 4px);
+  background: var(--fs-elevated);
+  box-shadow: var(--fs-shadow-md);
+  pointer-events: auto;
+}
+
+.scan-tools > .fs-btn:not(.fs-btn--icon) {
+  padding: 0 var(--fs-space-4) 0 var(--fs-space-3);
+}
+
+.scan-tools > .scan-compare {
+  min-height: 32px;
+  margin-left: 4px;
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-bg-secondary);
+  box-shadow: none;
+}
+
+.scan-tools > .scan-compare--on {
+  background: var(--fs-inverse);
+}
+
+.scan-rotate-left .fs-icon {
+  transform: scaleX(-1);
+}
+
+.scan-review__busy {
+  position: absolute;
+  bottom: 100%;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-bottom: var(--fs-space-4);
+  border-radius: var(--fs-radius-full);
+  background: var(--fs-elevated);
+  box-shadow: var(--fs-shadow-md);
+  color: var(--fs-primary);
+  animation: fs-fade-in var(--fs-duration) var(--fs-ease) 240ms both;
+}
+
+/* ------------------------------------------------------------------ looks and settings */
+.scan-review__panel {
+  display: flex;
+  grid-area: panel;
+  flex-direction: column;
+  gap: var(--fs-space-5);
+  min-height: 0;
+  padding: var(--fs-space-2) var(--fs-space-6) var(--fs-space-6);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.scan-review__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fs-space-2) var(--fs-space-3);
+  min-height: 26px;
+  margin: 0;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+  font-variant-numeric: tabular-nums;
+}
+
+/* What each look makes of this very page. */
+.scan-filter-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--fs-space-4) 10px;
+  overflow: visible;
+}
+
+.scan-filter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--fs-radius-md);
+  background: none;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-label);
+  cursor: pointer;
+}
+
+.scan-filter:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.scan-filter:focus-visible {
+  outline: 0;
+}
+
+.scan-filter:focus-visible > .scan-filter__well {
+  outline: 2px solid var(--fs-focus);
+  outline-offset: 2px;
+}
+
+/* The middle of the page fills the tile: a whole page of text this small is grey in every look. */
+.scan-filter__well {
+  display: block;
+  width: 100%;
+  height: 72px;
+  overflow: hidden;
+  border-radius: var(--fs-radius-sm);
+  background: var(--fs-bg-secondary);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.1);
+  transition: box-shadow var(--fs-duration-micro) var(--fs-ease);
+}
+
+.scan-filter:hover:not(:disabled) > .scan-filter__well {
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.4);
+}
+
+.scan-filter__thumb {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--fs-paper);
+  object-fit: cover;
+  object-position: 50% 0;
+}
+
+.scan-filter__thumb[width="0"] {
+  visibility: hidden;
+}
+
+.scan-filter__name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scan-filter--on {
+  color: var(--fs-text);
+  font-weight: 600;
+}
+
+.scan-filter--on > .scan-filter__well,
+.scan-filter--on:hover:not(:disabled) > .scan-filter__well {
+  box-shadow: 0 0 0 2px var(--fs-surface), 0 0 0 4.5px var(--fs-primary);
+}
+
+@media (min-width: 901px) {
+  /* One line where there is room for it. */
+  .upload-dialog--review .reading--ask {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .upload-dialog--review .reading__actions {
+    grid-auto-flow: column;
+    grid-column: auto;
+  }
+}
+
+@media (max-width: 900px) {
+  .upload-dialog--review .fs-dialog__body {
+    overflow-y: auto;
+  }
+
+  .scan-review,
+  .scan-review--multi {
+    flex: none;
+    grid-template: "stage" auto "strip" auto "panel" auto / minmax(0, 1fr);
+  }
+
+  .scan-review__stage {
+    height: min(56dvh, 640px);
+    border-radius: 0;
+  }
+
+  .scan-review__strip {
+    flex-direction: row;
+    padding: var(--fs-space-3) var(--fs-space-5) 0;
+    overflow: auto hidden;
+  }
+
+  .scan-strip-item {
+    flex: none;
+    width: auto;
+    padding: 6px 6px 4px;
+  }
+
+  .scan-strip-item__paper {
+    width: 40px;
+    height: 52px;
+  }
+
+  .scan-review__panel {
+    padding: var(--fs-space-4) var(--fs-space-5) var(--fs-space-5);
+    overflow: visible;
+  }
+
+  /* The looks are the first thing to try: they slide by right below the page. */
+  .scan-review__panel > .scan-review__filters {
+    order: -1;
+    margin: 0 calc(-1 * var(--fs-space-5));
+    padding: 0;
+    border: 0;
+  }
+
+  .scan-review__filters > .scan-section__title {
+    display: none;
+  }
+
+  .scan-filter-strip {
+    display: flex;
+    gap: var(--fs-space-3);
+    padding: 5px var(--fs-space-5);
+    overflow: auto hidden;
+    scroll-padding-inline: var(--fs-space-5);
+  }
+
+  .scan-filter {
+    flex: none;
+    width: 68px;
+  }
+}
+
+@media (max-width: 599px) {
+  .upload-dialog--review.fs-dialog {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+
+  .upload-dialog--review .fs-dialog__handle--narrow {
+    display: none;
+  }
+
+  .scan-review__stage {
+    height: 48dvh;
+    padding: var(--fs-space-5) var(--fs-space-5) 68px;
+  }
+}

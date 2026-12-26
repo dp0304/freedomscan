@@ -1,12 +1,10 @@
 import { useState } from "react";
-import { useNavigate } from "react-router";
-import { SHARE_LINK_DEFAULT_DAYS, type AiAnswer, type AiEstimate, type DocumentDetail, type ShareLink } from "@freedomscan/schema";
-import { AiAnswerCard, Banner, Button, Checkbox, Dialog, SelectField, TextAreaField, TextField, useToast } from "@freedomscan/ui";
-import { paths } from "../../app/paths.ts";
+import { LIMITS, type AiAnswer, type AiEstimate, type DocumentDetail } from "@freedomscan/schema";
+import { AiAnswerCard, Banner, Button, Dialog, TextAreaField, TextField } from "@freedomscan/ui";
 import { useAccount } from "../../app/services.tsx";
-import { AccountRequired, useErrorText } from "../../components/states.tsx";
+import { EmptyScene } from "../../components/Art.tsx";
+import { AccountRequired, useErrorText, useSubmit } from "../../components/states.tsx";
 import { useI18n } from "../../i18n/index.tsx";
-import { isoDate } from "../../lib/dates.ts";
 
 /** "Ask this document" (§8.17): estimate first, explicit consent for sensitive documents. */
 export function AskDialog({ doc, open, onClose, onCitation }: { doc: DocumentDetail; open: boolean; onClose: () => void; onCitation: (page: number) => void }) {
@@ -41,10 +39,7 @@ export function AskDialog({ doc, open, onClose, onCitation }: { doc: DocumentDet
   return (
     <Dialog open={open} onClose={onClose} title={t("doc.ask")} description={doc.title} closeLabel={t("shell.close")} size="md">
       {!account ? (
-        <>
-          <p>{t("doc.askLocalOnly")}</p>
-          <AccountRequired feature={t("doc.ask")} headingLevel={3} />
-        </>
+        <AccountRequired feature={t("doc.ask")} art={<EmptyScene name="ai" hue="violet" />} headingLevel={3} />
       ) : (
         <form
           className="form-stack"
@@ -75,125 +70,11 @@ export function AskDialog({ doc, open, onClose, onCitation }: { doc: DocumentDet
   );
 }
 
-/** Share link (§8.12). Sensitive documents get a "redact first?" step (§13.17). */
-export function ShareDialog({ doc, open, onClose }: { doc: DocumentDetail; open: boolean; onClose: () => void }) {
-  const { t, fmt, labels } = useI18n();
-  const account = useAccount();
-  const navigate = useNavigate();
-  const toast = useToast();
-  const errorText = useErrorText();
-  const [confirmedSensitive, setConfirmedSensitive] = useState(doc.sensitivity !== "sensitive");
-  const [days, setDays] = useState(String(SHARE_LINK_DEFAULT_DAYS));
-  const [password, setPassword] = useState("");
-  const [allowDownload, setAllowDownload] = useState(true);
-  const [watermark, setWatermark] = useState("");
-  const [verifyEmail, setVerifyEmail] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [link, setLink] = useState<ShareLink | null>(null);
-
-  const create = async () => {
-    if (!account) return;
-    setBusy(true);
-    try {
-      const res = await account.api.call("POST /v1/share-links", {
-        body: {
-          documentIds: [doc.id],
-          expiresInDays: Number(days),
-          allowDownload,
-          ...(password ? { password } : {}),
-          ...(watermark.trim() ? { watermarkText: watermark.trim() } : {}),
-          requireEmailVerification: verifyEmail,
-        },
-      });
-      setLink(res);
-    } catch (e) {
-      toast.show({ message: errorText(e), tone: "error" });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Dialog open={open} onClose={onClose} title={t("doc.share.title")} description={doc.title} closeLabel={t("shell.close")} size="md">
-      {!account ? (
-        <AccountRequired feature={t("doc.share.title")} headingLevel={3} />
-      ) : !confirmedSensitive ? (
-        <div className="form-stack">
-          <Banner tone="warning" title={t("doc.sensitiveShareTitle")}>
-            {`${labels.docType(doc.type)} · ${t("doc.sensitiveShareBody")}`}
-          </Banner>
-          <div className="form-actions">
-            <Button variant="secondary" onClick={() => setConfirmedSensitive(true)}>
-              {t("doc.shareAnyway")}
-            </Button>
-            <Button variant="primary" icon="redact" onClick={() => navigate(`${paths.tool("redact")}?doc=${encodeURIComponent(doc.id)}`)}>
-              {t("doc.redactFirst")}
-            </Button>
-          </div>
-        </div>
-      ) : link ? (
-        <div className="form-stack">
-          <Banner tone="success">{t("doc.share.created", { date: fmt.date(link.expiresAt) })}</Banner>
-          <TextField label={t("doc.share.title")} value={link.url} readOnly onFocus={(e) => e.currentTarget.select()} />
-          {link.extractionCode ? <p>{t("doc.share.extractionCode", { code: link.extractionCode })}</p> : null}
-          <Button
-            variant="primary"
-            icon="copy"
-            onClick={() => {
-              void navigator.clipboard?.writeText(link.url);
-              toast.show({ message: t("act.copied") });
-            }}
-          >
-            {t("doc.share.copyLink")}
-          </Button>
-        </div>
-      ) : (
-        <form
-          className="form-stack"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void create();
-          }}
-        >
-          <SelectField
-            label={t("doc.share.expiry")}
-            value={days}
-            onChange={(e) => setDays(e.currentTarget.value)}
-            options={[1, 7, 14, 30].map((d) => ({ value: String(d), label: t("doc.share.days", { count: d }) }))}
-          />
-          <TextField label={t("doc.share.password")} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.currentTarget.value)} />
-          <TextField
-            label={t("doc.share.watermark")}
-            hint={t("doc.share.watermarkHint", { date: isoDate(new Date()) })}
-            value={watermark}
-            onChange={(e) => setWatermark(e.currentTarget.value)}
-          />
-          <Checkbox label={t("doc.share.allowDownload")} checked={allowDownload} onChange={setAllowDownload} />
-          <Checkbox label={t("doc.share.verifyEmail")} checked={verifyEmail} onChange={setVerifyEmail} />
-          <div className="form-actions">
-            <Button type="submit" variant="primary" loading={busy}>
-              {t("doc.share.create")}
-            </Button>
-          </div>
-        </form>
-      )}
-    </Dialog>
-  );
-}
-
 export function RenameDialog({ open, title, onClose, onRename }: { open: boolean; title: string; onClose: () => void; onRename: (title: string) => Promise<void> }) {
   const { t } = useI18n();
   const [value, setValue] = useState(title);
-  const [busy, setBusy] = useState(false);
-  const submit = async () => {
-    if (!value.trim()) return;
-    setBusy(true);
-    try {
-      await onRename(value.trim());
-    } finally {
-      setBusy(false);
-    }
-  };
+  const { busy, error, submit } = useSubmit();
+  const rename = () => (value.trim() ? void submit(() => onRename(value.trim())) : undefined);
   return (
     <Dialog
       open={open}
@@ -206,7 +87,7 @@ export function RenameDialog({ open, title, onClose, onRename }: { open: boolean
           <Button variant="secondary" onClick={onClose}>
             {t("act.cancel")}
           </Button>
-          <Button variant="primary" loading={busy} disabled={!value.trim()} onClick={() => void submit()}>
+          <Button variant="primary" loading={busy} disabled={!value.trim()} onClick={rename}>
             {t("act.save")}
           </Button>
         </>
@@ -215,10 +96,11 @@ export function RenameDialog({ open, title, onClose, onRename }: { open: boolean
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void submit();
+          rename();
         }}
       >
-        <TextField label={t("docs.title.label")} value={value} onChange={(e) => setValue(e.currentTarget.value)} data-autofocus="" />
+        <TextField label={t("docs.title.label")} maxLength={LIMITS.title} value={value} onChange={(e) => setValue(e.currentTarget.value)} data-autofocus="" />
+        {error ? <Banner tone="error">{error}</Banner> : null}
       </form>
     </Dialog>
   );

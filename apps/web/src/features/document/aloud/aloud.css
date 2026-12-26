@@ -1,0 +1,156 @@
+/* The player under the page: another sheet of the same desk. */
+.aloud {
+  display: grid;
+  flex: none;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--fs-space-5);
+  margin-top: var(--fs-space-4);
+  padding: var(--fs-space-4) var(--fs-space-5);
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-bg);
+  animation: fs-fade-in var(--fs-duration) var(--fs-ease);
+}
+
+.aloud--trouble {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.aloud__keys {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.aloud__keys .fs-btn {
+  border-radius: 50%;
+}
+
+.aloud__keys > .aloud__play {
+  width: 44px;
+  height: 44px;
+}
+
+/* Always room for two lines: the page above must not jump with every sentence. */
+.aloud__text {
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  min-height: 62px;
+  margin: 0;
+  color: var(--fs-text);
+  font: var(--fs-text-subhead);
+  font-weight: 400;
+}
+
+.aloud--trouble > .aloud__text,
+.aloud__text[role="status"] {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-3);
+}
+
+.aloud__text[role="status"] > .fs-icon {
+  flex: none;
+  color: var(--fs-text-tertiary);
+}
+
+.aloud__said {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.aloud__at {
+  display: flex;
+  gap: var(--fs-space-4);
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+  font-variant-numeric: tabular-nums;
+}
+
+.aloud__more {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-2);
+}
+
+.aloud__pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  border-radius: var(--fs-radius-full);
+  background: var(--fs-surface);
+  box-shadow: var(--fs-shadow-xs);
+  color: var(--fs-text-secondary);
+}
+
+.aloud__pick > .fs-icon {
+  position: absolute;
+  left: 9px;
+  pointer-events: none;
+}
+
+.aloud__pick > select {
+  height: 100%;
+  max-width: 116px;
+  padding: 0 10px 0 30px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: var(--fs-text);
+  font: var(--fs-text-footnote);
+  text-overflow: ellipsis;
+  appearance: none;
+  cursor: pointer;
+}
+
+.aloud__pick--rate > select {
+  width: 58px;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  text-align-last: center;
+}
+
+/* What is being said, on the paper: it is white in both themes. */
+.aloud-mark {
+  position: absolute;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--fs-hue-amber-main) 30%, white);
+  outline: 2px solid color-mix(in srgb, var(--fs-hue-amber-main) 30%, white);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+@container panel (max-width: 640px) {
+  .aloud {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--fs-space-3) var(--fs-space-4);
+    margin-top: 0;
+    border-top: 1px solid var(--fs-border);
+    border-radius: 0;
+    background: var(--fs-surface);
+  }
+
+  .aloud__pick {
+    background: var(--fs-bg-secondary);
+    box-shadow: none;
+  }
+
+  .aloud:not(.aloud--trouble) > .aloud__text:not([role]) {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    align-content: start;
+  }
+
+  .aloud__more {
+    justify-content: flex-end;
+  }
+
+  .aloud--trouble {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}

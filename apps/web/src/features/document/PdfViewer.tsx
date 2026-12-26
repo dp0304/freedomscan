@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
+import type * as Core from "@freedomscan/core";
 import type { Box } from "@freedomscan/schema";
 import { Banner, Spinner } from "@freedomscan/ui";
 import { useI18n } from "../../i18n/index.tsx";
@@ -10,48 +11,56 @@ export interface ViewerHighlight {
   label: string;
 }
 
-/** Wraps case-insensitive matches of `terms` in the text layer with <mark>. Returns the hit count. */
-export function markTerms(container: HTMLElement, terms: string[]): number {
-  const words = terms.map((w) => w.trim().toLowerCase()).filter((w) => w.length >= 2);
-  if (!words.length) return 0;
-  let hits = 0;
-  const spans = Array.from(container.querySelectorAll<HTMLElement>("span:not(.markedContent)"));
-  for (const span of spans) {
-    if (span.children.length) continue;
-    const text = span.textContent ?? "";
-    const lower = text.toLowerCase();
-    const ranges: [number, number][] = [];
-    for (const w of words) {
-      let i = lower.indexOf(w);
-      while (i >= 0) {
-        ranges.push([i, i + w.length]);
-        i = lower.indexOf(w, i + w.length);
-      }
-    }
-    if (!ranges.length) continue;
-    ranges.sort((a, b) => a[0] - b[0]);
-    const merged: [number, number][] = [];
-    for (const r of ranges) {
-      const last = merged[merged.length - 1];
-      if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
-      else merged.push([...r]);
-    }
-    hits += merged.length;
-    const frag = document.createDocumentFragment();
+/**
+ * Wraps what the search found in <mark>, by the rules of the search: 租约 finds 租約, cafe finds café. The text of a PDF
+ * comes in pieces, often cut in the middle of a word, so it is looked at as a whole. Returns the hit count.
+ */
+export function markTerms(container: HTMLElement, terms: string[], { findWord, searchFold }: Pick<typeof Core, "findWord" | "searchFold">): number {
+  // (one letter would mark half the page, one Chinese character is a word)
+  const words = terms.map((w) => searchFold(w.trim())).filter((w) => w.length >= 2 || /[\u3400-\u9fff]/.test(w));
+  const pieces = Array.from(container.querySelectorAll<HTMLElement>("span:not(.markedContent)")).filter((s) => !s.children.length && s.textContent);
+  if (!words.length || !pieces.length) return 0;
+  let text = "";
+  const starts = pieces.map((piece) => {
+    if (piece.previousElementSibling?.tagName === "BR") text += "\n";
+    const at = text.length;
+    text += piece.textContent;
+    return at;
+  });
+  const folded = searchFold(text);
+  const hits: [number, number][] = [];
+  for (const [from, to] of words.flatMap((w) => findWord(folded, w)).sort((a, b) => a[0] - b[0])) {
+    const last = hits.at(-1);
+    if (last && from <= last[1]) last[1] = Math.max(last[1], to);
+    else hits.push([from, to]);
+  }
+  pieces.forEach((piece, i) => {
+    const at = starts[i]!;
+    const own = piece.textContent!;
+    const here = hits.map(([from, to]) => [Math.max(0, from - at), Math.min(own.length, to - at)] as const).filter(([from, to]) => from < to);
+    if (!here.length) return;
     let pos = 0;
-    for (const [a, b] of merged) {
-      if (a > pos) frag.append(text.slice(pos, a));
+    const parts: (Node | string)[] = [];
+    for (const [from, to] of here) {
       const mark = document.createElement("mark");
       mark.className = "search-hit";
-      mark.textContent = text.slice(a, b);
-      frag.append(mark);
-      pos = b;
+      mark.textContent = own.slice(from, to);
+      parts.push(own.slice(pos, from), mark);
+      pos = to;
     }
-    if (pos < text.length) frag.append(text.slice(pos));
-    span.textContent = "";
-    span.append(frag);
-  }
-  return hits;
+    piece.replaceChildren(...parts, own.slice(pos));
+  });
+  return hits.length;
+}
+
+/**
+ * The scale that fits a page into the width there is, with room around the paper: little on a phone, where every
+ * pixel is needed to read. Capped at a comfortable size (900 px, and 160 % so a receipt isn't blown up to the width of a letter).
+ */
+export function fitWidth(room: number, paper: number): number {
+  if (room <= 0) return 1;
+  const air = room < 600 ? 24 : 64;
+  return Math.max(0.25, Math.min(Math.min(room - air, 900) / paper, 1.6));
 }
 
 /**
@@ -67,6 +76,7 @@ export function PdfViewer({
   onZoomChange,
   terms = [],
   highlight,
+  aloud,
   title,
 }: {
   bytes: Uint8Array;
@@ -78,6 +88,8 @@ export function PdfViewer({
   onZoomChange?: (zoom: number) => void;
   terms?: string[];
   highlight?: ViewerHighlight | null;
+  /** The sentence that is being read aloud. */
+  aloud?: { page: number; boxes: readonly Box[] } | null;
   title: string;
 }) {
   const { t } = useI18n();
@@ -86,7 +98,8 @@ export function PdfViewer({
   const textRef = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [failed, setFailed] = useState(false);
-  const [size, setSize] = useState<{ width: number; height: number; scale: number } | null>(null);
+  /** Of the page that is drawn: for a moment that is still the one before. */
+  const [size, setSize] = useState<{ width: number; height: number; scale: number; page: number } | null>(null);
   const [hits, setHits] = useState<number | null>(null);
   const [width, setWidth] = useState(0);
 
@@ -138,8 +151,7 @@ export function PdfViewer({
       const lib = await loadPdfjs();
       const p = await doc.getPage(Math.min(Math.max(1, page), doc.numPages));
       const base = p.getViewport({ scale: 1 });
-      const fit = width > 0 ? Math.max(0.25, (width - 32) / base.width) : 1;
-      const scale = zoom ?? fit;
+      const scale = zoom ?? fitWidth(width, base.width);
       const viewport = p.getViewport({ scale });
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const canvas = canvasRef.current!;
@@ -155,15 +167,21 @@ export function PdfViewer({
       renderTask = p.render({ canvas, viewport: p.getViewport({ scale: scale * dpr }) });
       await renderTask.promise;
       if (cancelled) return;
-      setSize({ width: viewport.width, height: viewport.height, scale });
+      setSize({ width: viewport.width, height: viewport.height, scale, page });
       const container = textRef.current!;
       container.replaceChildren();
       container.style.setProperty("--scale-factor", String(scale));
-      const tl = new lib.TextLayer({ textContentSource: p.streamTextContent(), container, viewport });
+      const [content, { cleanGlyph }] = await Promise.all([p.getTextContent(), import("@freedomscan/pdf/unicode")]);
+      if (cancelled) return;
+      // Some programs write 人 as ⼈: it looks the same, but what somebody copies could not be found anywhere.
+      for (const item of content.items) if ("str" in item) item.str = cleanGlyph(item.str, "");
+      const tl = new lib.TextLayer({ textContentSource: content, container, viewport });
       textLayer = tl;
       await tl.render();
       if (cancelled) return;
-      setHits(terms.length ? markTerms(container, terms) : null);
+      if (!terms.length) return setHits(null);
+      const core = await import("@freedomscan/core");
+      if (!cancelled) setHits(markTerms(container, terms, core));
     })().catch((e: unknown) => {
       if (!cancelled && (e as { name?: string })?.name !== "RenderingCancelledException") setFailed(true);
     });
@@ -179,6 +197,15 @@ export function PdfViewer({
   useEffect(() => {
     if (highlight && highlight.page === page) hostRef.current?.querySelector(".field-highlight")?.scrollIntoView?.({ block: "center", behavior: "smooth" });
   }, [highlight, page, size]);
+  // The sentence that is read stays in sight; the page moves only when it would leave it.
+  useEffect(() => {
+    const host = hostRef.current;
+    const mark = aloud?.page === page ? host?.querySelector(".aloud-mark") : null;
+    if (!host || !mark) return;
+    const [seen, own] = [host.getBoundingClientRect(), mark.getBoundingClientRect()];
+    // The bar with the page numbers covers the lower part.
+    if (own.top < seen.top + 24 || own.bottom > seen.bottom - 72) mark.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  }, [aloud, page, size]);
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (!doc) return;
@@ -219,6 +246,9 @@ export function PdfViewer({
           <div className="viewer__page" style={size ? { width: size.width, height: size.height } : { width: 0, height: 0, overflow: "hidden" }}>
             <canvas ref={canvasRef} className="viewer__canvas" aria-hidden="true" />
             <div ref={textRef} className="textLayer" />
+            {size?.page === page && aloud?.page === page
+              ? aloud.boxes.map(([a, b, c, d], i) => <span key={i} className="aloud-mark" style={{ left: `${a * 100}%`, top: `${b * 100}%`, width: `${(c - a) * 100}%`, height: `${(d - b) * 100}%` }} />)
+              : null}
             {showHighlight ? (
               <div
                 className="field-highlight"

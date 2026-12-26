@@ -1,17 +1,19 @@
 import { useEffect } from "react";
-import { EmptyState } from "@freedomscan/ui";
+import { Button } from "@freedomscan/ui";
+import { DropZone } from "../../components/DropZone.tsx";
 import { PageHeader } from "../../components/PageHeader.tsx";
 import { useI18n } from "../../i18n/index.tsx";
-import { useShell } from "../../shell/ShellContext.tsx";
+import { useScanAction, useShell } from "../../shell/ShellContext.tsx";
 
 interface LaunchParams {
   files: { getFile(): Promise<File> }[];
 }
 
-/** /upload — target of the PWA file handler ("Open with Freedomscan") and of the Upload button. */
+/** /upload: where "Open with" of the installed app arrives with its files. */
 export default function UploadScreen() {
   const { t } = useI18n();
   const shell = useShell();
+  const scan = useScanAction();
 
   useEffect(() => {
     const queue = (window as Window & { launchQueue?: { setConsumer(cb: (p: LaunchParams) => void): void } }).launchQueue;
@@ -22,15 +24,13 @@ export default function UploadScreen() {
   }, [shell]);
 
   return (
-    <div className="page page--narrow">
+    <div className="page page--tool" data-hue="cobalt">
       <PageHeader title={t("upload.title")} />
-      <EmptyState
-        illustration="documents"
-        title={t("upload.drop")}
-        description={`${t("upload.accepts")} · ${t("upload.dropHint")}`}
-        action={{ label: t("upload.choose"), icon: "upload", onClick: () => shell.openUpload() }}
-        secondaryActions={[{ label: t("shell.scanWithPhone"), icon: "qr", onClick: () => shell.openHandoff() }]}
-      />
+      <DropZone accept="application/pdf,.pdf,image/*,.heic,.heif" multiple label={t("upload.drop")} hint={t("upload.accepts")} scene="import_files" onFiles={(files) => shell.openUpload({ files })}>
+        <Button variant="secondary" icon={scan.icon} onClick={scan.onClick}>
+          {scan.label}
+        </Button>
+      </DropZone>
     </div>
   );
 }

@@ -1,0 +1,247 @@
+/* 我的資料卡: a card for each person, in the colour of everything about identity. */
+.card-face {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--hue-soft), var(--hue-main) 55%, var(--hue-deep));
+  color: var(--fs-on-gradient);
+  font: var(--fs-text-title);
+  font-size: 19px;
+}
+
+.data-cards {
+  display: grid;
+  gap: var(--fs-space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.data-card {
+  overflow: hidden;
+  border-radius: var(--fs-radius-lg);
+  background: var(--fs-surface);
+  box-shadow: inset 0 0 0 1px var(--fs-border), var(--fs-shadow-sm);
+}
+
+.data-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-4);
+  padding: var(--fs-space-5) var(--fs-space-6);
+  background: linear-gradient(120deg, var(--hue-tint), var(--hue-tint2));
+}
+
+.data-card__head > .card-face {
+  width: 48px;
+  height: 48px;
+  font-size: 22px;
+}
+
+.data-card__who {
+  flex: 1;
+  min-width: 0;
+}
+
+.data-card__who > h2 {
+  overflow: hidden;
+  margin: 0;
+  color: var(--fs-text);
+  font: var(--fs-text-headline);
+  text-overflow: ellipsis;
+}
+
+.data-card__who > p {
+  margin: 2px 0 0;
+  color: var(--hue-text);
+  font: var(--fs-text-footnote);
+}
+
+.data-card__values {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: var(--fs-space-4) var(--fs-space-6);
+  margin: 0;
+  padding: var(--fs-space-5) var(--fs-space-6) var(--fs-space-6);
+}
+
+.data-card__value {
+  min-width: 0;
+}
+
+.data-card__value > dt {
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+}
+
+.data-card__value > dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--fs-space-2);
+  margin: 0;
+  color: var(--fs-text);
+  font: var(--fs-text-callout);
+  font-variant-numeric: tabular-nums;
+}
+
+.data-card__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.data-card__source {
+  flex-basis: 100%;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+  text-decoration: none;
+}
+
+.data-card__source:hover {
+  color: var(--fs-primary-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.data-cards + .fs-btn {
+  justify-self: start;
+  align-self: flex-start;
+}
+
+.data-cards__private,
+.card-form__private {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+}
+
+/* ---------------------------------------------------------------- making and changing one */
+.card-form {
+  display: grid;
+  gap: var(--fs-space-6);
+}
+
+.card-form__part {
+  display: grid;
+  gap: var(--fs-space-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.card-form__part > legend {
+  margin-bottom: var(--fs-space-3);
+  padding: 0;
+  color: var(--fs-text);
+  font: var(--fs-text-subhead);
+  font-weight: 600;
+}
+
+.card-form__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fs-space-2);
+}
+
+.card-form__chips > .fs-chip {
+  max-width: 100%;
+}
+
+.card-form__chips .fs-chip__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-form__note {
+  margin: 0;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}
+
+.card-form__none {
+  display: flex;
+  gap: var(--fs-space-3);
+  margin: 0;
+  padding: var(--fs-space-4);
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-bg);
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}
+
+.card-form__none > .fs-icon {
+  flex: none;
+}
+
+.card-drafts {
+  margin: 0;
+  padding: 0 var(--fs-space-4);
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-bg);
+  list-style: none;
+}
+
+.card-draft {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-1);
+  padding: var(--fs-space-3) 0;
+}
+
+.card-draft + .card-draft {
+  border-top: 1px solid var(--fs-border);
+}
+
+.card-draft > .fs-check {
+  flex: 1;
+  min-width: 0;
+}
+
+.card-draft--edit > * {
+  flex: 1;
+}
+
+.card-draft__key,
+.card-draft__value {
+  display: block;
+}
+
+.card-draft__key {
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+}
+
+.card-draft__value {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.card-draft[data-taken="false"] .card-draft__value {
+  color: var(--fs-text-secondary);
+}
+
+.card-draft__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: var(--fs-space-2);
+  color: var(--fs-warning);
+}
+
+.card-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  align-items: start;
+  gap: var(--fs-space-4);
+}
+
+.card-field--wide {
+  grid-column: 1 / -1;
+}

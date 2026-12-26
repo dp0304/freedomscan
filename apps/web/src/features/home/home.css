@@ -1,0 +1,464 @@
+/* Home: a desk with a photo that becomes a page, the tools, the newest papers, what needs somebody. */
+.page--home {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fs-space-8);
+  max-width: 1240px;
+  padding-top: var(--fs-space-2);
+}
+
+.home-greeting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px var(--fs-space-5);
+  margin-bottom: calc(-1 * var(--fs-space-4));
+}
+
+.home-greeting__title {
+  color: var(--fs-text);
+  font: var(--fs-text-large-title);
+  letter-spacing: var(--fs-tracking-tight);
+}
+
+.home-greeting__date {
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-subhead);
+  font-weight: 400;
+}
+
+/* ---------------------------------------------------------------- the desk
+   Wood is dark in both themes: the paper is the brightest thing on the page. */
+.desk-hero {
+  --desk: #251a12;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr);
+  height: 240px;
+  overflow: hidden;
+  border-radius: var(--fs-radius-card);
+  background: var(--desk);
+  box-shadow: var(--fs-shadow-md);
+  color: #fff;
+}
+
+.desk-hero__wood {
+  position: absolute;
+  z-index: -2;
+  top: -56px;
+  right: 0;
+  width: 76%;
+  height: auto;
+}
+
+/* The words stand on the dark side of the desk. */
+.desk-hero::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(90deg, var(--desk) 24%, rgba(37, 26, 18, 0.86) 40%, rgba(37, 26, 18, 0.2) 66%, rgba(37, 26, 18, 0) 84%);
+}
+
+.desk-hero__text {
+  grid-area: 1 / 1;
+  display: grid;
+  align-content: center;
+  gap: var(--fs-space-3);
+  padding-left: var(--fs-space-8);
+}
+
+.desk-hero__title {
+  font: var(--fs-text-large-title);
+  letter-spacing: var(--fs-tracking-tight);
+  text-wrap: balance;
+}
+
+.desk-hero__body {
+  max-width: 27em;
+  color: rgba(255, 255, 255, 0.78);
+  font: var(--fs-text-callout);
+  text-wrap: balance;
+}
+
+.desk-hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fs-space-3);
+  margin-top: var(--fs-space-5);
+}
+
+.desk-hero__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 var(--fs-space-5);
+  border: 0;
+  border-radius: var(--fs-radius-control);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font: var(--fs-text-subhead);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--fs-duration-micro) var(--fs-ease),
+    transform var(--fs-duration-micro) var(--fs-ease);
+}
+
+.desk-hero__btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.desk-hero__btn--solid {
+  background: #fff;
+  color: #1c140e;
+}
+
+.desk-hero__btn--solid:hover {
+  background: #f1ece7;
+}
+
+.desk-hero__btn:active {
+  transform: scale(var(--fs-press-scale));
+}
+
+.desk-hero__btn:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+
+.desk-hero__pages {
+  grid-area: 1 / 2;
+  position: relative;
+  pointer-events: none;
+}
+
+.desk-hero__raw,
+.desk-hero__clean {
+  position: absolute;
+  display: block;
+  aspect-ratio: 642 / 876;
+}
+
+.desk-hero__raw .scene,
+.desk-hero__clean .scene {
+  width: 100%;
+  height: 100%;
+}
+
+.desk-hero__raw {
+  top: 46px;
+  left: 8%;
+  width: 152px;
+  outline: 2px solid var(--fs-brand-400);
+  outline-offset: 1px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  rotate: -9deg;
+}
+
+/* The corners that were found. */
+.desk-hero__raw i {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--fs-brand-500);
+  border-radius: 50%;
+  background: #fff;
+}
+
+.desk-hero__raw i:nth-of-type(1) {
+  top: -7px;
+  left: -7px;
+}
+
+.desk-hero__raw i:nth-of-type(2) {
+  top: -7px;
+  right: -7px;
+}
+
+.desk-hero__raw i:nth-of-type(3) {
+  right: -7px;
+  bottom: -7px;
+}
+
+.desk-hero__raw i:nth-of-type(4) {
+  bottom: -7px;
+  left: -7px;
+}
+
+.desk-hero__clean {
+  top: 30px;
+  left: 47%;
+  width: 176px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--fs-paper);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+}
+
+.desk-hero__arrow {
+  position: absolute;
+  top: 50%;
+  left: calc(47% - 22px);
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-top: -20px;
+  border-radius: 50%;
+  background: var(--fs-brand-600);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  color: #fff;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .desk-hero__clean {
+    animation: desk-hero-clean 700ms var(--fs-ease) 120ms backwards;
+  }
+
+  .desk-hero__arrow {
+    animation: fs-fade-in 300ms var(--fs-ease) 480ms backwards;
+  }
+}
+
+@keyframes desk-hero-clean {
+  from {
+    opacity: 0;
+    transform: translateX(-90px) rotate(-9deg) scale(0.9);
+  }
+}
+
+/* ---------------------------------------------------------------- tools: illustrated icons with their name below */
+.art-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: var(--fs-space-2);
+  margin: 0 calc(-1 * var(--fs-space-3));
+  padding: 0;
+  list-style: none;
+}
+
+.art-tile {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: var(--fs-space-3);
+  width: 100%;
+  height: 100%;
+  padding: var(--fs-space-4) var(--fs-space-2);
+  border: 0;
+  border-radius: var(--fs-radius-md);
+  background: none;
+  color: var(--fs-text);
+  font: var(--fs-text-footnote);
+  font-weight: 500;
+  text-align: center;
+  text-wrap: balance;
+  cursor: pointer;
+  transition: background-color var(--fs-duration-micro) var(--fs-ease);
+  text-decoration: none;
+}
+
+.art-tile:hover {
+  background: var(--fs-surface-hover);
+}
+
+.art-tile .art-icon {
+  transition: transform var(--fs-duration) var(--fs-ease);
+}
+
+.art-tile:hover .art-icon {
+  transform: translateY(-2px) scale(1.04);
+}
+
+/* ---------------------------------------------------------------- newest papers: six that fit, a strip to push where they don't */
+.home-recent {
+  display: grid;
+  grid-auto-columns: minmax(136px, 1fr);
+  grid-auto-flow: column;
+  gap: var(--fs-space-5);
+  margin: 0 calc(-1 * var(--fs-space-2));
+  padding: 0 var(--fs-space-2) var(--fs-space-2);
+  overflow-x: auto;
+  list-style: none;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+
+.home-recent::-webkit-scrollbar {
+  display: none;
+}
+
+.home-recent > li {
+  min-width: 0;
+  scroll-snap-align: start;
+}
+
+/* Before the first paper: six places for papers that fade away, the first one can be filled. */
+.home-first {
+  display: grid;
+  grid-auto-columns: minmax(136px, 1fr);
+  grid-auto-flow: column;
+  gap: var(--fs-space-5);
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, #000 20%, transparent);
+}
+
+.home-first > * {
+  aspect-ratio: 4 / 5;
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-bg);
+}
+
+.home-first__add {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--fs-space-3);
+  padding: var(--fs-space-4);
+  border: 1.5px dashed var(--fs-border-strong);
+  background: none;
+  color: var(--fs-primary);
+  font: var(--fs-text-footnote);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--fs-duration-micro) var(--fs-ease);
+}
+
+.home-first__add:hover {
+  background: var(--fs-surface-hover);
+}
+
+/* ---------------------------------------------------------------- what needs somebody */
+.home-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: var(--fs-space-5);
+}
+
+.home-card {
+  min-width: 0;
+  padding: var(--fs-space-5) var(--fs-space-4) var(--fs-space-3);
+  border-radius: var(--fs-radius-lg);
+  background: var(--fs-surface);
+  box-shadow: inset 0 0 0 1px var(--fs-border), var(--fs-shadow-xs);
+}
+
+.home-card .section-header {
+  padding: 0 var(--fs-space-2);
+}
+
+.home-card .row-list--card {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.home-card .fs-row {
+  min-height: 60px;
+  padding-inline: var(--fs-space-2);
+}
+
+ul.home-card {
+  padding: var(--fs-space-2);
+}
+
+@container panel (max-width: 860px) {
+  .art-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .desk-hero {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
+  }
+
+  .desk-hero__raw {
+    left: 0;
+    width: 124px;
+  }
+
+  .desk-hero__clean {
+    left: 44%;
+    width: 146px;
+  }
+
+  .desk-hero__arrow {
+    left: calc(44% - 22px);
+  }
+}
+
+@container panel (max-width: 640px) {
+  .page--home {
+    gap: var(--fs-space-8);
+  }
+
+  .home-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .art-grid {
+    margin: 0 calc(-1 * var(--fs-space-2));
+    gap: 0;
+  }
+
+  .art-tile {
+    padding-inline: 2px;
+  }
+
+  /* The desk below the words. */
+  .desk-hero {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 164px;
+    height: auto;
+  }
+
+  .desk-hero__wood {
+    top: auto;
+    bottom: -290px;
+    width: 118%;
+  }
+
+  .desk-hero::before {
+    background: linear-gradient(180deg, var(--desk) 48%, rgba(37, 26, 18, 0.6) 64%, rgba(37, 26, 18, 0) 86%);
+  }
+
+  .desk-hero__text {
+    padding: var(--fs-space-6) var(--fs-space-6) 0;
+  }
+
+  .desk-hero__title {
+    font-size: 24px;
+    line-height: 30px;
+  }
+
+  /* Side by side where the words are short, else one below the other, always the full width. */
+  .desk-hero__btn {
+    flex: 1 1 auto;
+    padding: 0 var(--fs-space-4);
+  }
+
+  .desk-hero__pages {
+    grid-area: 2 / 1;
+  }
+
+  .desk-hero__raw {
+    top: 36px;
+    left: 15%;
+    width: 112px;
+  }
+
+  .desk-hero__clean {
+    top: 24px;
+    left: 52%;
+    width: 126px;
+  }
+
+  .desk-hero__arrow {
+    left: calc(52% - 24px);
+  }
+}

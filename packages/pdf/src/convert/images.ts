@@ -1,4 +1,4 @@
-/** pdfToImages (§8.4 PDF 轉圖片): render pages with the injected rasterizer, encode with the injected codec. */
+/** pdfToImages (§8.4 PDF 轉圖片): render pages with the injected rasterizer, encode with the injected codec. A page that can't be drawn whole is an error. */
 import type { PdfBytes, RenderDeps } from "../types.ts";
 import { invalidArg } from "../errors.ts";
 import { pageIndices } from "../pdf.ts";
@@ -26,7 +26,7 @@ export async function pdfToImages(
   const count = await deps.rasterizer.pageCount(pdf);
   const out: PageImage[] = [];
   for (const idx of pageIndices(opts?.pages, count)) {
-    const raster = await deps.rasterizer.renderPage(pdf, idx, { dpi });
+    const raster = await deps.rasterizer.renderPage(pdf, idx, { dpi, whole: true });
     const bytes = format === "png" ? await deps.codec.encodePng(raster) : await deps.codec.encodeJpeg(raster, quality);
     out.push({ page: idx + 1, bytes, mimeType: format === "png" ? "image/png" : "image/jpeg", width: raster.width, height: raster.height });
   }

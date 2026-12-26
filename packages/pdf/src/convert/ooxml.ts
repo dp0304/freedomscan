@@ -1,8 +1,7 @@
 /** Shared helpers for the hand-written OOXML (docx/xlsx/pptx) writers. */
 import { zipSync, type Zippable } from "fflate";
-import type { TextLayerWord } from "../types.ts";
 import { utf8Bytes } from "../util/bytes.ts";
-import { needsSpaceBetween } from "../util/text.ts";
+import type { Media } from "./media.ts";
 
 export const XML_HEADER = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 
@@ -44,11 +43,11 @@ export const REL_CORE = "http://schemas.openxmlformats.org/package/2006/relation
 export const REL_APP = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties";
 export const REL_DOC = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument";
 
-export function rels(list: { id: string; type: string; target: string }[]): string {
+export function rels(list: { id: string; type: string; target: string; external?: boolean }[]): string {
   return (
     XML_HEADER +
     '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-    list.map((r) => `<Relationship Id="${r.id}" Type="${r.type}" Target="${esc(r.target)}"/>`).join("") +
+    list.map((r) => `<Relationship Id="${r.id}" Type="${r.type}" Target="${esc(r.target)}"${r.external ? ' TargetMode="External"' : ""}/>`).join("") +
     "</Relationships>"
   );
 }
@@ -68,40 +67,74 @@ export function contentTypes(defaults: Record<string, string>, overrides: Record
   );
 }
 
-export interface TextLine {
-  words: TextLayerWord[];
-  text: string;
-  x0: number;
-  x1: number;
-  y0: number;
-  y1: number;
+const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+/** Relationship types by their last path segment ("image", "styles" …). */
+export const relType = (name: string): string => `${R}/${name}`;
+
+/** Path of `to` as seen from the folder of `from`. */
+function relative(from: string, to: string): string {
+  const a = from.split("/").slice(0, -1);
+  const b = to.split("/");
+  let i = 0;
+  while (i < a.length && i < b.length - 1 && a[i] === b[i]) i++;
+  return [...a.slice(i).map(() => ".."), ...b.slice(i)].join("/");
 }
 
-/** Group words (normalized boxes, top-left origin) into visual lines, top to bottom. */
-export function wordsToLines(words: readonly TextLayerWord[]): TextLine[] {
-  const sorted = [...words].filter((w) => w.text.trim()).sort((a, b) => (a.box[1] + a.box[3]) / 2 - (b.box[1] + b.box[3]) / 2);
-  const lines: TextLine[] = [];
-  for (const w of sorted) {
-    const [x0, y0, x1, y1] = w.box;
-    const cy = (y0 + y1) / 2;
-    const line = lines.find((l) => cy >= l.y0 && cy <= l.y1 && Math.min(y1, l.y1) - Math.max(y0, l.y0) > 0.4 * Math.min(y1 - y0, l.y1 - l.y0));
-    if (line) {
-      line.words.push(w);
-      line.x0 = Math.min(line.x0, x0);
-      line.x1 = Math.max(line.x1, x1);
-      line.y0 = Math.min(line.y0, y0);
-      line.y1 = Math.max(line.y1, y1);
-    } else lines.push({ words: [w], text: "", x0, x1, y0, y1 });
-  }
-  for (const l of lines) {
-    l.words.sort((a, b) => a.box[0] - b.box[0]);
-    l.text = joinWords(l.words.map((w) => w.text));
-  }
-  return lines.sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
-}
+/**
+ * Collects the parts of a package. Content types, relationship ids and media names are derived, so
+ * a writer cannot forget one (Office asks to "repair" a file with a dangling part).
+ */
+export class Package {
+  private readonly parts: Record<string, string | Uint8Array> = {};
+  private readonly overrides: Record<string, string> = {};
+  private readonly defaults: Record<string, string> = {};
+  private readonly links = new Map<string, { id: string; type: string; target: string; external?: boolean }[]>();
+  private images = 0;
 
-export function joinWords(texts: string[]): string {
-  let out = "";
-  for (const t of texts) out = out && needsSpaceBetween(out, t) ? `${out} ${t}` : out + t;
-  return out;
+  /** Folder of the format: "word", "xl", "ppt". */
+  private readonly root: string;
+
+  constructor(root: string, main: string) {
+    this.root = root;
+    this.link("", REL_DOC, main);
+  }
+
+  part(path: string, xml: string, contentType: string): void {
+    this.parts[path] = xml;
+    this.overrides[`/${path}`] = `application/${contentType}`;
+  }
+
+  /** Stores a picture; returns its path for `link`. */
+  media(m: Media): string {
+    const path = `${this.root}/media/image${++this.images}.${m.ext}`;
+    this.parts[path] = m.bytes;
+    this.defaults[m.ext] = `image/${m.ext}`;
+    return path;
+  }
+
+  /** Relationship id of `to` in the part `from` ("" = the package itself); the same target gets the same id. */
+  link(from: string, type: string, to: string, external = false): string {
+    const list = this.links.get(from) ?? [];
+    this.links.set(from, list);
+    const target = external ? to : from ? relative(from, to) : to;
+    const known = list.find((l) => l.target === target && l.type === type);
+    if (known) return known.id;
+    const id = `rId${list.length + 1}`;
+    list.push({ id, type, target, ...(external ? { external } : {}) });
+    return id;
+  }
+
+  build(title?: string): Uint8Array {
+    this.link("", REL_CORE, "docProps/core.xml");
+    this.link("", REL_APP, "docProps/app.xml");
+    this.part("docProps/core.xml", coreProps(title), "vnd.openxmlformats-package.core-properties+xml");
+    this.part("docProps/app.xml", appProps(), "vnd.openxmlformats-officedocument.extended-properties+xml");
+    const relParts: Record<string, string> = {};
+    for (const [from, list] of this.links) {
+      const at = from.lastIndexOf("/");
+      relParts[from ? `${from.slice(0, at)}/_rels/${from.slice(at + 1)}.rels` : "_rels/.rels"] = rels(list);
+    }
+    // Readers that sniff the type look at the first entry.
+    return zip({ "[Content_Types].xml": contentTypes(this.defaults, this.overrides), "_rels/.rels": relParts["_rels/.rels"]!, ...relParts, ...this.parts });
+  }
 }

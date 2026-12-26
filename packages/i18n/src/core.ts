@@ -7,7 +7,7 @@
  *
  * Key namespaces: docType.* field.* folder.* mode.* use.* shortcut.* plan.* sync.*
  * permission.* reminder.* storage.* common.* status.* error.* empty.* onboarding.* consent.*
- * ai.* share.* inbox.* packet.* idPhoto.* country.* — plus data keys that mirror
+ * ai.* share.* inbox.* packet.* idPhoto.* country.* value.* — plus data keys that mirror
  * @freedomscan/regions ids: idPhotoSpec.<id>, packetTemplate.<id>(.desc), packetItem.<id>,
  * destination.<id>.
  *
@@ -18,7 +18,7 @@
  * with `loadCatalog(locale)` (dynamic import, one chunk per locale). `@freedomscan/i18n`
  * re-exports all of this and registers every catalog up front.
  *
- * CONTRACT: the exported names and signatures below are relied on by other workstreams.
+ * The names exported here are what the other packages and the apps rely on: change one together with its users.
  */
 import type {
   CaptureMode,
@@ -186,6 +186,53 @@ export function fieldLabel(key: string, locale: Locale, docType?: DocumentType):
     lookup(locale, `field.${key}`) ??
     humanizeKey(key)
   );
+}
+
+/** Values that are kept as codes, in the order to offer them; `type.field` where the same code means something else on another paper. */
+const VALUE_CODES: Record<string, readonly string[]> = {
+  sex: ["F", "M"],
+  renewal: ["auto", "none"],
+  paymentMethod: ["Cash", "Credit card", "Debit card"],
+  "invoice.status": ["paid", "overdue"],
+  "receipt.category": ["groceries", "dining", "shopping", "transport", "fuel", "lodging", "health", "home", "electronics"],
+  "insurance_policy.kind": ["auto", "home", "renters", "health", "life", "travel", "liability", "pet"],
+  "medical_record.kind": ["visit_summary", "diagnosis", "prescription", "lab_result", "imaging", "vaccination", "discharge_summary"],
+  "mistake.cause": ["careless", "not_understood", "misremembered", "misread"],
+  "mistake.reviewStatus": ["new", "reviewing", "mastered"],
+};
+/** Words that are in the catalog under another name. */
+const VALUE_KEYS: Record<string, string> = { "sex.M": "sex.male", "sex.男": "sex.male", "sex.F": "sex.female", "sex.女": "sex.female", "sex.X": "sex.unspecified" };
+const COUNTRY_FIELDS: ReadonlySet<string> = new Set(["nationality", "issuingCountry", "country"]);
+
+export interface NamedCountry {
+  iso2: string;
+  names: Partial<Record<Locale, readonly string[]>>;
+}
+
+const valueGroup = (docType: DocumentType, key: string): string | undefined => [`${docType}.${key}`, key].find((g) => hasOwn(VALUE_CODES, g));
+
+/** The codes a field can have (to choose from); empty: it is written freely. */
+export function fieldValueCodes(docType: DocumentType, key: string): readonly string[] {
+  const group = valueGroup(docType, key);
+  return group ? VALUE_CODES[group]! : [];
+}
+
+/**
+ * A value that is kept as a code, in the reader's words: "M", a paid invoice, a contract that goes on by itself ("auto"),
+ * "TWN". Null: it says by itself what it is. `country` knows more countries than the catalog (`countryOf` of @freedomscan/core).
+ */
+export function fieldValueLabel(docType: DocumentType, key: string, value: string, locale: Locale, country?: (code: string) => NamedCountry | null | undefined): string | null {
+  if (COUNTRY_FIELDS.has(key)) {
+    // A German passport says "D" where all others have three letters.
+    const code = value === "D" ? "DEU" : value;
+    if (!/^[A-Z]{2,3}$/.test(code)) return null;
+    const known = country?.(code);
+    return lookup(locale, `country.${known?.iso2 ?? code}`) ?? known?.names[locale]?.[0] ?? null;
+  }
+  const group = valueGroup(docType, key);
+  if (!group) return null;
+  const word = VALUE_KEYS[`${group}.${value}`] ?? (group === "mistake.reviewStatus" ? `mistake.status.${value}` : group === "mistake.cause" ? `mistake.cause.${value}` : `value.${group}.${value}`);
+  return lookup(locale, word) ?? null;
 }
 
 /** Folder name. `tax_year` takes `{ year }` (defaults to the current year). */

@@ -218,7 +218,7 @@ const ISO_MINOR_DIGITS: Record<string, number> = {
   BHD: 3, IQD: 3, JOD: 3, KWD: 3, LYD: 3, OMR: 3, TND: 3,
 };
 
-/** Digits shown on screen; differs from ISO only where everyday practice does (NT$ has no cents). */
+/** Digits always shown on screen; differs from ISO only where everyday practice does (NT$ has no cents). */
 const DISPLAY_DIGITS_OVERRIDE: Record<string, number> = { TWD: 0 };
 
 export function currencyMinorDigits(currency: string): number {
@@ -317,13 +317,14 @@ function moneyPattern(locale: Locale, country?: string): MoneyPattern {
 /**
  * Formats an amount in MAJOR units ("24.99", like `Intl.NumberFormat`). For `PlanPrice` minor
  * units use {@link formatMinorUnits}. Examples: en "$24.99", de "24,99 €", fr "24,99 €",
- * pt "R$ 24,99", zh-Hans CNY "¥88.00", ja JPY "￥1,200", es "24,99 US$".
+ * pt "R$ 24,99", zh-Hans CNY "¥88.00", ja JPY "￥1,200", es "24,99 US$". A currency without cents
+ * goes without decimals, but an amount that has some keeps them: 60.5 on a bill is NT$60.5, not NT$61.
  */
 export function formatMoney(amount: number, currency: string, locale: Locale, opts: MoneyOptions = {}): string {
   const code = currency.trim().toUpperCase();
   const digits = displayDigits(code);
   let minFrac = opts.minimumFractionDigits ?? digits;
-  const maxFrac = opts.maximumFractionDigits ?? Math.max(minFrac, digits);
+  const maxFrac = opts.maximumFractionDigits ?? Math.max(minFrac, digits, 2);
   if (opts.trimZeroFraction && Number.isFinite(amount)) {
     const { frac } = roundPlain(toPlainDecimal(Math.abs(amount)), maxFrac);
     if (/^0*$/.test(frac)) minFrac = 0;
@@ -404,8 +405,9 @@ function daysInMonth(y: number, m: number): number {
 
 /**
  * Calendar date of the input. `YYYY-MM-DD…` strings are read as written (an ISO timestamp keeps the
- * wall date of its own offset, so "2026-03-14T23:30:00-07:00" is March 14 everywhere); `Date`
- * objects use the device's local calendar date.
+ * wall date of its own offset, so "2026-03-14T23:30:00-07:00" is March 14 everywhere). `Date`
+ * objects and moments in world time ("2026-03-14T18:30:00Z", which name no place) use the device's
+ * local calendar date.
  */
 export function toCalendarDate(date: string | Date): Ymd | null {
   if (date instanceof Date) {
@@ -414,7 +416,7 @@ export function toCalendarDate(date: string | Date): Ymd | null {
   }
   const s = String(date).trim();
   const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
-  if (iso) {
+  if (iso && !/T\d{2}:.*Z$/i.test(s)) {
     const y = Number(iso[1]);
     const m = Number(iso[2]);
     const d = Number(iso[3]);
@@ -546,19 +548,21 @@ interface RelativeData {
   yesterday: string;
   future: PluralForms;
   past: PluralForms;
+  /** Two and more years, to come and ago. */
+  years: readonly [string, string];
 }
 
 const RELATIVE_DAYS: Record<Locale, RelativeData> = {
-  en: { today: "today", tomorrow: "tomorrow", yesterday: "yesterday", future: { one: "in {n} day", other: "in {n} days" }, past: { one: "{n} day ago", other: "{n} days ago" } },
-  "zh-Hant": { today: "今天", tomorrow: "明天", yesterday: "昨天", future: { other: "還有 {n} 天" }, past: { other: "{n} 天前" } },
-  "zh-Hans": { today: "今天", tomorrow: "明天", yesterday: "昨天", future: { other: "还有 {n} 天" }, past: { other: "{n} 天前" } },
-  ja: { today: "今日", tomorrow: "明日", yesterday: "昨日", future: { other: "あと{n}日" }, past: { other: "{n}日前" } },
-  ko: { today: "오늘", tomorrow: "내일", yesterday: "어제", future: { other: "{n}일 남음" }, past: { other: "{n}일 전" } },
-  es: { today: "hoy", tomorrow: "mañana", yesterday: "ayer", future: { one: "dentro de {n} día", other: "dentro de {n} días" }, past: { one: "hace {n} día", other: "hace {n} días" } },
-  pt: { today: "hoje", tomorrow: "amanhã", yesterday: "ontem", future: { one: "em {n} dia", other: "em {n} dias" }, past: { one: "há {n} dia", other: "há {n} dias" } },
-  fr: { today: "aujourd’hui", tomorrow: "demain", yesterday: "hier", future: { one: "dans {n} jour", other: "dans {n} jours" }, past: { one: "il y a {n} jour", other: "il y a {n} jours" } },
-  de: { today: "heute", tomorrow: "morgen", yesterday: "gestern", future: { one: "in {n} Tag", other: "in {n} Tagen" }, past: { one: "vor {n} Tag", other: "vor {n} Tagen" } },
-  it: { today: "oggi", tomorrow: "domani", yesterday: "ieri", future: { one: "tra {n} giorno", other: "tra {n} giorni" }, past: { one: "{n} giorno fa", other: "{n} giorni fa" } },
+  en: { today: "today", tomorrow: "tomorrow", yesterday: "yesterday", future: { one: "in {n} day", other: "in {n} days" }, past: { one: "{n} day ago", other: "{n} days ago" }, years: ["in {n} years", "{n} years ago"] },
+  "zh-Hant": { today: "今天", tomorrow: "明天", yesterday: "昨天", future: { other: "還有 {n} 天" }, past: { other: "{n} 天前" }, years: ["還有 {n} 年", "{n} 年前"] },
+  "zh-Hans": { today: "今天", tomorrow: "明天", yesterday: "昨天", future: { other: "还有 {n} 天" }, past: { other: "{n} 天前" }, years: ["还有 {n} 年", "{n} 年前"] },
+  ja: { today: "今日", tomorrow: "明日", yesterday: "昨日", future: { other: "あと{n}日" }, past: { other: "{n}日前" }, years: ["あと{n}年", "{n}年前"] },
+  ko: { today: "오늘", tomorrow: "내일", yesterday: "어제", future: { other: "{n}일 남음" }, past: { other: "{n}일 전" }, years: ["{n}년 남음", "{n}년 전"] },
+  es: { today: "hoy", tomorrow: "mañana", yesterday: "ayer", future: { one: "dentro de {n} día", other: "dentro de {n} días" }, past: { one: "hace {n} día", other: "hace {n} días" }, years: ["dentro de {n} años", "hace {n} años"] },
+  pt: { today: "hoje", tomorrow: "amanhã", yesterday: "ontem", future: { one: "em {n} dia", other: "em {n} dias" }, past: { one: "há {n} dia", other: "há {n} dias" }, years: ["em {n} anos", "há {n} anos"] },
+  fr: { today: "aujourd’hui", tomorrow: "demain", yesterday: "hier", future: { one: "dans {n} jour", other: "dans {n} jours" }, past: { one: "il y a {n} jour", other: "il y a {n} jours" }, years: ["dans {n} ans", "il y a {n} ans"] },
+  de: { today: "heute", tomorrow: "morgen", yesterday: "gestern", future: { one: "in {n} Tag", other: "in {n} Tagen" }, past: { one: "vor {n} Tag", other: "vor {n} Tagen" }, years: ["in {n} Jahren", "vor {n} Jahren"] },
+  it: { today: "oggi", tomorrow: "domani", yesterday: "ieri", future: { one: "tra {n} giorno", other: "tra {n} giorni" }, past: { one: "{n} giorno fa", other: "{n} giorni fa" }, years: ["tra {n} anni", "{n} anni fa"] },
 };
 
 const dayIndex = ({ y, m, d }: Ymd) => Math.round(Date.UTC(y, m - 1, d) / 86_400_000);
@@ -576,7 +580,10 @@ export interface RelativeDaysOptions {
   numeric?: "auto" | "always";
 }
 
-/** "還有 255 天" / "in 255 days" / "3 days ago" / "tomorrow". Counts calendar days, not 24 h periods. */
+/**
+ * "還有 255 天" / "in 255 days" / "3 days ago" / "tomorrow". Counts calendar days, not 24 h periods. More than two years
+ * away it says years ("還有 9 年"): nobody can picture 3,295 days.
+ */
 export function formatRelativeDays(target: string | Date, locale: Locale, now: Date = new Date(), opts: RelativeDaysOptions = {}): string {
   const diff = daysBetween(target, now);
   if (Number.isNaN(diff)) return typeof target === "string" ? target : "";
@@ -587,6 +594,7 @@ export function formatRelativeDays(target: string | Date, locale: Locale, now: D
     if (diff === -1) return data.yesterday;
   }
   const abs = Math.abs(diff);
+  if (abs > 730) return data.years[diff > 0 ? 0 : 1].replace("{n}", formatNumber(Math.round(abs / 365.25), locale));
   const forms = diff >= 0 ? data.future : data.past;
   const pattern = forms[pluralCategory(locale, abs)] ?? forms.other;
   return pattern.replace("{n}", formatNumber(abs, locale));

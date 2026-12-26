@@ -1,3 +1,4 @@
+import { DOCUMENT_FIELDS, DocumentType, LOCALES } from "@freedomscan/schema";
 import { describe, expect, it } from "vitest";
 import {
   countryName,
@@ -5,6 +6,8 @@ import {
   destinationName,
   docTypeLabel,
   fieldLabel,
+  fieldValueCodes,
+  fieldValueLabel,
   folderLabel,
   formatMessage,
   idPhotoSpecName,
@@ -138,6 +141,35 @@ describe("labels", () => {
     expect(countryName("tw", "zh-Hans")).toBe("中国台湾");
     expect(countryName("generic", "en")).toBe("Any country");
     expect(countryName("ZZ", "en")).toBe("ZZ");
+  });
+
+  it("says in words what documents keep as codes", () => {
+    const label = (...a: Parameters<typeof fieldValueLabel>) => fieldValueLabel(...a);
+    expect(label("passport", "sex", "F", "zh-Hant")).toBe("女");
+    expect(label("id_card", "sex", "男", "en")).toBe("Male");
+    // The same code on two papers.
+    expect(label("insurance_policy", "kind", "auto", "zh-Hant")).toBe("汽車險");
+    expect(label("contract", "renewal", "auto", "zh-Hant")).toBe("自動續約");
+    expect(label("medical_record", "kind", "visit_summary", "de")).toBe("Arztbericht");
+    expect(label("mistake", "reviewStatus", "new", "zh-Hans")).toBe("新");
+    expect(label("passport", "nationality", "TWN", "zh-Hans", () => ({ iso2: "TW", names: {} }))).toBe("中国台湾");
+    expect(label("passport", "nationality", "NZL", "de", () => ({ iso2: "NZ", names: { de: ["Neuseeland"] } }))).toBe("Neuseeland");
+    expect(label("passport", "nationality", "D", "en", (code) => (code === "DEU" ? { iso2: "DE", names: {} } : null))).toBe("Germany");
+    // What was written on the paper stays as it was written.
+    expect(label("passport", "nationality", "中華民國", "en", () => ({ iso2: "TW", names: {} }))).toBeNull();
+    expect(label("passport", "nationality", "XYZ", "en", () => null)).toBeNull();
+    expect(label("receipt", "paymentMethod", "LINE Pay", "ja")).toBeNull();
+    expect(label("receipt", "category", "差旅", "ja")).toBeNull();
+    expect(label("invoice", "issuer", "paid", "en")).toBeNull();
+  });
+
+  it("has a word in every language for every code that can be chosen", () => {
+    const missing = LOCALES.flatMap((locale) =>
+      DocumentType.options.flatMap((type) => DOCUMENT_FIELDS[type].flatMap((f) => fieldValueCodes(type, f.key).filter((code) => !fieldValueLabel(type, f.key, code, locale)).map((code) => `${locale} ${type}.${f.key}.${code}`))));
+    expect(missing).toEqual([]);
+    expect(fieldValueCodes("medical_record", "kind")).toHaveLength(7);
+    expect(fieldValueCodes("lease", "renewal")).toEqual(["auto", "none"]);
+    expect(fieldValueCodes("contract", "title")).toEqual([]);
   });
 
   it("names locales by their endonyms", () => {

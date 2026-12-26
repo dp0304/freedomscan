@@ -22,7 +22,7 @@ idPhotoSpecName(spec, locale), packetTemplateTitle / packetTemplateDescription(t
 packetItemLabel(requirement, locale), destinationName(preset, locale)   // @freedomscan/regions data, literal fallback
 
 formatDate(date, locale, { style: "short" | "medium" | "long", country?, dateFormat? })
-formatMoney(24.99, "USD", locale, opts?)         // major units
+formatMoney(24.99, "USD", locale, opts?)         // major units; NT$ and yen go without decimals, an amount that has some keeps them (NT$60.5)
 formatMinorUnits(2499, "USD", locale, opts?)     // minor units (PlanPrice)
 formatBytes(bytes, locale), formatNumber(n, locale, Intl.NumberFormatOptions?)
 formatRelativeDays(target, locale, now?)         // "還有 255 天", "in 255 days", "3 days ago"

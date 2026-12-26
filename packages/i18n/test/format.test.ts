@@ -65,6 +65,15 @@ describe("formatMoney", () => {
     expect(formatMoney(24.99, "MXN", "es", { country: "MX" })).toBe("$24.99");
   });
 
+  it("keeps the decimals an amount has, also where the currency has no cents", () => {
+    expect(formatMoney(60.5, "TWD", "zh-Hant")).toBe("NT$60.5");
+    expect(formatMoney(2.65, "TWD", "en")).toBe("NT$2.65");
+    expect(formatMoney(12.5, "JPY", "ja")).toBe("￥12.5");
+    expect(formatMoney(60, "TWD", "zh-Hant")).toBe("NT$60");
+    expect(formatMoney(0.1 + 0.2, "TWD", "zh-Hant")).toBe("NT$0.3");
+    expect(formatMoney(60.5, "TWD", "zh-Hant", { maximumFractionDigits: 0 })).toBe("NT$61");
+  });
+
   it("can drop a zero fraction (plan cards: ¥88)", () => {
     expect(formatMoney(88, "CNY", "zh-Hans", { trimZeroFraction: true })).toBe("¥88");
     expect(formatMoney(88.5, "CNY", "zh-Hans", { trimZeroFraction: true })).toBe("¥88.50");
@@ -99,6 +108,13 @@ describe("formatBytes", () => {
 
 describe("formatDate", () => {
   const d = "2026-03-14";
+  it("reads a day as written, and a moment in world time as the day it was here", () => {
+    expect(formatDate("2026-03-14T23:30:00-07:00", "en")).toBe("3/14/2026");
+    const late = new Date(2026, 2, 14, 0, 30);
+    const night = new Date(2026, 2, 14, 23, 30);
+    expect([late, night].map((d) => formatDate(d.toISOString(), "en"))).toEqual(["3/14/2026", "3/14/2026"]);
+    expect(formatRelativeDays(late.toISOString(), "en", night)).toBe("today");
+  });
   it("uses the locale's order and month names", () => {
     expect(formatDate(d, "en")).toBe("3/14/2026");
     expect(formatDate(d, "en", { style: "medium" })).toBe("Mar 14, 2026");
@@ -158,6 +174,10 @@ describe("formatRelativeDays", () => {
     expect(formatRelativeDays("2026-12-18", "fr", now)).toBe("il y a 3 jours");
     expect(formatRelativeDays("2027-09-02", "de", now)).toBe("in 255 Tagen");
     expect(formatRelativeDays("2026-12-18", "it", now)).toBe("3 giorni fa");
+    expect(formatRelativeDays("2028-12-20", "en", now)).toBe("in 730 days");
+    expect(formatRelativeDays("2028-12-22", "en", now)).toBe("in 2 years");
+    expect(formatRelativeDays("2036-01-01", "zh-Hant", now)).toBe("還有 9 年");
+    expect(formatRelativeDays("2001-05-06", "de", now)).toBe("vor 26 Jahren");
   });
 
   it("uses words for today/tomorrow/yesterday unless numeric is forced", () => {

@@ -55,8 +55,8 @@ export async function rgbaToBlob(img: Rgba, type: "image/jpeg" | "image/png", qu
   return canvasToBlob(rgbaToCanvas(img, { flattenOnWhite: type === "image/jpeg" }), type, quality);
 }
 
-/** Decodes any browser-supported image (JPEG/PNG/WebP/GIF; HEIC on Safari) to RGBA. */
-export async function blobToRgba(blob: Blob, maxSide?: number): Promise<Rgba> {
+/** Any picture the browser can read (JPEG, PNG, WebP, GIF; HEIC in Safari) on a canvas, upright, no larger than `maxSide`. */
+export async function blobToCanvas(blob: Blob, maxSide?: number): Promise<HTMLCanvasElement> {
   let source: CanvasImageSource & { width: number; height: number };
   let close = () => {};
   if (typeof createImageBitmap === "function") {
@@ -75,19 +75,47 @@ export async function blobToRgba(blob: Blob, maxSide?: number): Promise<Rgba> {
   try {
     const scale = maxSide ? Math.min(1, maxSide / Math.max(source.width, source.height)) : 1;
     const canvas = makeCanvas(source.width * scale, source.height * scale);
-    const ctx = ctx2d(canvas);
-    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
-    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-    return { width: canvas.width, height: canvas.height, data };
+    ctx2d(canvas).drawImage(source, 0, 0, canvas.width, canvas.height);
+    return canvas;
   } finally {
     close();
+  }
+}
+
+/** The same as pixels. */
+export async function blobToRgba(blob: Blob, maxSide?: number): Promise<Rgba> {
+  const canvas = await blobToCanvas(blob, maxSide);
+  const { width, height } = canvas;
+  return { width, height, data: ctx2d(canvas).getImageData(0, 0, width, height).data };
+}
+
+/**
+ * Every pixel as it was saved: at full size and without colour management, which would blur the traces
+ * of the first encoding. `turned`: the way up is what the file says about how it was held.
+ */
+export async function storedPixels(blob: Blob, turned = true): Promise<Rgba> {
+  let bmp: ImageBitmap;
+  try {
+    bmp = await createImageBitmap(blob, { imageOrientation: turned ? "from-image" : "none", colorSpaceConversion: "none" });
+  } catch {
+    return blobToRgba(blob);
+  }
+  try {
+    const canvas = makeCanvas(bmp.width, bmp.height);
+    const ctx = ctx2d(canvas);
+    ctx.drawImage(bmp, 0, 0);
+    const { width, height } = canvas;
+    const { data } = ctx.getImageData(0, 0, width, height);
+    canvas.width = canvas.height = 0;
+    return { width, height, data };
+  } finally {
+    bmp.close();
   }
 }
 
 export async function rgbaToDataUrl(img: Rgba, type: "image/jpeg" | "image/png" = "image/png"): Promise<string> {
   return rgbaToCanvas(img, { flattenOnWhite: type === "image/jpeg" }).toDataURL(type, 0.9);
 }
-
 
 /** Image file → JPEG bytes + size (for imagesToPdf). Large photos are scaled to `maxSide`. */
 export async function imageFileToJpeg(file: Blob, maxSide = 3000, quality = 0.88) {

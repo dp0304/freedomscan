@@ -1,25 +1,5 @@
 import type { ApiErrorCode } from "@freedomscan/schema";
 
-/**
- * Library packages (@freedomscan/pdf, imaging, core, regions, i18n) are typed stubs that throw
- * `"<pkg>: <fn> is not implemented yet"` until their workstreams land. The UI treats those as a
- * calm "coming soon" state instead of a crash.
- */
-export class NotImplementedError extends Error {
-  readonly feature: string;
-  constructor(feature: string, cause?: unknown) {
-    super(`${feature} is not implemented yet`, { cause });
-    this.name = "NotImplementedError";
-    this.feature = feature;
-  }
-}
-
-export function isNotImplemented(error: unknown): boolean {
-  if (error instanceof NotImplementedError) return true;
-  if (error instanceof Error) return /not implemented/i.test(error.message);
-  return false;
-}
-
 /** Features that need an account / a Freedomscan server (§8.20). */
 export class AccountRequiredError extends Error {
   readonly feature: string;
@@ -43,6 +23,14 @@ export class ApiRequestError extends Error {
   }
 }
 
+/** Somebody was asked whether it may be kept, and said no. */
+export class NotAgreedError extends Error {
+  constructor() {
+    super("Not agreed to");
+    this.name = "NotAgreedError";
+  }
+}
+
 export class NotFoundError extends Error {
   constructor(what: string) {
     super(`${what} not found`);
@@ -50,35 +38,12 @@ export class NotFoundError extends Error {
   }
 }
 
-/** Runs a library call; converts stub errors into NotImplementedError. */
-export async function callLib<T>(feature: string, fn: () => T | Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (isNotImplemented(e)) throw new NotImplementedError(feature, e);
-    throw e;
-  }
-}
-
-/** Like callLib, but returns `fallback` when the library is not implemented yet. */
-export async function tryLib<T>(fn: () => T | Promise<T>, fallback: T): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (isNotImplemented(e)) return fallback;
-    throw e;
-  }
-}
-
-/** Synchronous variant for pure helpers (labels, masking). */
-export function tryLibSync<T>(fn: () => T, fallback: () => T): T {
-  try {
-    return fn();
-  } catch (e) {
-    if (isNotImplemented(e)) return fallback();
-    throw e;
-  }
-}
+/**
+ * A part of the app that is loaded when it is needed did not come: the server is away, or it has a newer version of
+ * the app by now and the files of this one are gone. Every browser has its own words for it.
+ */
+export const isPartMissing = (e: unknown): boolean =>
+  e instanceof Error && /dynamically imported module|Importing a module script failed|Unable to preload CSS/i.test(e.message);
 
 export function errorMessage(e: unknown): string {
   if (e instanceof Error) return e.message;

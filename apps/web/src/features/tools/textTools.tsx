@@ -1,220 +1,289 @@
-/**
- * Tools that read what is in a PDF: fill a form, copy its text, tables → Excel, passport MRZ, and
- * the two AI translation tools (server only). Reading text from photos needs OCR, which the web
- * app does not have; these tools work on PDFs with a text layer (every Freedomscan scan has one).
- */
-import { useState } from "react";
-import { LOCALES, type Locale } from "@freedomscan/schema";
-import type { FormField } from "@freedomscan/pdf";
+/** Tools that read what is on a page: copy the text, tables → Excel, passport MRZ. Pages that are only a picture are read in this browser. */
+import { useEffect, useMemo, useState } from "react";
 import type { MrzResult } from "@freedomscan/core";
-import { Badge, Banner, Button, Checkbox, SelectField, TextAreaField, TextField } from "@freedomscan/ui";
-import { Link } from "react-router";
-import { paths, type ToolId } from "../../app/paths.ts";
-import { useAccount, useServices } from "../../app/services.tsx";
-import { AccountRequired } from "../../components/states.tsx";
+import { documentTables, documentText, toOcrPages, type OcrDocument } from "@freedomscan/ocr/documents";
+import { Badge, Banner, Button, SegmentedControl, TextAreaField } from "@freedomscan/ui";
+import { ReadingPanel, useReading } from "../../components/Reading.tsx";
 import { useI18n } from "../../i18n/index.tsx";
-import { localeEndonym } from "../../i18n/locales.ts";
+import { copyText } from "../../lib/copy.ts";
 import { downloadBytes } from "../../lib/download.ts";
-import { prepareDocument, wordsToOcrPage } from "../upload/ingest.ts";
-import { FileDrop, PdfPicker, tk, ToolLayout, ToolResult, ToolStatus, useToolRunner, type PdfSource, type ToolOutput } from "./common.tsx";
+import type { ScriptId } from "../../lib/read/scripts.ts";
+import { AloudBar, canSpeak } from "../document/aloud/AloudBar.tsx";
+import type { Sentence } from "../document/aloud/sentences.ts";
+import { Bench, PanelActions, PdfPages } from "./bench.tsx";
+import { PdfPicker, ToolLayout, ToolResult, ToolStatus, useToolRunner, type PdfSource, type ToolOutput } from "./common.tsx";
+import { SheetTable, TextSheet } from "./textSheet.tsx";
 
-const pdfLib = () => import("@freedomscan/pdf");
 const baseName = (name: string) => name.replace(/\.pdf$/i, "");
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-async function pdfText(bytes: Uint8Array) {
-  const pages = await (await pdfLib()).extractText(bytes);
-  return { pages, hasText: pages.some((p) => p.text.trim().length > 0) };
+/** A file that is read as soon as it is picked. `unread`: pages that stayed pictures. `lacks`: a script that nobody here reads, on the others. */
+function useReadFile() {
+  const reading = useReading();
+  const { run, busy, error } = useToolRunner();
+  const [src, setSrc] = useState<PdfSource | null>(null);
+  const [read, setRead] = useState<{ document: OcrDocument; title: string; unread: number; lacks: ScriptId | null } | null>(null);
+  const load = (s: PdfSource) =>
+    run(async () => {
+      const doc = await reading.open(s.bytes);
+      if (!doc) return;
+      setRead({ document: doc.document, title: doc.title ?? s.name, unread: doc.unread.length, lacks: doc.lacks?.script ?? null });
+      await doc.close();
+    });
+  const pick = (s: PdfSource | undefined) => {
+    reading.stop();
+    setSrc(s ?? null);
+    setRead(null);
+    if (s) void load(s);
+  };
+  return { src, read, pick, again: () => src && void load(src), reading, busy, error, run };
 }
 
-// ------------------------------------------------------------------------------- fill a form
-export function FillFormTool() {
+/** Under the settings of a file that was not (or not completely) read: why, and the way to do it after all. */
+function Unread({ file }: { file: ReturnType<typeof useReadFile> }) {
   const { t } = useI18n();
-  const [src, setSrc] = useState<PdfSource | null>(null);
-  const [fields, setFields] = useState<FormField[] | null>(null);
-  const [values, setValues] = useState<Record<string, string | boolean>>({});
-  const [flatten, setFlatten] = useState(false);
-  const [out, setOut] = useState<ToolOutput[] | null>(null);
-  const { run, busy, error, soon } = useToolRunner();
-
-  const pick = (s: PdfSource | undefined) =>
-    run(async () => {
-      setSrc(s ?? null);
-      setOut(null);
-      if (!s) return;
-      const list = (await (await pdfLib()).listFormFields(s.bytes)).filter((f) => f.kind !== "signature" && f.kind !== "button");
-      setFields(list);
-      setValues(Object.fromEntries(list.map((f) => [f.name, f.value ?? (f.kind === "checkbox" ? false : "")])));
-    });
-  const fill = () =>
-    run(async () => {
-      if (!src) return;
-      const bytes = await (await pdfLib()).fillForm(src.bytes, values, { flatten });
-      setOut([{ name: `${baseName(src.name)} (${t("tools.fill-form.suffix")}).pdf`, bytes, mime: "application/pdf", pages: src.pages }]);
-    });
-  const set = (name: string, v: string | boolean) => setValues((old) => ({ ...old, [name]: v }));
-
-  return (
-    <ToolLayout id="fill-form">
-      <PdfPicker onPick={([s]) => void pick(s)} />
-      {src && fields && !fields.length ? <Banner tone="info">{t("tools.fill-form.none")}</Banner> : null}
-      {src && fields?.length ? (
-        <form
-          className="tool-options"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void fill();
-          }}
-        >
-          {fields.map((f) =>
-            f.kind === "checkbox" ? (
-              <Checkbox key={f.name} label={f.name} checked={values[f.name] === true} onChange={(v) => set(f.name, v)} />
-            ) : f.kind === "dropdown" || f.kind === "radio" ? (
-              <SelectField
-                key={f.name}
-                label={f.name}
-                value={String(values[f.name] ?? "")}
-                onChange={(e) => set(f.name, e.target.value)}
-                options={[{ value: "", label: "—" }, ...(f.options ?? []).map((o) => ({ value: o, label: o }))]}
-              />
-            ) : (
-              <TextField key={f.name} label={f.name} value={String(values[f.name] ?? "")} onChange={(e) => set(f.name, e.target.value)} />
-            ),
-          )}
-          <Checkbox label={t("tools.fill-form.flatten")} description={t("tools.fill-form.flattenHint")} checked={flatten} onChange={setFlatten} />
-          <div className="tool-actions">
-            <Button type="submit" variant="primary" icon="form" loading={busy}>
-              {t("tools.fill-form.run")}
-            </Button>
-          </div>
-        </form>
-      ) : null}
-      <ToolStatus soon={soon} error={error} feature={t(tk("fill-form", "title"))} />
-      {out ? <ToolResult outputs={out} /> : null}
-    </ToolLayout>
-  );
+  if (file.busy || file.error || !file.src) return null;
+  if (!file.read)
+    return (
+      <PanelActions>
+        <Button variant="primary" icon="text" onClick={file.again}>
+          {t("read.again")}
+        </Button>
+      </PanelActions>
+    );
+  const { unread, lacks } = file.read;
+  return unread || lacks ? (
+    <Banner tone="info" action={{ label: t("read.again"), onClick: file.again }}>
+      {unread ? t("read.unread", { count: unread }) : t("read.script.part", { name: t(`read.script.${lacks!}`) })}
+    </Banner>
+  ) : null;
 }
 
 // ------------------------------------------------------------------------------ copy the text
 export function ExtractTextTool() {
   const { t } = useI18n();
-  const [src, setSrc] = useState<PdfSource | null>(null);
-  const [text, setText] = useState<string | null>(null);
+  const file = useReadFile();
+  const { src, read, reading } = file;
+  const [view, setView] = useState<"text" | "page">("text");
   const [copied, setCopied] = useState(false);
-  const { run, error, soon } = useToolRunner();
-
-  const pick = (s: PdfSource | undefined) =>
-    run(async () => {
-      setSrc(s ?? null);
-      setText(null);
-      if (!s) return;
-      const { pages, hasText } = await pdfText(s.bytes);
-      setText(hasText ? pages.map((p) => (pages.length > 1 ? `— ${t("search.page", { page: p.page })} —\n${p.text.trim()}` : p.text.trim())).join("\n\n") : "");
-    });
+  /** Read aloud: the player is there, and what it says at the moment. */
+  const [aloud, setAloud] = useState(false);
+  const [sentence, setSentence] = useState<Sentence | null>(null);
+  const text = useMemo(() => {
+    const pages = read?.document.pages ?? [];
+    const each = pages.map((p) => ({ page: p.page, text: documentText([p], { headersAndFooters: true, stamps: true }).trim() })).filter((p) => p.text);
+    return each.map((p) => (pages.length > 1 ? `— ${t("search.page", { page: p.page })} —\n${p.text}` : p.text)).join("\n\n");
+  }, [read, t]);
   const copy = async () => {
-    await navigator.clipboard?.writeText(text ?? "");
+    await copyText(text);
     setCopied(true);
+  };
+  const pick = (s: PdfSource | undefined) => {
+    file.pick(s);
+    setCopied(false);
+    setAloud(false);
+    setView("text");
   };
 
   return (
     <ToolLayout id="extract-text">
-      <p className="field-note">{t("tools.common.textLayerOnly")}</p>
-      <PdfPicker onPick={([s]) => void pick(s)} />
-      {src && text === "" ? <Banner tone="info">{t("tools.common.noTextLayer")}</Banner> : null}
-      {src && text ? (
-        <section className="tool-result" aria-label={t("tools.common.result")}>
-          <TextAreaField label={t("tools.common.result")} value={text} readOnly rows={16} />
-          <div className="tool-actions">
-            <Button variant="primary" icon="copy" onClick={() => void copy()}>
-              {copied ? t("act.copied") : t("act.copy")}
-            </Button>
-            <Button variant="secondary" icon="download" onClick={() => downloadBytes(new TextEncoder().encode(text), `${baseName(src.name)}.txt`, "text/plain;charset=utf-8")}>
-              {t("tools.extract-text.download")}
-            </Button>
-          </div>
-        </section>
-      ) : null}
-      <ToolStatus soon={soon} error={error} feature={t(tk("extract-text", "title"))} />
+      {!src ? (
+        <PdfPicker photos onPick={([s]) => pick(s)} />
+      ) : (
+        <Bench
+          id="extract-text"
+          source={src}
+          onChange={() => pick(undefined)}
+          busy={file.busy}
+          stage={
+            <>
+              {read && text && view === "text" ? <TextSheet doc={read.document} now={sentence} label={t("tools.common.result")} /> : <PdfPages bytes={src.bytes} pages={src.pages} />}
+              {read && text && aloud ? <AloudBar of={read} load={async () => (await import("../document/aloud/sentences.ts")).sentencesOf(read.document)} page={null} onSentence={setSentence} onClose={() => setAloud(false)} /> : null}
+            </>
+          }
+        >
+          <ReadingPanel reading={reading} />
+          {text ? (
+            <section className="scan-section">
+              <SegmentedControl
+                label={t("tools.common.view")}
+                value={view}
+                onChange={setView}
+                options={[
+                  { value: "text", label: t("tools.common.viewText") },
+                  { value: "page", label: t("tools.common.viewPage") },
+                ]}
+              />
+              <PanelActions>
+                <Button variant={aloud ? "secondary" : "primary"} icon={copied ? "check" : "copy"} onClick={() => void copy()}>
+                  {copied ? t("act.copied") : t("tools.extract-text.copy")}
+                </Button>
+                <Button variant="secondary" icon="download" onClick={() => downloadBytes(new TextEncoder().encode(text), `${baseName(src.name)}.txt`, "text/plain;charset=utf-8")}>
+                  {t("tools.extract-text.download")}
+                </Button>
+                {canSpeak() ? (
+                  <Button variant="secondary" icon="speaker" onClick={() => (setAloud(!aloud), setView("text"))}>
+                    {t(aloud ? "aloud.close" : "aloud.title")}
+                  </Button>
+                ) : null}
+              </PanelActions>
+            </section>
+          ) : read && !read.unread ? (
+            <Banner tone="info">{t("read.nothing")}</Banner>
+          ) : null}
+          <Unread file={file} />
+          <ToolStatus error={file.error} />
+        </Bench>
+      )}
     </ToolLayout>
   );
 }
 
 // --------------------------------------------------------------------------- table → Excel
+/** Rows shown of a table before it is saved. */
+const TABLE_ROWS = 60;
+
 export function TableToExcelTool() {
-  const { t } = useI18n();
-  const [src, setSrc] = useState<PdfSource | null>(null);
-  const [noText, setNoText] = useState(false);
+  const { t, locale } = useI18n();
+  const file = useReadFile();
+  const { src, read, reading } = file;
+  const [view, setView] = useState<"tables" | "page">("tables");
   const [out, setOut] = useState<ToolOutput[] | null>(null);
-  const { run, busy, error, soon } = useToolRunner();
-  const convert = () =>
-    run(async () => {
-      if (!src) return;
-      const { hasText } = await pdfText(src.bytes);
-      setNoText(!hasText);
-      if (!hasText) return;
-      const bytes = await (await pdfLib()).pdfToXlsx(src.bytes);
+  const tables = useMemo(() => (read ? documentTables(read.document) : []), [read]);
+  const save = () =>
+    file.run(async () => {
+      if (!src || !read) return;
+      const { documentToXlsx } = await import("@freedomscan/pdf/office");
+      const bytes = await documentToXlsx(read.document, { title: read.title, sheets: tables.length ? "tables" : "pages", language: locale === "zh-Hant" || locale === "zh-Hans" ? locale : "en" });
       setOut([{ name: `${baseName(src.name)}.xlsx`, bytes, mime: XLSX }]);
     });
+  const words = read?.document.pages.some((p) => p.lines.length) ?? false;
+
   return (
     <ToolLayout id="table-to-excel">
-      <p className="field-note">{t("tools.common.textLayerOnly")}</p>
-      <PdfPicker onPick={([s]) => (setSrc(s ?? null), setOut(null), setNoText(false))} />
-      {src ? (
-        <div className="tool-actions">
-          <Button variant="primary" icon="table" loading={busy} onClick={() => void convert()}>
-            {t("act.convert")}
-          </Button>
-        </div>
-      ) : null}
-      {noText ? <Banner tone="info">{t("tools.common.noTextLayer")}</Banner> : null}
-      <ToolStatus soon={soon} error={error} feature={t(tk("table-to-excel", "title"))} />
-      {out ? <ToolResult outputs={out} /> : null}
+      {!src ? (
+        <PdfPicker photos onPick={([s]) => (file.pick(s), setOut(null), setView("tables"))} />
+      ) : (
+        <Bench
+          id="table-to-excel"
+          source={src}
+          onChange={() => file.pick(undefined)}
+          busy={file.busy}
+          stage={
+            tables.length && view === "tables" ? (
+              <div className="table-sheets">
+                {tables.map((table, i) => (
+                  <figure key={table.id} className="table-sheet">
+                    <figcaption>{t("tools.table-to-excel.nth", { n: i + 1 })}</figcaption>
+                    <SheetTable table={table} most={TABLE_ROWS} />
+                    {table.rows > TABLE_ROWS ? <p className="field-note">{t("tools.table-to-excel.more", { count: table.rows - TABLE_ROWS })}</p> : null}
+                  </figure>
+                ))}
+              </div>
+            ) : (
+              <PdfPages bytes={src.bytes} pages={src.pages} />
+            )
+          }
+        >
+          <ReadingPanel reading={reading} />
+          {tables.length ? (
+            <section className="scan-section">
+              <SegmentedControl
+                label={t("tools.common.view")}
+                value={view}
+                onChange={setView}
+                options={[
+                  { value: "tables", label: t("tools.table-to-excel.found", { count: tables.length }) },
+                  { value: "page", label: t("tools.common.viewPage") },
+                ]}
+              />
+            </section>
+          ) : words ? (
+            <Banner tone="info">{t("tools.table-to-excel.none")}</Banner>
+          ) : read && !read.unread ? (
+            <Banner tone="info">{t("read.nothing")}</Banner>
+          ) : null}
+          <Unread file={file} />
+          <ToolStatus error={file.error} />
+          {out ? (
+            <ToolResult outputs={out} />
+          ) : words ? (
+            <PanelActions>
+              <Button variant="primary" icon="table" loading={file.busy} onClick={() => void save()}>
+                {t("tools.table-to-excel.run")}
+              </Button>
+            </PanelActions>
+          ) : null}
+        </Bench>
+      )}
     </ToolLayout>
   );
 }
 
 // -------------------------------------------------------------------------------- passport
+function PassportFields({ result }: { result: MrzResult }) {
+  const { t } = useI18n();
+  const rows: [string, string | null | undefined][] = [
+    [t("tools.passport.surname"), result.surname],
+    [t("tools.passport.givenNames"), result.givenNames],
+    [t("tools.passport.number"), result.documentNumber],
+    [t("tools.passport.nationality"), result.nationality],
+    [t("tools.passport.birthDate"), result.birthDate],
+    [t("tools.passport.sex"), result.sex],
+    [t("tools.passport.expiryDate"), result.expiryDate],
+    [t("tools.passport.issuer"), result.issuingCountry],
+  ];
+  return (
+    <section className="tool-result" aria-label={t("tools.common.result")}>
+      <p>
+        <Badge tone={result.valid ? "success" : "warning"}>{t(result.valid ? "tools.passport.valid" : "tools.passport.invalid")}</Badge>
+      </p>
+      <dl className="details-list">
+        {rows.map(([label, value]) => (
+          <div key={label} style={{ display: "contents" }}>
+            <dt>{label}</dt>
+            <dd>{value || "—"}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 export function PassportTool() {
   const { t } = useI18n();
+  const file = useReadFile();
+  const { src, read, reading } = file;
   const [mrz, setMrz] = useState("");
-  const [result, setResult] = useState<MrzResult | null | undefined>(undefined);
-  const { run, busy, error, soon } = useToolRunner();
+  const [typed, setTyped] = useState<MrzResult | null | undefined>(undefined);
+  const [found, setFound] = useState<{ of: OcrDocument; result: MrzResult | null } | null>(null);
+  const document = read?.document;
+  useEffect(() => {
+    if (document) void import("@freedomscan/core").then((core) => setFound({ of: document, result: core.findMrz(toOcrPages(document)) }));
+  }, [document]);
+  const result = found && found.of === document ? found.result : undefined;
 
-  const fromPdf = (s: PdfSource | undefined) =>
-    run(async () => {
-      if (!s) return;
-      const core = await import("@freedomscan/core");
-      const { pages } = await pdfText(s.bytes);
-      setResult(core.findMrz(pages.map((p) => wordsToOcrPage(p.page, p.text, p.words))));
-    });
-  const fromText = () =>
-    run(async () => {
-      const core = await import("@freedomscan/core");
-      setResult(core.parseMrz(mrz));
-    });
-
-  const rows: [string, string | null | undefined][] = result
-    ? [
-        [t("tools.passport.surname"), result.surname],
-        [t("tools.passport.givenNames"), result.givenNames],
-        [t("tools.passport.number"), result.documentNumber],
-        [t("tools.passport.nationality"), result.nationality],
-        [t("tools.passport.birthDate"), result.birthDate],
-        [t("tools.passport.sex"), result.sex],
-        [t("tools.passport.expiryDate"), result.expiryDate],
-        [t("tools.passport.issuer"), result.issuingCountry],
-      ]
-    : [];
-
+  if (src) {
+    return (
+      <ToolLayout id="passport">
+        <Bench id="passport" source={src} onChange={() => file.pick(undefined)} busy={file.busy} stage={<PdfPages bytes={src.bytes} pages={src.pages} />}>
+          <ReadingPanel reading={reading} />
+          {result ? <PassportFields result={result} /> : null}
+          {result === null && !read?.unread ? <Banner tone="warning">{t("tools.passport.notFound")}</Banner> : null}
+          <Unread file={file} />
+          <ToolStatus error={file.error} />
+        </Bench>
+      </ToolLayout>
+    );
+  }
   return (
     <ToolLayout id="passport">
-      <p className="field-note">{t("tools.passport.intro")}</p>
-      <PdfPicker onPick={([s]) => void fromPdf(s)} />
+      <PdfPicker photos onPick={([s]) => file.pick(s)} label={t("tools.passport.drop")} hint={t("tools.passport.intro")} />
       <form
         className="tool-options"
         onSubmit={(e) => {
           e.preventDefault();
-          void fromText();
+          void file.run(async () => setTyped((await import("@freedomscan/core")).parseMrz(mrz)));
         }}
       >
         <TextAreaField
@@ -227,129 +296,14 @@ export function PassportTool() {
           style={{ fontFamily: "var(--fs-font-mono)" }}
         />
         <div className="tool-actions">
-          <Button type="submit" variant="primary" icon="passport" disabled={!mrz.trim()} loading={busy}>
+          <Button type="submit" variant="primary" icon="passport" disabled={!mrz.trim()} loading={file.busy}>
             {t("tools.passport.read")}
           </Button>
         </div>
       </form>
-      {result === null ? <Banner tone="warning">{t("tools.passport.notFound")}</Banner> : null}
-      {result ? (
-        <section className="tool-result" aria-label={t("tools.common.result")}>
-          <h2 className="section-header__title">{t("tools.common.result")}</h2>
-          <p>
-            <Badge tone={result.valid ? "success" : "warning"}>{t(result.valid ? "tools.passport.valid" : "tools.passport.invalid")}</Badge>
-          </p>
-          <dl className="details-list">
-            {rows.map(([label, value]) => (
-              <div key={label} style={{ display: "contents" }}>
-                <dt>{label}</dt>
-                <dd>{value || "—"}</dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      ) : null}
-      <ToolStatus soon={soon} error={error} feature={t(tk("passport", "title"))} />
+      {typed === null ? <Banner tone="warning">{t("tools.passport.notFound")}</Banner> : null}
+      {typed ? <PassportFields result={typed} /> : null}
+      <ToolStatus error={file.error} />
     </ToolLayout>
   );
 }
-
-// ------------------------------------------------------------------------- AI translation
-type TranslateId = Extract<ToolId, "translate-photo" | "translate-document">;
-
-function TranslateTool({ id }: { id: TranslateId }) {
-  const { t, locale } = useI18n();
-  const account = useAccount();
-  const { data } = useServices();
-  const [docId, setDocId] = useState<string | null>(null);
-  const [name, setName] = useState("");
-  const [target, setTarget] = useState<Locale>(locale);
-  const [needsConsent, setNeedsConsent] = useState(false);
-  const [consent, setConsent] = useState(false);
-  const [answer, setAnswer] = useState<{ text: string; documentId?: string; pagesUsed: number } | null>(null);
-  const { run, busy, error, soon } = useToolRunner();
-
-  if (!account) {
-    return (
-      <ToolLayout id={id}>
-        <AccountRequired feature={t(tk(id, "title"))} />
-      </ToolLayout>
-    );
-  }
-
-  /** The AI works on library documents, so a file from this device is saved to the library first. */
-  const saveFile = (file: File, label: string) =>
-    run(async () => {
-      setAnswer(null);
-      const input = await prepareDocument(file, { locale, folders: await data.listFolders() });
-      const doc = await data.createDocument({ ...input, source: { kind: "upload", originalFileName: file.name } });
-      setDocId(doc.id);
-      setName(label);
-    });
-  const pickPdf = (s: PdfSource | undefined) => {
-    if (!s) return;
-    setAnswer(null);
-    if (s.documentId) {
-      setDocId(s.documentId);
-      setName(s.name);
-    } else void saveFile(new File([s.bytes as BlobPart], `${s.name}.pdf`, { type: "application/pdf" }), s.name);
-  };
-  const translate = () =>
-    run(async () => {
-      if (!docId) return;
-      const scope = { kind: "document" as const, id: docId };
-      const estimate = await account.api.call("POST /v1/ai/estimate", { body: { task: "translate", scope, targetLanguage: target } });
-      if (estimate.needsSensitiveConsent && !consent) {
-        setNeedsConsent(true);
-        return;
-      }
-      const res = await account.api.call("POST /v1/ai/tasks", {
-        body: { task: "translate", scope, targetLanguage: target, saveAsDocument: id === "translate-document", ...(consent ? { consentSensitive: true } : {}) },
-      });
-      setAnswer(res);
-    });
-
-  return (
-    <ToolLayout id={id}>
-      {id === "translate-photo" ? (
-        <FileDrop accept="image/jpeg,image/png,image/webp,image/heic" onFiles={([f]) => f && void saveFile(f, f.name)} label={t("tools.translate.dropPhoto")} />
-      ) : (
-        <PdfPicker onPick={([s]) => pickPdf(s)} />
-      )}
-      {docId ? (
-        <div className="tool-options">
-          <p className="tool-source__name">{name}</p>
-          <SelectField
-            label={t("tools.translate.target")}
-            value={target}
-            onChange={(e) => setTarget(e.target.value as Locale)}
-            options={LOCALES.map((l) => ({ value: l, label: localeEndonym(l) }))}
-          />
-          {needsConsent ? <Checkbox label={t("doc.askSensitiveYes")} description={t("doc.askSensitive")} checked={consent} onChange={setConsent} /> : null}
-          <div className="tool-actions">
-            <Button variant="primary" icon="translate" loading={busy} disabled={needsConsent && !consent} onClick={() => void translate()}>
-              {t("tools.translate.run")}
-            </Button>
-          </div>
-        </div>
-      ) : null}
-      <ToolStatus soon={soon} error={error} feature={t(tk(id, "title"))} />
-      {answer ? (
-        <section className="tool-result" aria-label={t("tools.common.result")}>
-          <TextAreaField label={t("tools.common.result")} value={answer.text} readOnly rows={14} />
-          <p className="field-note">
-            {t("ai.disclaimer")} · {t("ai.pagesUsed", { count: answer.pagesUsed })}
-          </p>
-          {answer.documentId ? (
-            <Link className="text-link" to={paths.doc(answer.documentId)}>
-              {t("tools.translate.openSaved")}
-            </Link>
-          ) : null}
-        </section>
-      ) : null}
-    </ToolLayout>
-  );
-}
-
-export const TranslatePhotoTool = () => <TranslateTool id="translate-photo" />;
-export const TranslateDocumentTool = () => <TranslateTool id="translate-document" />;

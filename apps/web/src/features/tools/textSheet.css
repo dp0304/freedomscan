@@ -1,0 +1,194 @@
+/* What was read, as a text to read: a sheet for every page. */
+.text-sheet {
+  display: grid;
+  gap: var(--fs-space-5);
+  width: min(100%, 760px);
+  border-radius: 2px;
+}
+
+.text-sheet__page {
+  min-width: 0;
+  padding: var(--fs-space-8);
+  border-radius: 2px;
+  background: var(--fs-surface);
+  box-shadow: var(--fs-shadow-paper), var(--fs-shadow-md);
+  color: var(--fs-text);
+  font: var(--fs-text-body);
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  tab-size: 6;
+  /* A hundred pages are a hundred sheets. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 900px;
+}
+
+.text-sheet__page > * {
+  margin: 0;
+}
+
+.text-sheet__page > * + * {
+  margin-top: 0.7em;
+}
+
+.text-sheet__page > h2 {
+  font: var(--fs-text-title);
+}
+
+.text-sheet__page > * + h2 {
+  margin-top: 1.2em;
+}
+
+.text-sheet__page > h2 + * {
+  margin-top: 1.2em;
+}
+
+.text-sheet__page > h3 {
+  font: var(--fs-text-headline);
+}
+
+.text-sheet__page > * + h3 {
+  margin-top: 1.5em;
+}
+
+.text-sheet__page > h3 + * {
+  margin-top: 0.3em;
+}
+
+.text-sheet__page > .text-sheet__number {
+  margin: calc(-1 * var(--fs-space-4)) 0 var(--fs-space-5);
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+  text-align: end;
+  user-select: none;
+}
+
+.text-sheet__page > .text-sheet__list + .text-sheet__list {
+  margin-top: 0.2em;
+}
+
+.text-sheet__small {
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}
+
+.sheet-table {
+  overflow-x: auto;
+}
+
+.sheet-table table {
+  min-width: 100%;
+  border-collapse: collapse;
+  color: var(--fs-text);
+  font: var(--fs-text-callout);
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-table :is(td, th) {
+  /* Without what its padding needs. */
+  box-sizing: content-box;
+  padding: var(--fs-space-2) var(--fs-space-3);
+  border: 1px solid var(--fs-border);
+  overflow-wrap: break-word;
+  text-align: start;
+  vertical-align: top;
+  white-space: pre-line;
+}
+
+.sheet-table th {
+  background: var(--fs-bg-secondary);
+  font-weight: 600;
+}
+
+/* Tables by themselves: each one a sheet on the desk. */
+.table-sheets,
+.table-sheet {
+  display: grid;
+  /* As wide as the desk, not as the widest table. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--fs-space-2);
+  margin: 0;
+}
+
+.table-sheets {
+  gap: var(--fs-space-6);
+  align-self: stretch;
+  justify-items: center;
+}
+
+.table-sheet {
+  max-width: 100%;
+}
+
+.table-sheet > figcaption {
+  font: var(--fs-text-footnote);
+  font-weight: 600;
+}
+
+.table-sheet > .sheet-table {
+  width: fit-content;
+  max-width: 100%;
+  max-height: 62dvh;
+  overflow: auto;
+  border-radius: 2px;
+  background: var(--fs-surface);
+  box-shadow: var(--fs-shadow-paper), var(--fs-shadow-md);
+}
+
+/* What is being said. */
+.text-sheet__now {
+  background: color-mix(in srgb, var(--fs-hue-amber-main) 30%, transparent);
+  color: inherit;
+}
+
+mark.text-sheet__now {
+  padding: 0.12em 0;
+  border-radius: 3px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+/* The player lies on the desk, over the foot of the text. */
+.tool-stage > .aloud {
+  position: sticky;
+  bottom: var(--fs-space-5);
+  z-index: 2;
+  width: min(100%, 760px);
+  margin: 0;
+  border: 0;
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-surface);
+  box-shadow: var(--fs-shadow-lg);
+}
+
+.tool-stage > .aloud .aloud__pick {
+  background: var(--fs-bg-secondary);
+  box-shadow: none;
+}
+
+@container panel (max-width: 640px) {
+  .text-sheet__page {
+    padding: var(--fs-space-6) var(--fs-space-5);
+  }
+
+  .text-sheet__page > .text-sheet__number {
+    margin-top: calc(-1 * var(--fs-space-2));
+  }
+
+  .sheet-table table {
+    font: var(--fs-text-footnote);
+  }
+
+  .sheet-table :is(td, th) {
+    padding-inline: 6px;
+  }
+
+  /* One finger moves the page, not a window in it. */
+  .table-sheet > .sheet-table {
+    max-height: none;
+  }
+
+  .tool-stage > .aloud {
+    bottom: var(--fs-space-3);
+  }
+}

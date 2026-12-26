@@ -1,0 +1,295 @@
+/* Pictures on printed sheets (拼圖). Desk and bar are those of the picture tools. */
+
+.collage-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--fs-space-5);
+  width: 100%;
+}
+
+.collage-head {
+  min-height: 24px;
+}
+
+.collage-head p {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-2);
+  margin: 0;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-callout);
+  text-align: center;
+}
+
+.collage-stage > .exam-bar {
+  align-self: center;
+}
+
+/* ------------------------------------------------------------------ the sheets */
+.collage-sheets {
+  display: grid;
+  justify-items: center;
+  gap: var(--fs-space-6);
+  /* One sheet is there as a whole, whatever its shape. */
+  width: min(100%, 820px, max(300px, calc((100dvh - 300px) / var(--aspect))));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.collage-sheets--several {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  align-items: start;
+  width: 100%;
+}
+
+.collage-sheet {
+  position: relative;
+  container-type: inline-size;
+  width: 100%;
+  border-radius: 2px;
+  background: var(--fs-paper);
+  box-shadow: var(--fs-shadow-paper), var(--fs-shadow-md);
+}
+
+/* ------------------------------------------------------------------ the pictures */
+.collage-pic {
+  position: absolute;
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: calc(var(--radius) * var(--mm));
+  background: rgb(16 24 40 / 0.04);
+  container-type: size;
+  cursor: grab;
+  transform-origin: 0 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.collage-pic--hairline::after {
+  position: absolute;
+  inset: 0;
+  border: max(1px, calc(0.2 * var(--mm))) solid #c9ced8;
+  border-radius: inherit;
+  content: "";
+}
+
+.collage-sheet--dark .collage-pic--hairline::after {
+  border-color: #5a6172;
+}
+
+.collage-pic--paper {
+  box-shadow: 0 calc(1 * var(--mm)) calc(3.4 * var(--mm)) rgb(24 30 48 / 0.26);
+}
+
+.collage-pic:hover {
+  outline: 2px solid color-mix(in srgb, var(--fs-primary) 55%, transparent);
+  outline-offset: 1px;
+}
+
+.collage-pic:focus-visible,
+.collage-pic--on,
+.collage-pic--on:hover {
+  z-index: 1;
+  outline: 3px solid var(--fs-primary);
+  outline-offset: 1px;
+}
+
+/* Where the one that is held will lie. */
+.collage-pic--away,
+.collage-pic--away:hover {
+  outline: 2px dashed var(--fs-primary);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--fs-primary) 12%, transparent);
+  box-shadow: none;
+}
+
+.collage-pic--away > .collage-pic__image {
+  opacity: 0.18;
+}
+
+.collage-pic__image,
+.collage-pic__image > canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.collage-pic__image > canvas {
+  object-fit: var(--fit);
+  transform: rotate(var(--turn));
+}
+
+.collage-pic__image--aside > canvas {
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  width: 100cqh;
+  height: 100cqw;
+  transform: translate(-50%, -50%) rotate(var(--turn));
+}
+
+.collage-held {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--fs-paper);
+  box-shadow: var(--fs-shadow-lg);
+  container-type: size;
+  cursor: grabbing;
+  pointer-events: none;
+}
+
+.collage-n {
+  position: absolute;
+  color: #475069;
+  font-weight: 600;
+  font-size: calc(var(--size, 2.9) * var(--mm));
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.collage-n--page {
+  font-weight: 500;
+  opacity: 0.72;
+}
+
+.collage-sheet--dark > .collage-n {
+  color: #f2f3f6;
+}
+
+/* ------------------------------------------------------------------ the panel */
+.layout-tiles {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--fs-space-2);
+}
+
+.layout-tile {
+  display: grid;
+  grid-template-rows: 52px auto;
+  justify-items: center;
+  align-items: center;
+  gap: var(--fs-space-2);
+  padding: var(--fs-space-3) 2px var(--fs-space-2);
+  border: 0;
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-bg);
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-label);
+  text-align: center;
+  cursor: pointer;
+}
+
+.layout-tile:hover {
+  background: var(--fs-surface-hover);
+}
+
+.layout-tile[aria-checked="true"] {
+  background: var(--fs-primary-subtle);
+  box-shadow: inset 0 0 0 1.5px var(--fs-primary);
+  color: var(--fs-text);
+  font-weight: 600;
+}
+
+.layout-tile:focus-visible,
+.paper-color:focus-visible {
+  outline: 2px solid var(--fs-focus);
+  outline-offset: 2px;
+}
+
+.plan-drawing {
+  max-width: 48px;
+  height: 52px;
+  overflow: visible;
+}
+
+.plan-drawing__paper {
+  fill: var(--fs-paper);
+  filter: drop-shadow(0 1px 2px rgb(16 24 40 / 0.22));
+}
+
+.plan-drawing__pic {
+  fill: #b9c2d3;
+}
+
+.layout-tile[aria-checked="true"] .plan-drawing__pic {
+  fill: #2f5bff;
+}
+
+.panel-more > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fs-space-3);
+  min-height: 32px;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-subhead);
+  list-style: none;
+  cursor: pointer;
+}
+
+.panel-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.panel-more > summary:hover {
+  color: var(--fs-text);
+}
+
+.panel-more > summary:focus-visible {
+  border-radius: var(--fs-radius-sm);
+  outline: 2px solid var(--fs-focus);
+  outline-offset: 2px;
+}
+
+.panel-more > summary > .fs-icon {
+  transition: transform var(--fs-duration) var(--fs-ease);
+}
+
+.panel-more[open] > summary > .fs-icon {
+  transform: rotate(180deg);
+}
+
+.panel-more__body {
+  display: grid;
+  gap: var(--fs-space-5);
+  padding-top: var(--fs-space-4);
+}
+
+.paper-colors {
+  display: flex;
+  gap: var(--fs-space-4);
+}
+
+.paper-color {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fs-text) 24%, transparent);
+  cursor: pointer;
+}
+
+.paper-color[aria-checked="true"] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fs-text) 24%, transparent), 0 0 0 2px var(--fs-surface), 0 0 0 4px var(--fs-primary);
+}
+
+.collage-out {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+}

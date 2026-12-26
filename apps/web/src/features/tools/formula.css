@@ -1,0 +1,258 @@
+/* Formulas on the bench: the page is where frames are drawn, the panel has what they say. */
+.fm-bench .tool-bench {
+  grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
+}
+
+.fm-bench .tool-bench > .tool-panel {
+  max-height: max(440px, calc(100dvh - 176px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* A screenshot of one formula is a strip: no desk of half a screen for it. */
+.fm-bench .page-view {
+  min-height: min(38dvh, 320px);
+}
+
+.fm-status {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-2);
+  margin: 0;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-callout);
+}
+
+.fm-all,
+.fm-found,
+.fm-empty {
+  display: grid;
+  gap: var(--fs-space-2);
+}
+
+.fm-found > p,
+.fm-empty > p {
+  margin: 0;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}
+
+.fm-empty {
+  justify-items: center;
+  padding-block: var(--fs-space-6);
+  text-align: center;
+}
+
+.fm-empty > span {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-hue-violet-tint);
+  color: var(--fs-hue-violet-text);
+}
+
+.fm-empty > .fs-btn {
+  margin-top: var(--fs-space-2);
+}
+
+.fm-empty > p:first-of-type {
+  color: var(--fs-text);
+  font: var(--fs-text-headline);
+}
+
+/* (The first part of a panel gets its room above from the desk.) */
+.fm-list {
+  display: grid;
+  gap: var(--fs-space-2);
+  margin: 0;
+  padding-inline-start: 0;
+  list-style: none;
+}
+
+.fm-list > li {
+  min-width: 0;
+}
+
+/* ------------------------------------------------------------------------------ one that isn't open */
+.fm-line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--fs-space-3);
+  width: 100%;
+  min-height: 48px;
+  padding: var(--fs-space-2) var(--fs-space-3);
+  border: 0;
+  border-radius: var(--fs-radius-control);
+  background: transparent;
+  color: var(--fs-text);
+  font: var(--fs-text-callout);
+  text-align: start;
+  cursor: pointer;
+}
+
+.fm-line:hover {
+  background: var(--fs-bg);
+}
+
+.fm-line:focus-visible {
+  outline: none;
+  box-shadow: var(--fs-focus-ring);
+}
+
+.fm-line > svg,
+.fm-doubt svg {
+  flex: none;
+  color: var(--fs-warning);
+}
+
+.fm-n {
+  min-width: 1.4em;
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+  font-variant-numeric: tabular-nums;
+}
+
+.fm-line__state {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-2);
+  color: var(--fs-text-secondary);
+}
+
+/* A long one fades out at the end: it is only there to be recognised. */
+.fm-line .fm-set {
+  overflow: hidden;
+  font-size: 15px;
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+
+/* -------------------------------------------------------------------------------- the one that is open */
+.fm-card {
+  display: grid;
+  gap: var(--fs-space-4);
+  min-width: 0;
+}
+
+/* Paper stays white in the dark. */
+.fm-cut {
+  display: grid;
+  place-items: center;
+  min-height: 72px;
+  overflow: hidden;
+  padding: var(--fs-space-4) var(--fs-space-5);
+  border-radius: var(--fs-radius-sm);
+  background: var(--fs-paper);
+  box-shadow: var(--fs-shadow-paper), var(--fs-shadow-sm);
+}
+
+.fm-cut > img {
+  max-width: 100%;
+  max-height: 104px;
+}
+
+.fm-set {
+  min-width: 0;
+  overflow: auto hidden;
+  color: var(--fs-text);
+  font-size: 20px;
+  scrollbar-width: thin;
+}
+
+.fm-set .katex-display {
+  margin: 0;
+  padding-block: 4px;
+}
+
+.fm-line .katex-display,
+.fm-line .katex-display > .katex {
+  text-align: start;
+}
+
+.fm-open {
+  margin: 0;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-callout);
+  text-align: center;
+}
+
+.fm-doubt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fs-space-2) var(--fs-space-3);
+}
+
+.fm-doubt > p {
+  display: flex;
+  gap: var(--fs-space-2);
+  margin: 0;
+  color: var(--fs-warning);
+  font: var(--fs-text-footnote);
+}
+
+.fm-tex {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 64px;
+  max-height: 220px;
+  padding: 10px 12px;
+  border: 1px solid var(--fs-border-control);
+  border-radius: var(--fs-radius-control);
+  background: var(--fs-surface);
+  color: var(--fs-text);
+  font: 14px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  overflow-wrap: anywhere;
+  resize: vertical;
+  field-sizing: content;
+}
+
+.fm-tex:focus-visible {
+  border-color: var(--fs-primary);
+  outline: none;
+  box-shadow: var(--fs-focus-ring);
+}
+
+.fm-do {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fs-space-2);
+}
+
+.fm-do > .fs-btn--ghost {
+  margin-inline-start: auto;
+}
+
+@media (max-width: 900px) {
+  .fm-bench .tool-bench {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fm-bench .tool-stage {
+    order: -1;
+  }
+
+  .fm-bench .page-view {
+    min-height: 0;
+    max-height: 52dvh;
+  }
+
+  .fm-bench .tool-bench > .tool-panel {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+
+  /* A finger would zoom into the field otherwise. */
+  .fm-tex {
+    font-size: 16px;
+  }
+
+  /* All three in one row, in English too. */
+  .fm-do > .fs-btn:not(.fs-btn--ghost) {
+    padding-inline: var(--fs-space-4);
+  }
+}

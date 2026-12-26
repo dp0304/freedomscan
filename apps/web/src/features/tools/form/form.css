@@ -1,0 +1,551 @@
+/* A form on the bench. The paper stays white in the dark, and so does everything that lies on it: colours of its own. */
+.form-pages {
+  --ink: #12329b;
+  --mark: 46 91 255;
+}
+
+.form-pages > li {
+  position: relative;
+}
+
+/* What is offered below the last line of a page reaches over the next one. */
+.form-pages > li:focus-within {
+  z-index: 2;
+}
+
+.form-pages .sheet {
+  overflow: visible;
+}
+
+.form-pages .sheet > img {
+  border-radius: 2px;
+}
+
+/* A light goes down the page while it is looked at. */
+.form-pages > li[data-looking] .sheet::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 2px;
+  background: linear-gradient(rgb(var(--mark) / 0), rgb(var(--mark) / 0.13) 92%, rgb(var(--mark) / 0.5) 99%, rgb(var(--mark) / 0)) 0 -60% / 100% 38% no-repeat;
+  animation: form-look 1.8s ease-in-out infinite;
+  animation-delay: calc((var(--n) - 1) * 160ms);
+  pointer-events: none;
+}
+
+@keyframes form-look {
+  to {
+    background-position-y: 160%;
+  }
+}
+
+.form-ground {
+  position: absolute;
+  inset: 0;
+  cursor: text;
+}
+
+.form-paint {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- blanks */
+.blank {
+  --fill: rgb(var(--mark) / 0.09);
+  --fill-hover: rgb(var(--mark) / 0.17);
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 2px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px rgb(var(--mark) / 0.24);
+  color: transparent;
+  caret-color: var(--ink);
+  color-scheme: light;
+  font-family: var(--fs-font);
+  letter-spacing: 0;
+  white-space: pre;
+  resize: none;
+  appearance: none;
+  animation: blank-in 320ms var(--fs-ease);
+  transition: background-color var(--fs-duration-micro) var(--fs-ease);
+}
+
+@keyframes blank-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.blank:hover {
+  background: var(--fill-hover);
+}
+
+.blank[data-state="done"] {
+  --fill: rgb(18 166 113 / 0.07);
+  --fill-hover: rgb(18 166 113 / 0.14);
+  box-shadow: none;
+}
+
+/* Less sure than the others: look here. */
+.blank[data-state="look"] {
+  --fill: rgb(247 154 11 / 0.18);
+  --fill-hover: rgb(247 154 11 / 0.28);
+  box-shadow: inset 0 0 0 1px rgb(194 100 6 / 0.65);
+}
+
+.blank:focus,
+.blank:focus:hover {
+  --fill: #fff;
+  z-index: 1;
+  outline: 2px solid rgb(var(--mark));
+  outline-offset: 1px;
+  background: var(--fill);
+  box-shadow: none;
+  color: var(--ink);
+}
+
+/* What stands in small cells is painted, a letter in each. */
+.blank--cells:focus,
+.blank--cells:focus:hover {
+  --fill: rgb(var(--mark) / 0.05);
+  color: transparent;
+  caret-color: transparent;
+}
+
+.blank-cell {
+  position: absolute;
+  border-radius: 2px;
+  background: rgb(var(--mark) / 0.2);
+  pointer-events: none;
+  animation: blank-caret 1.1s steps(1) infinite;
+}
+
+@keyframes blank-caret {
+  50% {
+    background: rgb(var(--mark) / 0.06);
+  }
+}
+
+.blank-date {
+  display: contents;
+}
+
+.blank--rows {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.blank--tick,
+.blank--list,
+.blank--sign {
+  cursor: pointer;
+}
+
+/* The words of a box belong to it. */
+.blank-words {
+  position: absolute;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.blank-words:hover {
+  background: rgb(var(--mark) / 0.09);
+}
+
+.blank--tick:focus,
+.blank--sign:focus,
+.blank--tick:focus:hover,
+.blank--sign:focus:hover {
+  --fill: rgb(var(--mark) / 0.09);
+}
+
+.blank--list,
+.blank--list:hover {
+  background: var(--fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232e5bff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9.5 6 6 6-6'/%3E%3C/svg%3E") right 2px center / 1.4cqw no-repeat;
+}
+
+.blank--list option {
+  color: #111827;
+}
+
+.blank--sign {
+  display: grid;
+  place-items: center;
+  box-shadow: none;
+  outline: 1.5px dashed rgb(var(--mark) / 0.55);
+  color: #1e43d6;
+  font-size: clamp(9px, 1.7cqw, 14px);
+  line-height: 1.2;
+}
+
+.blank--sign > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.blank--sign:focus {
+  outline: 2px solid rgb(var(--mark));
+}
+
+.blank--sign[data-state="done"] {
+  outline: none;
+}
+
+/* ---------------------------------------------------------------- below the blank somebody is at */
+.blank-help-line {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  pointer-events: none;
+}
+
+.blank-help {
+  display: grid;
+  flex: none;
+  justify-items: start;
+  gap: 6px;
+  max-width: min(400px, 100%);
+  padding: 6px;
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-elevated);
+  box-shadow: var(--fs-shadow-lg);
+  color: var(--fs-text);
+  font: var(--fs-text-footnote);
+  pointer-events: auto;
+  scroll-margin: var(--fs-space-5);
+  animation: blank-in 160ms var(--fs-ease);
+}
+
+.blank-help__doubt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px 0;
+  color: var(--fs-warning);
+}
+
+.blank-help__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.blank-help__chip,
+.blank-help__tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--fs-radius-full);
+  background: var(--fs-primary-subtle);
+  color: var(--fs-primary-text);
+  font: var(--fs-text-subhead);
+  cursor: pointer;
+}
+
+.blank-help__chip > span {
+  max-width: 270px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.blank-help__chip:hover {
+  background: var(--fs-primary-subtle-strong);
+}
+
+.blank-help__tool {
+  padding: 0;
+  border-radius: var(--fs-radius-sm);
+  background: transparent;
+  color: var(--fs-text-secondary);
+}
+
+.blank-help__tool:hover {
+  background: var(--fs-bg-secondary);
+  color: var(--fs-text);
+}
+
+.blank-help__chip:focus-visible,
+.blank-help__tool:focus-visible {
+  outline: 2px solid var(--fs-focus);
+  outline-offset: 1px;
+}
+
+.blank-help__grip {
+  cursor: grab;
+  touch-action: none;
+}
+
+.blank-help__grip:active {
+  cursor: grabbing;
+}
+
+/* The browser's own calendar opens from here. */
+.blank-help__day {
+  position: relative;
+  display: inline-flex;
+}
+
+.blank-help__day > input {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- the panel beside it */
+.form-state {
+  display: grid;
+  gap: var(--fs-space-3);
+}
+
+.form-state h2,
+.form-cards h3,
+.form-doubts h3 {
+  margin: 0;
+  color: var(--fs-text);
+  font: var(--fs-text-subhead);
+}
+
+.form-state h2 {
+  font: var(--fs-text-headline);
+  font-variant-numeric: tabular-nums;
+}
+
+.form-state__looking {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-2);
+  margin: 0;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}
+
+.form-state__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fs-space-3);
+  min-height: 32px;
+}
+
+.form-state__row > .fs-btn {
+  flex: none;
+  margin-right: calc(-1 * var(--fs-space-3));
+}
+
+.form-state__bar {
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--fs-bg-secondary);
+}
+
+.form-state__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--hue-main, var(--fs-primary));
+  transition: width 420ms var(--fs-ease);
+}
+
+.form-state__hint {
+  margin: 0;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}
+
+.form-cards {
+  display: grid;
+  gap: var(--fs-space-3);
+}
+
+.form-persons {
+  display: grid;
+  gap: var(--fs-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.form-person {
+  display: grid;
+  grid-template: "face name" auto "face who" auto / auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--fs-space-3);
+  width: 100%;
+  padding: var(--fs-space-3);
+  border: 0;
+  border-radius: var(--fs-radius-md);
+  background: var(--hue-tint);
+  color: var(--fs-text);
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--fs-duration-micro) var(--fs-ease);
+}
+
+.form-person:hover {
+  background: var(--hue-tint2);
+}
+
+.form-person:focus-visible {
+  outline: 2px solid var(--fs-focus);
+  outline-offset: 2px;
+}
+
+.form-person[data-used] {
+  box-shadow: inset 0 0 0 1.5px var(--hue-main);
+}
+
+.form-person > .card-face {
+  grid-area: face;
+}
+
+.form-person__name {
+  grid-area: name;
+  overflow: hidden;
+  font: var(--fs-text-subhead);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.form-person__who {
+  grid-area: who;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}
+
+.form-missing {
+  display: grid;
+  justify-items: start;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}
+
+.form-missing > p {
+  margin: 0;
+}
+
+.form-missing > .fs-btn {
+  margin-left: calc(-1 * var(--fs-space-3));
+}
+
+.form-doubts {
+  display: grid;
+  gap: var(--fs-space-2);
+  padding: var(--fs-space-4) var(--fs-space-4) var(--fs-space-2);
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-warning-bg);
+}
+
+.form-doubts h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fs-warning);
+}
+
+.form-doubts ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.form-doubts button {
+  display: grid;
+  width: 100%;
+  padding: 6px 0;
+  border: 0;
+  border-radius: var(--fs-radius-xs);
+  background: none;
+  color: var(--fs-text);
+  font: var(--fs-text-subhead);
+  text-align: start;
+  cursor: pointer;
+}
+
+.form-doubts button:hover > span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.form-doubts button:focus-visible {
+  outline: 2px solid var(--fs-focus);
+}
+
+.form-doubts small {
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}
+
+.form-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-1);
+  margin-inline: calc(-1 * var(--fs-space-2));
+}
+
+.blank-list__page {
+  margin: var(--fs-space-2) 0 0;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}
+
+.sign-form {
+  display: grid;
+  gap: var(--fs-space-4);
+}
+
+.sign-form__last {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-4);
+  padding: var(--fs-space-3) var(--fs-space-4);
+  border: 0;
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-primary-subtle);
+  color: var(--fs-primary-text);
+  font: var(--fs-text-subhead);
+  cursor: pointer;
+}
+
+.sign-form__last:hover {
+  background: var(--fs-primary-subtle-strong);
+}
+
+.sign-form__last > img {
+  max-width: 140px;
+  height: 40px;
+  padding: 4px 8px;
+  border-radius: var(--fs-radius-xs);
+  background: var(--fs-paper);
+  object-fit: contain;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .form-pages > li[data-looking] .sheet::after,
+  .blank-cell {
+    animation: none;
+  }
+}

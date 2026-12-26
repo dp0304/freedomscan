@@ -1,0 +1,33 @@
+/* What the bar below a page (.exam-bar, app.css) says besides its buttons. */
+.stage-bar--wide {
+  width: min(100%, 480px);
+}
+
+.stage-bar--wide > .exam-bar__row:not(:first-child) {
+  padding-top: var(--fs-space-2);
+}
+
+.stage-ask {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: var(--fs-space-4);
+  padding: var(--fs-space-4);
+}
+
+.stage-ask__do {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: var(--fs-space-3);
+}
+
+.stage-ask__do > .fs-btn--primary {
+  flex: 1;
+}
+
+.stage-loading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--fs-space-5);
+  padding: var(--fs-space-3) var(--fs-space-4);
+}

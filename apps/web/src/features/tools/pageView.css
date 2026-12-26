@@ -1,0 +1,172 @@
+/* A page to look things up on. Paper stays white in the dark. */
+.page-view {
+  position: relative;
+  align-self: stretch;
+  width: 100%;
+  min-height: min(56dvh, 520px);
+  max-height: max(300px, calc(100dvh - 250px));
+  overflow: hidden;
+  border-radius: var(--fs-radius-sm);
+  aspect-ratio: var(--aspect);
+  cursor: zoom-in;
+  user-select: none;
+}
+
+.page-view--near {
+  cursor: grab;
+  touch-action: none;
+}
+
+.page-view--draw {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.page-view--over {
+  cursor: pointer;
+}
+
+.page-view--moving {
+  cursor: grabbing;
+}
+
+.page-view__paper {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--fs-paper);
+  box-shadow: var(--fs-shadow-paper), var(--fs-shadow-md);
+  transform-origin: 0 0;
+  transition: transform 340ms var(--fs-ease);
+}
+
+.page-view--moving > .page-view__paper {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-view__paper {
+    transition: none;
+  }
+}
+
+.page-view__paper > img,
+.page-strip__paper > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.page-thumb {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 52px;
+}
+
+/* As large as fits, whatever its shape: a till receipt is a ribbon. */
+.page-thumb__paper {
+  position: relative;
+  width: min(100%, max(18px, 52px * var(--aspect)));
+  max-height: 100%;
+  overflow: hidden;
+  border-radius: 2px;
+  aspect-ratio: var(--aspect);
+  background: var(--fs-paper);
+  box-shadow: var(--fs-shadow-paper);
+}
+
+.page-thumb__paper > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.page-thumb .page-lines {
+  gap: 4px;
+}
+
+.page-thumb .page-lines > i {
+  height: 2px;
+}
+
+.page-lines {
+  position: absolute;
+  inset: 12% 12% auto;
+  display: grid;
+  gap: 5cqh;
+}
+
+.page-lines > i {
+  height: 6px;
+  max-height: 0.6em;
+  border-radius: 3px;
+  background: var(--fs-hue-ink-soft);
+  opacity: 0.45;
+}
+
+.page-marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.page-mark {
+  fill: var(--fs-hue-cobalt-main);
+  fill-opacity: 0.09;
+  vector-effect: non-scaling-stroke;
+}
+
+.page-mark--doubt {
+  fill: var(--fs-hue-amber-main);
+  fill-opacity: 0.22;
+}
+
+/* There to be taken: an outline, and nothing on the page is covered. */
+.page-mark--faint {
+  fill-opacity: 0.05;
+  stroke: var(--fs-hue-cobalt-main);
+  stroke-dasharray: 5 4;
+  stroke-width: calc(1.25px / var(--zoom, 1));
+}
+
+.page-mark--over {
+  fill-opacity: 0.2;
+}
+
+.page-mark--chosen {
+  fill-opacity: 0.06;
+  stroke: var(--fs-hue-cobalt-main);
+  /* The whole drawing is enlarged with the page, its lines are not. */
+  stroke-width: calc(2px / var(--zoom, 1));
+}
+
+.page-mark--chosen.page-mark--doubt {
+  stroke: var(--fs-hue-amber-main);
+}
+
+.page-strip {
+  position: relative;
+  overflow: auto hidden;
+  border-radius: var(--fs-radius-sm);
+  background: var(--fs-paper);
+  box-shadow: var(--fs-shadow-paper);
+}
+
+.page-strip__paper {
+  position: relative;
+}
+
+.page-strip__row {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-block: 2px solid var(--fs-hue-cobalt-main);
+  background: color-mix(in srgb, var(--fs-hue-cobalt-main) 6%, transparent);
+}

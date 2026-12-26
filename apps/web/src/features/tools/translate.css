@@ -1,0 +1,235 @@
+/* Photos and PDFs in another language. The page, its light and the bar below it are those of the exam papers (app.css). */
+
+/* ------------------------------------------------------------------ from … into … */
+.tl-tongues {
+  position: relative;
+  display: grid;
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-bg);
+}
+
+.tl-tongue {
+  position: relative;
+  display: grid;
+  gap: 1px;
+  padding: var(--fs-space-3) 56px var(--fs-space-3) var(--fs-space-4);
+  border-radius: var(--fs-radius-md);
+  cursor: pointer;
+}
+
+.tl-tongue + .tl-tongue::before {
+  position: absolute;
+  top: 0;
+  right: var(--fs-space-4);
+  left: var(--fs-space-4);
+  height: 1px;
+  background: var(--fs-border-strong);
+  content: "";
+}
+
+.tl-tongue__label {
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-label);
+}
+
+.tl-tongue__name {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-1);
+  min-width: 0;
+  font: var(--fs-text-subhead);
+  font-weight: 600;
+}
+
+.tl-tongue__name > .fs-icon {
+  flex: none;
+  color: var(--fs-text-tertiary);
+}
+
+.tl-tongue > select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px;
+}
+
+.tl-tongue:has(select:focus-visible) {
+  outline: 2px solid var(--fs-primary);
+  outline-offset: -2px;
+}
+
+.tl-tongues > .fs-btn {
+  position: absolute;
+  top: 50%;
+  right: var(--fs-space-4);
+  border-radius: 50%;
+  transform: translateY(-50%);
+}
+
+/* ------------------------------------------------------------------ the page */
+.exam-stage.tl-stage {
+  width: min(100%, 860px);
+}
+
+.tl-paper--over {
+  cursor: pointer;
+}
+
+.tl-marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.tl-marks path {
+  fill: var(--fs-hue-cobalt-main);
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.tl-marks__known {
+  fill-opacity: 0.14;
+}
+
+.tl-marks__over {
+  fill-opacity: 0.08;
+}
+
+.tl-marks__chosen {
+  fill-opacity: 0.1;
+  stroke: var(--fs-hue-cobalt-main);
+  stroke-opacity: 0.7;
+}
+
+/* ------------------------------------------------------------------ one passage, in the bar */
+.tl-piece {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--fs-space-3);
+  padding: var(--fs-space-3) var(--fs-space-2) var(--fs-space-3) var(--fs-space-4);
+}
+
+.tl-piece__text {
+  display: grid;
+  align-content: start;
+  gap: var(--fs-space-2);
+  max-height: 34dvh;
+  overflow-y: auto;
+}
+
+.tl-piece__text > p {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.tl-piece__to {
+  font: var(--fs-text-callout);
+  font-weight: 500;
+}
+
+.tl-piece__from {
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}
+
+.tl-piece__do {
+  display: grid;
+  align-content: start;
+}
+
+/* ------------------------------------------------------------------ side by side */
+.tl-pairs {
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-surface);
+  box-shadow: var(--fs-shadow-sm);
+}
+
+.tl-pairs > ul {
+  margin: 0;
+  padding: 0 0 var(--fs-space-3);
+  list-style: none;
+}
+
+.tl-pairs__head,
+.tl-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px;
+  gap: var(--fs-space-2) var(--fs-space-6);
+  padding: var(--fs-space-4) var(--fs-space-4) var(--fs-space-4) var(--fs-space-6);
+}
+
+.tl-pairs__head {
+  padding-block: var(--fs-space-4) var(--fs-space-3);
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-label);
+}
+
+.tl-pair {
+  position: relative;
+  align-items: start;
+}
+
+.tl-pair::before {
+  position: absolute;
+  top: 0;
+  right: var(--fs-space-6);
+  left: var(--fs-space-6);
+  height: 1px;
+  background: var(--fs-border);
+  content: "";
+}
+
+.tl-pair > p {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.tl-pair__from {
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-callout);
+}
+
+.tl-pair__to {
+  font: var(--fs-text-callout);
+  font-weight: 500;
+}
+
+.tl-pair--title > .tl-pair__to {
+  font-weight: 700;
+}
+
+.tl-pair > .fs-btn {
+  margin: -5px 0;
+  color: var(--fs-text-tertiary);
+}
+
+@container panel (max-width: 640px) {
+  .tl-pairs__head {
+    display: none;
+  }
+
+  /* One below the other, the new words first: that is what somebody on the road wants to read. */
+  .tl-pair {
+    grid-template-columns: minmax(0, 1fr) 32px;
+    padding-left: var(--fs-space-5);
+  }
+
+  .tl-pair:first-child::before {
+    display: none;
+  }
+
+  .tl-pair__from {
+    grid-row: 2;
+    font: var(--fs-text-footnote);
+  }
+
+  .tl-pair__to {
+    grid-row: 1;
+  }
+}

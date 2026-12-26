@@ -1,0 +1,441 @@
+/* The mistake book: today, the question that is due, and all of them as cards. */
+.mb-book {
+  display: grid;
+  gap: var(--fs-space-7);
+}
+
+.mb-add {
+  display: grid;
+  justify-items: start;
+  gap: var(--fs-space-3);
+}
+
+.mb-add > .pdf-picker {
+  width: 100%;
+}
+
+/* ---------------------------------------------------------------- today and the days after it */
+.mb-today {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fs-space-5) var(--fs-space-8);
+  padding: var(--fs-space-5) var(--fs-space-6);
+  border-radius: var(--fs-radius-lg);
+  background: linear-gradient(150deg, var(--hue-tint), var(--hue-tint2));
+}
+
+.mb-today__text {
+  display: grid;
+  gap: var(--fs-space-1);
+  min-width: 0;
+}
+
+.mb-today__title {
+  color: var(--fs-text);
+  font: var(--fs-text-title);
+  letter-spacing: var(--fs-tracking);
+}
+
+.mb-today__text > p {
+  margin: 0;
+  color: var(--hue-text);
+  font: var(--fs-text-callout);
+  font-variant-numeric: tabular-nums;
+}
+
+.mb-week {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(7, 44px);
+  align-items: end;
+}
+
+.mb-week__day {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  font: var(--fs-text-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.mb-week__bar {
+  width: 22px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--hue-main) 45%, transparent);
+}
+
+.mb-week__day:first-child > .mb-week__bar {
+  background: var(--hue-main);
+}
+
+.mb-week__day--none > .mb-week__bar {
+  background: color-mix(in srgb, var(--hue-main) 18%, transparent);
+}
+
+.mb-week__day--none > .mb-week__n {
+  visibility: hidden;
+}
+
+.mb-week__name {
+  color: var(--fs-text-secondary);
+}
+
+.mb-week__day:first-child > .mb-week__name {
+  color: var(--fs-text);
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------- the question that is due */
+.tool-bench.mb-review > .tool-stage {
+  justify-content: center;
+  min-height: 300px;
+}
+
+/* The size it has on paper, half as large again: as one reads it at a desk. */
+.mb-question {
+  display: grid;
+  place-items: center;
+  width: 100%;
+}
+
+.mb-question > .mb-cut {
+  max-width: 100%;
+  padding: var(--fs-space-4) var(--fs-space-5);
+  border-radius: 2px;
+  background: var(--fs-paper);
+  box-shadow: var(--fs-shadow-paper), var(--fs-shadow-md);
+}
+
+.mb-question img {
+  display: block;
+  width: calc(var(--points) * 1.5px);
+  max-width: 100%;
+  max-height: max(320px, calc(100dvh - 340px));
+  object-fit: contain;
+}
+
+.mb-later {
+  margin-inline-start: var(--fs-space-2);
+  font-weight: 400;
+  opacity: 0.8;
+}
+
+.mb-answer {
+  display: grid;
+  gap: var(--fs-space-2);
+  padding: var(--fs-space-4);
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-success-bg);
+  font: var(--fs-text-callout);
+  overflow-wrap: anywhere;
+}
+
+.mb-answer > p {
+  margin: 0;
+  white-space: pre-line;
+}
+
+.mb-answer > .mb-answer__is {
+  font: var(--fs-text-title);
+}
+
+.mb-about {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--fs-space-1);
+  font: var(--fs-text-callout);
+}
+
+.mb-about__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fs-space-3);
+  width: 100%;
+}
+
+.mb-about p {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mb-about__subject {
+  font: var(--fs-text-title);
+}
+
+.mb-about__more {
+  color: var(--fs-text-secondary);
+}
+
+.mb-about > .text-link {
+  margin-top: var(--fs-space-2);
+}
+
+/* ---------------------------------------------------------------- all of them */
+.mb-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fs-space-3) var(--fs-space-5);
+  margin-bottom: var(--fs-space-5);
+}
+
+.mb-head > .fs-btn {
+  margin-inline-start: auto;
+}
+
+.mb-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fs-space-2);
+}
+
+.mb-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+  gap: var(--fs-space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* (not clipped itself: the menu's list has to get out) */
+.mb-card {
+  position: relative;
+}
+
+.mb-card__link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--fs-border);
+  border-radius: var(--fs-radius-lg);
+  background: var(--fs-surface);
+  color: var(--fs-text);
+  text-decoration: none;
+  transition:
+    border-color var(--fs-duration-micro) var(--fs-ease),
+    box-shadow var(--fs-duration-micro) var(--fs-ease);
+}
+
+.mb-card:hover > .mb-card__link {
+  border-color: var(--fs-border-strong);
+  box-shadow: var(--fs-shadow-md);
+}
+
+/* A finger finds it in the foot, always and as large as it needs. */
+.mb-card__more {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  z-index: 2;
+  display: flex;
+}
+
+.mb-card__more .fs-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: calc(var(--fs-radius-lg) - 2px); /* (it lies in the corner of the card) */
+}
+
+/* With a mouse it is on the paper like the buttons of a document's card, and like them there when it is wanted. */
+@media (hover: hover) {
+  .mb-card__more {
+    inset: var(--fs-space-2) var(--fs-space-2) auto auto;
+    padding: 2px;
+    border-radius: var(--fs-radius-sm);
+    background: var(--fs-elevated);
+    box-shadow: var(--fs-shadow-md);
+    opacity: 0;
+    transition: opacity var(--fs-duration-micro) var(--fs-ease);
+  }
+
+  .mb-card__more .fs-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: var(--fs-radius-xs);
+  }
+
+  .mb-card:hover > .mb-card__more,
+  .mb-card:focus-within > .mb-card__more,
+  .mb-card__more:has([aria-expanded="true"]) {
+    opacity: 1;
+  }
+}
+
+/* Large enough to read: the start of a question says which one it is, and the rest of a long one runs out at the edge. */
+.mb-card__paper {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  height: 140px;
+  background: var(--fs-paper);
+}
+
+.mb-card__paper > .mb-cut {
+  display: grid;
+  align-content: safe center;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--fs-space-2) 0 0 var(--fs-space-3);
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent), linear-gradient(#000 calc(100% - 28px), transparent);
+  mask-composite: intersect;
+}
+
+.mb-card__paper img {
+  display: block;
+  width: calc(var(--points) * 1.1px);
+  max-width: none;
+}
+
+.mb-gone {
+  place-self: center;
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+}
+
+.mb-card__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-3);
+  min-height: 46px;
+  padding: 0 var(--fs-space-4);
+  border-top: 1px solid var(--fs-border);
+}
+
+@media not (hover: hover) {
+  .mb-card__foot {
+    padding-inline-end: 48px;
+  }
+}
+
+.mb-card__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font: var(--fs-text-callout);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mb-card__name > strong {
+  font-weight: 600;
+}
+
+.mb-steps {
+  display: flex;
+  flex: none;
+  gap: 3px;
+}
+
+.mb-steps > i {
+  width: 9px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--fs-border-strong);
+}
+
+.mb-steps > .mb-steps__done {
+  background: var(--fs-success);
+}
+
+.mb-card__next {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+  font-variant-numeric: tabular-nums;
+}
+
+.mb-card__next--due {
+  color: var(--hue-text);
+  font-weight: 600;
+}
+
+.mb-card__next--known {
+  color: var(--fs-success);
+}
+
+/* ---------------------------------------------------------------- more questions */
+.mb-form {
+  display: grid;
+  gap: var(--fs-space-4);
+}
+
+.mb-sheet {
+  display: grid;
+  gap: var(--fs-space-4);
+  width: 100%;
+  scroll-margin: 72px 0 var(--fs-space-4);
+}
+
+.mb-mark {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-2);
+  margin: 0;
+  padding: var(--fs-space-3);
+  border-radius: var(--fs-radius-md);
+  background: var(--hue-tint);
+  color: var(--hue-text);
+  font: var(--fs-text-callout);
+}
+
+.mb-mark > .fs-icon {
+  flex: none;
+}
+
+.mb-mark--done {
+  background: var(--fs-success-bg);
+  color: var(--fs-success);
+}
+
+/* On the paper: what is in the book already. One can still draw over it. */
+.mb-taken {
+  position: absolute;
+  display: grid;
+  place-items: start end;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--fs-success) 10%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fs-success) 55%, transparent);
+  pointer-events: none;
+}
+
+.mb-taken > .fs-icon {
+  box-sizing: content-box;
+  padding: 3px;
+  border-radius: 0 4px;
+  background: var(--fs-success);
+  color: var(--fs-paper);
+}
+
+@container panel (max-width: 900px) {
+  /* The question first, then the answer; and first the frame, then what it is about. */
+  .tool-bench.mb-review > .tool-stage,
+  .tool-bench:has(.mb-form) > .tool-stage {
+    order: -1;
+    min-height: 0;
+  }
+}
+
+@container panel (max-width: 640px) {
+  .mb-chips {
+    order: 1;
+    width: 100%;
+  }
+
+  .mb-today {
+    flex-direction: column;
+    align-items: stretch;
+    padding: var(--fs-space-5);
+  }
+
+  .mb-week {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+}

@@ -1,0 +1,497 @@
+/* Tools that work on a page or photo as a picture. The desk, the bar and the ring of the brush are those of the exam papers (app.css). */
+
+/* ------------------------------------------------------------------ the picture, enlarged within its frame */
+.board {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--fs-paper);
+  box-shadow: var(--fs-shadow-paper), var(--fs-shadow-md);
+}
+
+.board--large {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.board--opening,
+.board--failed {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--fs-space-3);
+  aspect-ratio: 1 / 1.414;
+  margin: 0;
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+}
+
+.board--failed {
+  flex-direction: column;
+}
+
+.board__sheet {
+  position: relative;
+}
+
+.board__canvas,
+.board__canvas > canvas,
+.board__marks {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* One finger paints, two move the page. */
+.board__marks {
+  touch-action: pinch-zoom;
+}
+
+.board__marks--brush {
+  cursor: none;
+}
+
+.board__marks--box {
+  cursor: crosshair;
+}
+
+.board__stroke {
+  fill: none;
+  stroke: var(--fs-primary);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-opacity: 0.35;
+}
+
+.board__dab {
+  fill: var(--fs-primary);
+  fill-opacity: 0.35;
+}
+
+.board__box {
+  fill: var(--fs-primary);
+  fill-opacity: 0.12;
+  stroke: var(--fs-primary);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+
+.board-zoom__n {
+  min-width: 48px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--fs-radius-sm);
+  background: none;
+  color: var(--fs-text);
+  font: var(--fs-text-footnote);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.board-zoom__n:hover:enabled {
+  background: var(--fs-surface-hover);
+}
+
+.board-zoom__n:disabled {
+  color: var(--fs-text-tertiary);
+  cursor: default;
+}
+
+/* ------------------------------------------------------------------ what the panel says about it */
+.board-note {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-2);
+  margin: 0;
+  font: var(--fs-text-footnote);
+}
+
+.board-note--done > .fs-icon {
+  color: var(--fs-success);
+}
+
+.board-note--missed > .fs-icon {
+  color: var(--fs-warning);
+}
+
+.board-compare {
+  justify-self: start;
+  background: var(--fs-bg);
+  box-shadow: none;
+}
+
+/* ------------------------------------------------------------------ places on a page (P 圖檢測) */
+/* Paper is white in both themes: what is drawn on it keeps the colours made for light ground. */
+.board {
+  --mark-strong: #d1281c;
+  --mark-weak: #b54708;
+}
+
+.spot,
+.spot-n {
+  --mark: var(--mark-weak);
+
+  position: absolute;
+  cursor: pointer;
+  transition: opacity var(--fs-duration) var(--fs-ease);
+}
+
+.spot--strong {
+  --mark: var(--mark-strong);
+}
+
+.spot {
+  box-sizing: content-box;
+  margin: -5px;
+  padding: 3px;
+  border: 2px solid var(--mark);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--mark) 6%, transparent);
+}
+
+.spot--twin {
+  border-style: dashed;
+}
+
+.spot--on {
+  outline: 1.5px solid var(--mark);
+  outline-offset: -1px;
+  background: color-mix(in srgb, var(--mark) 14%, transparent);
+}
+
+.spot--quiet {
+  opacity: 0.55;
+}
+
+.spot--bare {
+  background: none;
+}
+
+.spot-n {
+  top: clamp(1px, calc(var(--y) - 19px), calc(100% - 23px));
+  left: clamp(1px, calc(var(--x) - 19px), calc(100% - 23px));
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--mark);
+  box-shadow: 0 0 0 1.5px #fff;
+  color: #fff;
+  font-weight: 700;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.spot-n.spot--on {
+  z-index: 1;
+  opacity: 1;
+  outline: none;
+  background: var(--mark);
+}
+
+.board__heat {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* A light goes down the page while it is looked at. */
+.board__light {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.board__light::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(transparent calc(50% - 90px), var(--fs-primary-subtle) calc(50% - 2px), var(--fs-primary) calc(50% - 2px), var(--fs-primary) 50%, transparent 50%);
+  opacity: 0.55;
+  content: "";
+  animation: exam-light 1.8s var(--fs-ease) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board__light::after {
+    display: none;
+  }
+}
+
+/* The answer in short, where the panel with the long one lies below the page. */
+.stage-verdict {
+  display: none;
+  align-items: center;
+  gap: var(--fs-space-2);
+  min-height: 44px;
+  padding: 0 var(--fs-space-4);
+  border: 0;
+  border-radius: var(--fs-radius-md);
+  background: var(--hue-tint);
+  color: var(--hue-text);
+  font: var(--fs-text-subhead);
+  text-align: start;
+  cursor: pointer;
+}
+
+@container panel (max-width: 900px) {
+  .stage-verdict {
+    display: flex;
+  }
+
+  .verdict {
+    scroll-margin-top: 76px;
+  }
+}
+
+/* ------------------------------------------------------------------ what was found, in the panel */
+.verdict {
+  display: grid;
+  gap: var(--fs-space-4);
+}
+
+.verdict__head {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: var(--fs-space-4);
+  align-items: start;
+}
+
+.verdict__tile {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--fs-radius-md);
+  background: var(--hue-tint);
+  color: var(--hue-text);
+}
+
+.verdict__text {
+  display: grid;
+  align-content: center;
+  gap: var(--fs-space-1);
+  min-height: 44px;
+}
+
+.verdict__title {
+  margin: 0;
+  font: var(--fs-text-headline);
+}
+
+.verdict__text > p,
+.verdict__more > p {
+  margin: 0;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}
+
+.verdict__progress,
+.verdict__more {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--fs-space-3);
+}
+
+/* The headline says it already. */
+.verdict__progress--bare .fs-progress__top {
+  display: none;
+}
+
+.finds {
+  display: grid;
+  gap: var(--fs-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.finds__page {
+  padding-top: var(--fs-space-2);
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+}
+
+.find {
+  border: 1px solid var(--fs-border);
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-surface);
+  overflow: hidden;
+}
+
+.find--on {
+  border-color: transparent;
+  background: var(--fs-bg);
+}
+
+.find__head {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto 18px;
+  align-items: center;
+  gap: var(--fs-space-3);
+  width: 100%;
+  min-height: 60px;
+  padding: var(--fs-space-2) var(--fs-space-3);
+  border: 0;
+  background: none;
+  color: var(--fs-text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.find--on > .find__head {
+  grid-template-columns: 22px minmax(0, 1fr) 18px;
+  min-height: 48px;
+}
+
+.find__head:hover {
+  background: var(--fs-surface-hover);
+}
+
+.find__head:focus-visible {
+  outline: 2px solid var(--fs-focus);
+  outline-offset: -2px;
+}
+
+.find__head > .fs-icon {
+  color: var(--fs-text-tertiary);
+}
+
+.find__n {
+  display: grid;
+  place-items: center;
+  height: 22px;
+  border-radius: 11px;
+  background: #b54708;
+  color: #fff;
+  font-weight: 700;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.find__n--strong {
+  background: #d1281c;
+}
+
+.find__text {
+  display: grid;
+  gap: 2px;
+}
+
+.find__why {
+  font: var(--fs-text-subhead);
+}
+
+.find__words {
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.find__near {
+  width: 56px;
+  height: 42px;
+  border-radius: var(--fs-radius-sm);
+  background: var(--fs-paper);
+  box-shadow: var(--fs-shadow-paper);
+  object-fit: cover;
+}
+
+.find__more {
+  display: grid;
+  gap: var(--fs-space-3);
+  padding: 0 var(--fs-space-3) var(--fs-space-4);
+  font: var(--fs-text-callout);
+}
+
+.find__more > p {
+  margin: 0;
+}
+
+.find__wide {
+  display: block;
+  width: 100%;
+  border-radius: var(--fs-radius-sm);
+  background: var(--fs-paper);
+  box-shadow: var(--fs-shadow-paper);
+}
+
+.find__was {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--fs-space-1) var(--fs-space-4);
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.find__was > dt {
+  color: var(--fs-text-tertiary);
+}
+
+.find__was > dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.find__was > .find__nothing {
+  color: var(--fs-text-tertiary);
+  font-weight: 400;
+}
+
+.find__more > .find__but {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: var(--fs-space-2);
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}
+
+.find__but > .fs-icon {
+  margin-top: 1px;
+}
+
+.file-notes {
+  display: grid;
+  gap: var(--fs-space-3);
+  padding-top: var(--fs-space-5);
+  border-top: 1px solid var(--fs-border);
+}
+
+.file-notes > ul {
+  display: grid;
+  gap: var(--fs-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.file-notes li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: var(--fs-space-3);
+}
+
+.file-notes li > .fs-icon {
+  color: var(--fs-text-tertiary);
+}
+
+.file-notes p {
+  margin: 0;
+  font: var(--fs-text-callout);
+  overflow-wrap: anywhere;
+}
+
+.file-notes p > span {
+  display: block;
+  margin-top: 2px;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}

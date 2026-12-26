@@ -1,0 +1,372 @@
+/* Counting in photos (拍照計數). The desk and the bar below the photo are those of the picture tools. */
+
+/* Photos of piles and shelves lie on their side: more of the desk is theirs. */
+.count-stage {
+  width: min(100%, 960px);
+}
+
+.count-board--wide {
+  aspect-ratio: 4 / 3;
+}
+
+/* ------------------------------------------------------------------ the sum, above the photo */
+.count-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fs-space-1) var(--fs-space-5);
+  min-height: 48px;
+}
+
+.count-head p {
+  display: flex;
+  align-items: center;
+  margin: 0;
+}
+
+.count-head__sum {
+  gap: var(--fs-space-4);
+}
+
+.count-head__sum > strong {
+  font: var(--fs-text-display);
+  font-size: 44px;
+  line-height: 48px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.count-head__sum > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--fs-space-2);
+  font: var(--fs-text-headline);
+}
+
+.count-head__sum small {
+  flex-basis: 100%;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+  font-variant-numeric: tabular-nums;
+}
+
+.count-head__ask {
+  gap: var(--fs-space-3);
+  font: var(--fs-text-title);
+}
+
+.count-head__hint {
+  gap: var(--fs-space-2);
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}
+
+/* ------------------------------------------------------------------ dots on the photo */
+.tally {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+  touch-action: pan-x pan-y pinch-zoom;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tally--drawing {
+  touch-action: none;
+}
+
+.tally--hit {
+  cursor: pointer;
+}
+
+.tally__draw {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.tally__n {
+  fill: #fff;
+  font-family: var(--fs-font);
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+/* The kinds that aren't counted just now step back. */
+.tally__other {
+  opacity: 0.6;
+}
+
+.tally__area,
+.tally__line {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2px;
+  stroke-linejoin: round;
+}
+
+.tally__area {
+  stroke-dasharray: 7 5;
+}
+
+.tally__line {
+  filter: drop-shadow(0 0 1.5px rgb(16 24 40 / 0.8));
+}
+
+.tally__box {
+  fill: color-mix(in srgb, var(--kind) 14%, transparent);
+  stroke: var(--kind);
+  stroke-width: 2px;
+}
+
+/* This one goes; one like this comes. */
+.tally__hit {
+  fill: rgb(255 255 255 / 0.55);
+  stroke: var(--kind);
+  stroke-width: 3px;
+}
+
+.tally__ghost,
+.tally__trying {
+  fill: color-mix(in srgb, var(--kind) 16%, transparent);
+  stroke: var(--kind);
+  stroke-width: 2px;
+  stroke-dasharray: 4 3;
+}
+
+.tally__trying {
+  fill: rgb(255 255 255 / 0.3);
+  stroke-dasharray: none;
+  stroke-width: 3px;
+}
+
+.tally__pending {
+  fill: rgb(255 255 255 / 0.45);
+  stroke: #fff;
+  stroke-width: 3px;
+  filter: drop-shadow(0 0 3px rgb(16 24 40 / 0.7));
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: tally-pending 1s var(--fs-ease) infinite alternate;
+}
+
+@keyframes tally-pending {
+  to {
+    transform: scale(1.5);
+    opacity: 0.6;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tally__pending {
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------------------ kinds, in the panel */
+.count-kinds {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--fs-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.count-kind {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-3);
+  min-height: 44px;
+  padding: 0 var(--fs-space-2) 0 var(--fs-space-4);
+  border-radius: var(--fs-radius-control);
+  background: var(--fs-bg);
+  cursor: pointer;
+}
+
+.count-kind--on {
+  background: var(--fs-primary-subtle);
+  box-shadow: inset 0 0 0 1.5px var(--fs-primary);
+}
+
+.kind-mark {
+  flex: none;
+}
+
+/* Written right where it stands. */
+.count-name {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--fs-text);
+  font: var(--fs-text-callout);
+  text-overflow: ellipsis;
+}
+
+.count-name::placeholder {
+  color: var(--fs-text-tertiary);
+}
+
+.count-name:focus {
+  box-shadow: inset 0 -1.5px 0 var(--fs-primary);
+}
+
+.count-kind__n {
+  min-width: 2ch;
+  padding-right: var(--fs-space-2);
+  font: var(--fs-text-headline);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.count-kinds__more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fs-space-2);
+}
+
+.count-ends {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-footnote);
+}
+
+.count-out {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+/* ------------------------------------------------------------------ all photos, below the one in view */
+.count-strip {
+  position: relative;
+  display: flex;
+  gap: var(--fs-space-4);
+  max-width: 100%;
+  margin: 0;
+  /* Room for the ring around the one in view. */
+  padding: 3px 3px var(--fs-space-3);
+  overflow-x: auto;
+  list-style: none;
+  scrollbar-width: thin;
+}
+
+.count-tile {
+  position: relative;
+  flex: none;
+  width: 116px;
+}
+
+.count-tile__open,
+.count-tile__add {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 86px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--fs-radius-sm);
+  background: var(--fs-bg-secondary);
+  color: var(--fs-text-tertiary);
+  cursor: pointer;
+}
+
+.count-tile__open {
+  position: relative;
+  overflow: hidden;
+}
+
+.count-tile__add {
+  align-content: center;
+  gap: var(--fs-space-1);
+  border: 1.5px dashed var(--fs-border-control);
+  background: none;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-footnote);
+}
+
+.count-tile__add:hover {
+  background: var(--fs-surface-hover);
+}
+
+.count-tile__open:focus-visible,
+.count-tile__add:focus-visible {
+  outline: 2px solid var(--fs-focus);
+  outline-offset: 2px;
+}
+
+.count-tile__open > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.count-tile--on > .count-tile__open {
+  box-shadow: 0 0 0 3px var(--fs-primary);
+}
+
+.count-tile__n {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  min-width: 26px;
+  padding: 2px 7px;
+  border-radius: 11px;
+  background: rgb(16 24 40 / 0.82);
+  color: #fff;
+  font: var(--fs-text-subhead);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* On the photo, where there is no telling what colour it has. */
+.count-tile > .count-tile__drop {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 24px;
+  min-width: 0;
+  height: 24px;
+  border-radius: 50%;
+  background: rgb(16 24 40 / 0.62);
+  color: #fff;
+  opacity: 0;
+}
+
+.count-tile:hover > .count-tile__drop,
+.count-tile > .count-tile__drop:focus-visible {
+  opacity: 1;
+}
+
+.count-tile > .count-name {
+  width: 100%;
+  font: var(--fs-text-footnote);
+  text-align: center;
+}
+
+@media (pointer: coarse) {
+  .count-name,
+  .count-tile > .count-name {
+    font-size: 16px; /* no zoom-on-focus in mobile Safari */
+  }
+
+  .count-tile > .count-tile__drop {
+    opacity: 1;
+  }
+}

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { closedKindOf, codeForStatus, isRetryable, parseRetryAfter, PortalError } from "../src/api/errors.ts";
 import { createHttpApi, routeRequest, type PublicRouteKey } from "../src/api/http.ts";
 import { backoffDelay, withRetry } from "../src/api/retry.ts";
-import { readEnv } from "../src/env.ts";
+import { readEnv, served } from "../src/env.ts";
 import { matchRoute } from "../src/routes.ts";
 import { fakeUpload } from "./helpers.tsx";
 
@@ -32,6 +32,26 @@ describe("env", () => {
     expect(readEnv(api, "").demo).toBe(false);
     expect(readEnv(api, "?demo=1").demo).toBe(true);
     expect(readEnv({ ...api, VITE_DISABLE_DEMO: "true" }, "?demo=1").demo).toBe(false);
+  });
+  it("asks the server it comes from when it was built for that, and doesn't show our privacy policy there", () => {
+    expect(readEnv({ VITE_API_BASE_URL: "/" }, "", "http://nas.local:8787")).toMatchObject({ apiBaseUrl: "http://nas.local:8787", demo: false, privacyUrl: null });
+    expect(readEnv({ VITE_API_BASE_URL: "/", VITE_PRIVACY_URL: "https://example.org/privacy" }, "", "http://nas.local:8787").privacyUrl).toBe("https://example.org/privacy");
+    expect(readEnv({ VITE_API_BASE_URL: "https://api.example.com", VITE_SITE_URL: "https://example.org/" }, "")).toMatchObject({ siteUrl: "https://example.org", privacyUrl: "https://example.org/privacy" });
+  });
+  it("leads nowhere as long as nobody has said where", () => {
+    for (const raw of [{}, { VITE_API_BASE_URL: "https://api.example.com" }, { VITE_API_BASE_URL: "https://api.example.com", VITE_REGION: "intl-eu" }]) {
+      expect(readEnv(raw, "")).toMatchObject({ siteUrl: null, privacyUrl: null });
+    }
+  });
+  it("shows the privacy policy of the people whose server sends the page, whatever the build says", () => {
+    const page = (head: string) => served(new DOMParser().parseFromString(`<!doctype html><html><head>${head}</head><body></body></html>`, "text/html"));
+    const theirs = page('<meta name="freedomscan:privacy" content="https://example.org/privacy?lang=de&amp;v=2" />');
+    for (const raw of [{ VITE_API_BASE_URL: "/" }, { VITE_API_BASE_URL: "/", VITE_PRIVACY_URL: "https://build.example/privacy" }]) {
+      expect(readEnv(raw, "", "http://nas.local:8787", theirs).privacyUrl).toBe("https://example.org/privacy?lang=de&v=2");
+    }
+    for (const head of ["", '<meta name="freedomscan:privacy" content="" />', '<meta name="freedomscan:privacy" content="javascript:alert(1)" />']) {
+      expect(readEnv({ VITE_API_BASE_URL: "/" }, "", "http://nas.local:8787", page(head)).privacyUrl).toBeNull();
+    }
   });
   it("selects the CN edition from the build, or from ?region=cn only in the demo", () => {
     expect(readEnv({ VITE_API_BASE_URL: "https://api.example.cn", VITE_REGION: "cn", VITE_ICP_NUMBER: "京ICP备00000000号" }, "")).toMatchObject({

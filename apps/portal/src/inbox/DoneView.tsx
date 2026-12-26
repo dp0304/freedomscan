@@ -1,6 +1,7 @@
 import { useEffect, useMemo, type Ref } from "react";
 import type { UploadFile } from "../api/types.ts";
 import { useApp } from "../context.ts";
+import { ArtIcon, Stage } from "../ui/Art.tsx";
 import { Icon } from "../ui/icons.tsx";
 
 export interface DoneViewProps {
@@ -26,24 +27,28 @@ export function DoneView({ owner, itemCount, copyTo, files, headingRef }: DoneVi
   );
 
   return (
-    <section className="done" aria-labelledby="done-title">
-      <Icon name="check_circle" size={56} className="done-icon" />
+    <section className="message" aria-labelledby="done-title">
+      <Stage scene="delivered" hue="emerald" />
       <h1 id="done-title" className="title" tabIndex={-1} ref={headingRef}>
         {t("done.title", { owner })}
       </h1>
       <p className="lead">{t("done.body", { owner, count: itemCount })}</p>
       {copyTo ? <p className="lead">{t("done.copy", { email: copyTo })}</p> : null}
+      <p className="muted">{t("done.close")}</p>
 
       {links.some((l) => l.url) ? (
-        <div className="card">
-          <h2 className="card-title">{t("done.saveCopy")}</h2>
-          <ul className="plain-list">
+        <div className="group">
+          <h2 className="group-title">{t("done.saveCopy")}</h2>
+          <ul className="rows">
             {links.map((l) =>
               l.url ? (
                 <li key={l.name + l.url}>
-                  <a className="download-link" href={l.url} download={l.name}>
-                    <Icon name="download" size={20} />
-                    <span>{t("done.download", { name: l.name })}</span>
+                  <a className="row is-small" href={l.url} download={l.name} aria-label={t("done.download", { name: l.name })}>
+                    <ArtIcon name="pdf" size={32} />
+                    <span className="row-body">
+                      <span className="row-title">{l.name}</span>
+                    </span>
+                    <Icon name="download" size={20} className="row-action" />
                   </a>
                 </li>
               ) : null,
@@ -51,7 +56,6 @@ export function DoneView({ owner, itemCount, copyTo, files, headingRef }: DoneVi
           </ul>
         </div>
       ) : null}
-      <p className="muted">{t("done.close")}</p>
     </section>
   );
 }

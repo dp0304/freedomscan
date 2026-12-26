@@ -53,6 +53,11 @@ export class AutoCaptureGate {
     return { locked: true, fire: false };
   }
 
+  /** The page in view has been taken: the gate waits for the next one. */
+  get waiting(): boolean {
+    return !this.armed;
+  }
+
   /** A manual capture also counts: don't auto-fire on the same steady frame right after. */
   noteManualCapture(now: number): void {
     this.armed = false;

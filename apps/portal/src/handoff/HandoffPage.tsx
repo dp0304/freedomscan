@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { closedKindOf } from "../api/errors.ts";
 import { RETRY_UPLOAD, withRetry } from "../api/retry.ts";
-import { buildUploads, warmPdfLibrary } from "../capture/buildPdf.ts";
+import { buildUploads } from "../capture/buildPdf.ts";
 import { PageCollector } from "../capture/PageCollector.tsx";
 import { revokePage, type CapturedPage } from "../capture/types.ts";
 import { useApp } from "../context.ts";
 import { useBeforeUnload, useLoad } from "../lib/hooks.ts";
 import { useHistoryView } from "../lib/useHistoryView.ts";
+import { Stage } from "../ui/Art.tsx";
 import { ClosedPage, LoadingPage } from "../ui/ClosedPage.tsx";
-import { Banner, Button, ProgressBar } from "../ui/controls.tsx";
-import { Icon } from "../ui/icons.tsx";
+import { Banner, Button } from "../ui/controls.tsx";
+import { Hero } from "../ui/Hero.tsx";
 import { PageShell, useFocusOnChange } from "../ui/Layout.tsx";
+import { SendingCard } from "../ui/SendingCard.tsx";
 
 /** Generous cap so a phone never runs out of memory in one batch. */
 const MAX_HANDOFF_PAGES = 50;
@@ -39,11 +41,6 @@ function HandoffFlow({ id }: { id: string }) {
   const headingRef = useFocusOnChange<HTMLHeadingElement>(phase);
 
   useBeforeUnload(pages.length > 0 && phase !== "finished");
-
-  const hasPages = pages.length > 0;
-  useEffect(() => {
-    if (hasPages) warmPdfLibrary();
-  }, [hasPages]);
 
   // Closed without tapping Finish: tell the computer we're done anyway (best effort).
   useEffect(() => {
@@ -100,8 +97,8 @@ function HandoffFlow({ id }: { id: string }) {
   let body;
   if (phase === "finished") {
     body = (
-      <section className="done" aria-labelledby="handoff-title">
-        <Icon name="check_circle" size={56} className="done-icon" />
+      <section className="message" aria-labelledby="handoff-title">
+        <Stage scene="delivered" hue="emerald" />
         <h1 id="handoff-title" className="title" tabIndex={-1} ref={headingRef}>
           {t("handoff.finished.title")}
         </h1>
@@ -110,14 +107,14 @@ function HandoffFlow({ id }: { id: string }) {
     );
   } else if (phase === "sent") {
     body = (
-      <section className="done" aria-labelledby="handoff-title">
-        <Icon name="computer" size={56} className="done-icon" />
+      <section className="message" aria-labelledby="handoff-title">
+        <Stage scene="send_pc" hue="sky" />
         <h1 id="handoff-title" className="title" tabIndex={-1} ref={headingRef}>
           {t("handoff.sent.title")}
         </h1>
         <p className="lead">{t("handoff.sent.body", { count: sentPages })}</p>
         <div className="stack-buttons">
-          <Button block onClick={() => void finish()}>
+          <Button variant="hero" block icon="check" onClick={() => void finish()}>
             {t("handoff.finish")}
           </Button>
           <Button variant="secondary" icon="camera" block onClick={() => setPhase("collect")}>
@@ -129,16 +126,13 @@ function HandoffFlow({ id }: { id: string }) {
   } else {
     body = (
       <section aria-labelledby="handoff-title">
-        <header className="intro">
-          <h1 id="handoff-title" className="title" tabIndex={-1} ref={headingRef}>
-            {t("handoff.title")}
-          </h1>
-          <p className="lead">{t("handoff.body")}</p>
-          <p className="muted small">{t("handoff.once")}</p>
-        </header>
+        <Hero id="handoff-title" headingRef={headingRef} title={t("handoff.title")} scene="send_pc" foot={<p>{t("handoff.once")}</p>}>
+          <p>{t("handoff.body")}</p>
+        </Hero>
         <PageCollector
           pages={pages}
           maxPages={MAX_HANDOFF_PAGES}
+          face={{ scene: "hero", hue: "cobalt" }}
           camera={{ open: Boolean(nav.view.camera), ...(nav.view.retakeOf ? { retakeOf: nav.view.retakeOf } : {}) }}
           onCamera={(c) => {
             if (c.open) nav.push({ name: "collect", camera: true, ...(c.retakeOf ? { retakeOf: c.retakeOf } : {}) });
@@ -155,20 +149,18 @@ function HandoffFlow({ id }: { id: string }) {
             })
           }
           onReplace={(pageId, page) => setPages((cur) => cur.map((x) => (x.id === pageId ? page : x)))}
+          action={
+            count > 0 && phase !== "sending" ? (
+              <>
+                {error ? <Banner tone="error">{error}</Banner> : null}
+                <Button variant="hero" block icon="computer" onClick={() => void send()}>
+                  {t("handoff.send", { count })}
+                </Button>
+              </>
+            ) : null
+          }
         />
-        {error ? <Banner tone="error">{error}</Banner> : null}
-        {phase === "sending" ? (
-          <div className="card sending" aria-live="polite">
-            <ProgressBar value={progress} label={t("handoff.sending", { percent: Math.round(progress * 100) })} />
-            <p className="status-line">{t("handoff.sending", { percent: Math.round(progress * 100) })}</p>
-          </div>
-        ) : count > 0 ? (
-          <div className="sticky-actions">
-            <Button block icon="computer" onClick={() => void send()}>
-              {t("handoff.send", { count })}
-            </Button>
-          </div>
-        ) : null}
+        {phase === "sending" ? <SendingCard value={progress} text={t("handoff.sending", { percent: Math.round(progress * 100) })} /> : null}
       </section>
     );
   }

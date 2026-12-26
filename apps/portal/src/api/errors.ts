@@ -47,6 +47,11 @@ export function isRetryable(e: unknown): boolean {
   return e.code === "internal" && (e.status === 0 || e.status >= 500);
 }
 
+/** How long to wait after too many tries, in whole minutes. */
+export function waitMinutes(e: PortalError): number {
+  return Math.max(1, Math.ceil((e.retryAfterMs ?? 60_000) / 60_000));
+}
+
 /** "Seconds" or an HTTP date → milliseconds from now. */
 export function parseRetryAfter(value: string | null | undefined, now = Date.now()): number | undefined {
   if (!value) return undefined;

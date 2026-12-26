@@ -1,10 +1,14 @@
 import type { PublicInboxView, Submission } from "@freedomscan/schema";
 import { useEffect, useRef, useState, type FormEvent, type Ref } from "react";
-import { closedKindOf, isPortalError, type ClosedKind } from "../api/errors.ts";
+import { closedKindOf, isPortalError, waitMinutes, type ClosedKind, type PortalError } from "../api/errors.ts";
 import { DEMO_SECRETS } from "../api/demoData.ts";
 import { useApp } from "../context.ts";
-import { Banner, Button, ProgressBar, TextField } from "../ui/controls.tsx";
+import type { MessageKey } from "../i18n/types.ts";
+import { Avatar } from "../ui/Avatar.tsx";
+import { Banner, Button, TextField } from "../ui/controls.tsx";
+import { SendingCard } from "../ui/SendingCard.tsx";
 import { pageCount, plannedUploads, type ChecklistState, type ChecklistSummary } from "./checklist.ts";
+import { ItemArt } from "./ItemArt.tsx";
 import { runSubmission, SendError, type Checkpoint, type SendProgress } from "./submission.ts";
 
 export interface SentResult {
@@ -27,9 +31,19 @@ type Step = "details" | "code" | "sending" | "failed";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const RESEND_SECONDS = 60;
+/** `LIMITS.senderName` of the contract, which this bundle doesn't load. */
+export const MAX_NAME = 100;
 
 function normalizePhone(v: string): string {
   return v.replace(/[\s()-]/g, "");
+}
+
+/** Why the server doesn't take a file, in the words of the page. */
+function rejection(e: PortalError): MessageKey {
+  if (e.status === 413) return "send.why.tooLarge";
+  if (e.status === 415) return "send.why.kind";
+  if (e.status === 422) return "send.why.unsafe";
+  return "send.why.other";
 }
 
 /** Review what will be sent, who you are (+ verification code), then send with progress and resume. */
@@ -38,8 +52,10 @@ export function SendView({ token, view, state, summary, onSent, onClosed, onBack
   const { t } = i18n;
   const owner = view.ownerDisplayName;
   const verify = view.verification;
-  const askEmail = verify === "email" || (verify === "none" && env.edition === "intl");
+  const askEmail = verify === "email" || (verify === "none" && env.edition === "intl" && view.canSendCopy !== false);
   const askPhone = verify === "phone";
+  /** Without mail nothing is sent back: then an address that nobody checks is of no use, either. */
+  const canCopy = askEmail && view.canSendCopy !== false;
 
   const [step, setStep] = useState<Step>("details");
   const [name, setName] = useState("");
@@ -93,7 +109,7 @@ export function SendView({ token, view, state, summary, onSent, onClosed, onBack
     } catch (e) {
       const closed = closedKindOf(e);
       if (closed) return onClosed(closed);
-      if (isPortalError(e) && e.code === "rate_limited") setFormError(t("send.errTooMany"));
+      if (isPortalError(e) && e.code === "rate_limited") setFormError(t("send.errTooMany", { minutes: waitMinutes(e) }));
       else if (isPortalError(e) && e.code === "validation") setErrors({ contact: askPhone ? t("send.errPhone") : t("send.errEmail") });
       else setFormError(t("closed.error.body"));
     } finally {
@@ -105,7 +121,7 @@ export function SendView({ token, view, state, summary, onSent, onClosed, onBack
     setFormError(null);
     setStep("sending");
     const files = plannedUploads(state);
-    const copyTo = askEmail && copy && EMAIL.test(email.trim()) ? email.trim() : null;
+    const copyTo = canCopy && copy && EMAIL.test(email.trim()) ? email.trim() : null;
     try {
       const { submission } = await runSubmission(
         api,
@@ -136,10 +152,10 @@ export function SendView({ token, view, state, summary, onSent, onClosed, onBack
         setStep("code");
         return;
       }
-      if (isPortalError(cause) && cause.code === "rate_limited") setFormError(t("send.errTooMany"));
+      if (isPortalError(cause) && cause.code === "rate_limited") setFormError(t("send.errTooMany", { minutes: waitMinutes(cause) }));
       else if (isPortalError(cause) && cause.code === "validation" && err.fileKey) {
         const f = files.find((x) => x.key === err.fileKey);
-        setFormError(t("send.rejected", { file: f?.file.fileName ?? "", reason: cause.message }));
+        setFormError(t("send.rejected", { file: f?.file.fileName ?? "", reason: t(rejection(cause)) }));
       } else setFormError(t("send.failed"));
       // Nothing created yet → back to the form (same button sends again); otherwise resume.
       if (!err.checkpoint) setStep(verify === "none" ? "details" : "code");
@@ -182,39 +198,54 @@ export function SendView({ token, view, state, summary, onSent, onClosed, onBack
         {t("common.back")}
       </Button>
       <header className="intro">
-        <h1 id="send-title" className="title" tabIndex={-1} ref={headingRef}>
-          {t("send.title")}
-        </h1>
-        <p className="intro-meta">{t("send.to", { owner })}</p>
+        <Avatar name={owner} size={48} />
+        <div className="intro-text">
+          <h1 id="send-title" className="title" tabIndex={-1} ref={headingRef}>
+            {t("send.title")}
+          </h1>
+          <p className="intro-meta">{t("send.to", { owner })}</p>
+        </div>
       </header>
 
-      <div className="card">
-        <h2 className="card-title">{t("send.included")}</h2>
-        <ul className="plain-list">
+      <div className="group">
+        <h2 className="group-title">{t("send.included")}</h2>
+        <ul className="rows">
           {summary.ready.map((it) => (
-            <li key={it.id}>{t("send.itemLine", { item: it.name, pages: t("item.pages", { count: pageCount(state.byId[it.id]) }) })}</li>
+            <li key={it.id} className="row is-small">
+              <ItemArt item={it} size={32} />
+              <span className="row-body">
+                <span className="row-title">{it.name}</span>
+              </span>
+              <span className="row-meta">{t("item.pages", { count: pageCount(state.byId[it.id]) })}</span>
+            </li>
           ))}
         </ul>
-        {notIncluded.length > 0 ? (
-          <>
-            <h2 className="card-title muted">{t("send.notIncluded")}</h2>
-            <ul className="plain-list muted">
-              {notIncluded.map((it) => (
-                <li key={it.id}>{it.name}</li>
-              ))}
-            </ul>
-          </>
-        ) : null}
       </div>
+      {notIncluded.length > 0 ? (
+        <div className="group">
+          <h2 className="group-title">{t("send.notIncluded")}</h2>
+          <ul className="rows is-quiet">
+            {notIncluded.map((it) => (
+              <li key={it.id} className="row is-small">
+                <ItemArt item={it} size={32} />
+                <span className="row-body">
+                  <span className="row-title">{it.name}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       {step === "details" ? (
-        <form className="form" onSubmit={onSubmitDetails} noValidate>
+        <form className="card form" onSubmit={onSubmitDetails} noValidate>
           <TextField
             label={t("send.name")}
             help={t("send.nameHelp", { owner })}
             error={errors.name}
             value={name}
             onChange={(e) => setName(e.target.value)}
+            maxLength={MAX_NAME}
             autoComplete="name"
             required
           />
@@ -244,22 +275,22 @@ export function SendView({ token, view, state, summary, onSent, onClosed, onBack
               required={verify === "email"}
             />
           ) : null}
-          {askEmail ? (
+          {canCopy ? (
             <label className="check">
               <input type="checkbox" checked={copy} onChange={(e) => setCopy(e.target.checked)} />
               <span>{t("send.copy")}</span>
             </label>
           ) : null}
           {formError ? <Banner tone="error">{formError}</Banner> : null}
-          <Button type="submit" block loading={sendingCode}>
+          <Button variant="hero" type="submit" block loading={sendingCode}>
             {verify === "none" ? t("send.send") : t("send.sendCode")}
           </Button>
         </form>
       ) : null}
 
       {step === "code" ? (
-        <form className="form" onSubmit={onSubmitCode} noValidate>
-          <p className="lead">
+        <form className="card form" onSubmit={onSubmitCode} noValidate>
+          <p>
             {askPhone ? t("send.codeSentPhone", { phone: codeTo ?? "" }) : t("send.codeSentEmail", { email: codeTo ?? "" })}{" "}
             <Button
               variant="text"
@@ -284,14 +315,14 @@ export function SendView({ token, view, state, summary, onSent, onClosed, onBack
             maxLength={6}
             help={env.demo ? t("common.demoHint", { value: DEMO_SECRETS.code }) : undefined}
           />
-          {askEmail ? (
+          {canCopy ? (
             <label className="check">
               <input type="checkbox" checked={copy} onChange={(e) => setCopy(e.target.checked)} />
               <span>{t("send.copy")}</span>
             </label>
           ) : null}
           {formError ? <Banner tone="error">{formError}</Banner> : null}
-          <Button type="submit" block>
+          <Button variant="hero" type="submit" block>
             {t("send.verifyAndSend")}
           </Button>
           <Button variant="text" block disabled={cooldown > 0 || sendingCode} onClick={() => void sendCode()}>
@@ -301,17 +332,13 @@ export function SendView({ token, view, state, summary, onSent, onClosed, onBack
       ) : null}
 
       {step === "sending" ? (
-        <div className="card sending" aria-live="polite">
-          <ProgressBar value={progress?.fraction ?? 0} label={statusText} />
-          <p className="status-line">{statusText}</p>
-          <p className="muted small">{t("send.keepOpen")}</p>
-        </div>
+        <SendingCard value={progress?.fraction ?? 0} text={statusText} note={t("send.keepOpen")} />
       ) : null}
 
       {step === "failed" ? (
-        <div className="form">
+        <div className="stack">
           {formError ? <Banner tone="error">{formError}</Banner> : null}
-          <Button block icon="retake" onClick={() => void send()}>
+          <Button variant="hero" block icon="retake" onClick={() => void send()}>
             {t("common.tryAgain")}
           </Button>
         </div>

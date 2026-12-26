@@ -31,8 +31,7 @@ const LAZY = [
   ["camera view (opened on demand)", "src/capture/CameraView.tsx", "src/inbox/InboxPage.tsx"],
   ["PDF reader (after unlock)", "src/share/Reader.tsx", "src/share/SharePage.tsx"],
   ["pdf.js (reader; PDF page count)", "../../node_modules/pdfjs-dist/legacy/build/pdf.mjs", "src/share/SharePage.tsx"],
-  ["@freedomscan/imaging (no-Worker path)", "../../packages/imaging/src/index.ts", "src/inbox/InboxPage.tsx"],
-  ["@freedomscan/pdf (item confirmed)", "../../packages/pdf/src/index.ts", "src/inbox/InboxPage.tsx"],
+  ["@freedomscan/imaging (no-Worker path)", "src/capture/imaging.ts", "src/inbox/InboxPage.tsx"],
   ["@freedomscan/i18n/core (idle, after paint)", "../../packages/i18n/src/core.ts", "src/inbox/InboxPage.tsx"],
 ];
 
@@ -94,7 +93,7 @@ for (const [label, key] of ROUTES) {
   if ((m.jsGz + m.cssGz) / 1024 > BUDGET_GZIP_KB) warnings.push(`${label.trim()} is over the ${BUDGET_GZIP_KB} KB gzip budget`);
   for (const f of m.files) {
     if (/\bZodError\b/.test(sizeOf(f).text)) warnings.push(`${label.trim()}: zod found in initial chunk ${f}`);
-    if (/pdf\.js|PDFDocumentProxy|GlobalWorkerOptions/.test(sizeOf(f).text) && key !== "src/share/SharePage.tsx")
+    if (/PDFDocumentProxy|GlobalWorkerOptions/.test(sizeOf(f).text) && key !== "src/share/SharePage.tsx")
       warnings.push(`${label.trim()}: pdf.js code found in initial chunk ${f}`);
   }
 }
@@ -115,7 +114,6 @@ const assetsDir = join(dist, "assets");
 const WORKER_LABEL = [
   [/^detect\.worker/, "edge-detection worker (camera)"],
   [/^pdf\.worker\.min/, "pdf.js worker (reader)"],
-  [/^pdf\.worker/, "pdf.js worker (inside @freedomscan/pdf)"],
 ];
 const workers = existsSync(assetsDir) ? readdirSync(assetsDir).filter((f) => /worker.*\.m?js$/i.test(f)) : [];
 for (const f of workers) {

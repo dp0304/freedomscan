@@ -1,4 +1,4 @@
-import type { ApiError, RouteKey, RouteResponse } from "@freedomscan/schema";
+import type { ApiError, PublicShareView, RouteKey, RouteResponse } from "@freedomscan/schema";
 import { codeForStatus, parseRetryAfter, PortalError } from "./errors.ts";
 import type { PortalApi, UploadFile, UploadOptions } from "./types.ts";
 
@@ -217,9 +217,13 @@ export function createHttpApi(opts: HttpApiOptions): PortalApi {
     return form;
   }
 
+  /** The server names its files by the address it was set up with; the way that got us here is the one that works. */
+  const here = (view: PublicShareView): PublicShareView =>
+    view.documents ? { ...view, documents: view.documents.map((d) => ({ ...d, fileUrl: d.fileUrl.replace(/^https?:\/\/[^/]+(?=\/v1\/files\/)/, base) })) } : view;
+
   return {
-    getShare: (token, signal) => json("GET /v1/public/share/:token", { token }, undefined, { signal }),
-    unlockShare: (token, body) => json("POST /v1/public/share/:token/unlock", { token }, body),
+    getShare: async (token, signal) => here(await json("GET /v1/public/share/:token", { token }, undefined, { signal })),
+    unlockShare: async (token, body) => here(await json("POST /v1/public/share/:token/unlock", { token }, body)),
     async reportShare(token, reason) {
       await json("POST /v1/public/share/:token/report", { token }, { reason });
     },

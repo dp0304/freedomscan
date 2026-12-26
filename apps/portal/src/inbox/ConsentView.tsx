@@ -1,6 +1,8 @@
 import type { InboxItem, PublicInboxView } from "@freedomscan/schema";
 import { useState } from "react";
 import { useApp } from "../context.ts";
+import { Stage } from "../ui/Art.tsx";
+import { Avatar } from "../ui/Avatar.tsx";
 import { Banner, Button } from "../ui/controls.tsx";
 import { ExternalLink } from "../ui/Layout.tsx";
 
@@ -27,7 +29,8 @@ export function ConsentView({ view, onAgree }: { view: PublicInboxView; onAgree(
 
   if (declined) {
     return (
-      <section aria-labelledby="consent-title">
+      <section className="message" aria-labelledby="consent-title">
+        <Stage scene="packet" hue="teal" />
         <h1 id="consent-title" className="title">
           {t("consent.title")}
         </h1>
@@ -41,12 +44,18 @@ export function ConsentView({ view, onAgree }: { view: PublicInboxView; onAgree(
 
   return (
     <section aria-labelledby="consent-title">
-      <h1 id="consent-title" className="title">
-        {t("consent.title")}
-      </h1>
+      <header className="intro">
+        <Avatar name={view.ownerDisplayName} size={48} />
+        <div className="intro-text">
+          <h1 id="consent-title" className="title">
+            {t("consent.title")}
+          </h1>
+          <p className="intro-meta">{t("inbox.title", { owner: view.ownerDisplayName })}</p>
+        </div>
+      </header>
       <p className="lead">{t("consent.body", { contact, owner: view.ownerDisplayName })}</p>
       {sensitive.length > 0 ? (
-        <label className="check">
+        <label className="check card">
           <input
             type="checkbox"
             checked={sensitiveOk}

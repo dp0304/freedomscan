@@ -1,7 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { useApp } from "../context.ts";
 import type { PortalLocale } from "../i18n/types.ts";
-import { Banner } from "./controls.tsx";
 import { BrandMark, Icon } from "./icons.tsx";
 
 const LOCALE_NAMES: Record<PortalLocale, string> = { en: "English", "zh-Hant": "繁體中文", "zh-Hans": "简体中文" };
@@ -66,61 +65,66 @@ export function PageShell({
   const { t } = i18n;
   const online = useOnline();
 
-  const brand = (
-    <span className="page-brand">
-      <BrandMark size={28} />
-      <span className="page-brand-name">{t("brand.name")}</span>
-    </span>
-  );
   const footerLine = footer === "shared" ? t("footer.sharedWith") : t("footer.cta");
+  const inner = wide ? " is-wide" : "";
 
   return (
     <div className="page">
       <header className="page-header">
-        <div className={`page-header-inner${wide ? " is-wide" : ""}`}>{brand}</div>
+        <div className={`page-header-inner${inner}`}>
+          <span className="page-brand">
+            <BrandMark size={28} />
+            <span>{t("brand.name")}</span>
+          </span>
+          {i18n.available.length > 1 ? (
+            <span className="lang">
+              <Icon name="language" size={20} />
+              <select value={i18n.locale} onChange={(e) => setLocale(e.target.value as PortalLocale)} aria-label={t("common.language")}>
+                {i18n.available.map((l) => (
+                  <option key={l} value={l} lang={l}>
+                    {LOCALE_NAMES[l]}
+                  </option>
+                ))}
+              </select>
+            </span>
+          ) : null}
+        </div>
       </header>
-      <main className={`page-main${wide ? " is-wide" : ""}`} id="main">
-        {env.demo ? <Banner tone="info">{t("common.demo")}</Banner> : null}
+      <main className={`page-main${inner}`} id="main">
+        {env.demo ? (
+          <p className="demo-note">
+            <Icon name="info" size={18} />
+            <span>{t("common.demo")}</span>
+          </p>
+        ) : null}
         {!online ? (
           <div className="banner banner-warning" role="status">
-            <Icon name="offline" className="banner-icon" />
+            <Icon name="offline" className="banner-icon" size={20} />
             <div className="banner-body">{t("common.offline")}</div>
           </div>
         ) : null}
         {children}
       </main>
       <footer className="page-footer">
-        <div className="page-footer-inner">
-          <p className="footer-cta">
-            {env.siteUrl ? (
-              <ExternalLink href={env.siteUrl} className="footer-cta-link">
-                {footerLine}
-                {footer === "cta" ? <Icon name="arrow_forward" size={18} /> : null}
-              </ExternalLink>
-            ) : (
+        <div className={`page-footer-inner${inner}`}>
+          {env.siteUrl ? (
+            <ExternalLink href={env.siteUrl} className="footer-cta">
+              <BrandMark size={24} />
               <span>{footerLine}</span>
-            )}
-          </p>
-          {footerExtra}
-          <div className="footer-meta">
-            {i18n.available.length > 1 ? (
-              <label className="footer-lang">
-                <span className="sr-only">{t("common.language")}</span>
-                <select value={i18n.locale} onChange={(e) => setLocale(e.target.value as PortalLocale)} aria-label={t("common.language")}>
-                  {i18n.available.map((l) => (
-                    <option key={l} value={l} lang={l}>
-                      {LOCALE_NAMES[l]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
-            {env.privacyUrl ? <ExternalLink href={env.privacyUrl}>{t("footer.privacy")}</ExternalLink> : null}
-          </div>
-          {env.icpNumber ? (
-            <p className="footer-icp">
-              <ExternalLink href="https://beian.miit.gov.cn/">{env.icpNumber}</ExternalLink>
+              <Icon name="chevron_right" size={18} />
+            </ExternalLink>
+          ) : (
+            <p className="footer-cta">
+              <BrandMark size={24} />
+              <span>{footerLine}</span>
             </p>
+          )}
+          {footerExtra || env.privacyUrl || env.icpNumber ? (
+            <div className="footer-meta">
+              {footerExtra}
+              {env.privacyUrl ? <ExternalLink href={env.privacyUrl}>{t("footer.privacy")}</ExternalLink> : null}
+              {env.icpNumber ? <ExternalLink href="https://beian.miit.gov.cn/">{env.icpNumber}</ExternalLink> : null}
+            </div>
           ) : null}
         </div>
       </footer>

@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
-  /** Base URL of the Freedomscan API for this region, e.g. `https://api.freedomscan.app`. Unset → demo mode. */
+  /** Base URL of the Freedomscan API for this region, e.g. `https://scan.example.org`. Unset → demo mode. */
   readonly VITE_API_BASE_URL?: string;
   /** `intl-us` (default) | `intl-eu` | `cn`. One deployment serves one region. */
   readonly VITE_REGION?: string;

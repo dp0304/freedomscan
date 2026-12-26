@@ -1,10 +1,6 @@
-import type { PageSpec } from "@freedomscan/pdf";
+import { jpegsToPdf } from "@freedomscan/pdf/photos";
 import type { UploadFile } from "../api/types.ts";
 import type { CapturedPage } from "./types.ts";
-
-export interface PdfLike {
-  imagesToPdf(pages: PageSpec[], opts?: { title?: string; author?: string; language?: string }): Promise<Uint8Array>;
-}
 
 export interface BuildResult {
   files: UploadFile[];
@@ -13,23 +9,6 @@ export interface BuildResult {
 }
 
 /** Item names come from the requester; keep them readable but safe as file names. */
-let pdfLib: Promise<PdfLike> | null = null;
-/** Loads @freedomscan/pdf once (it is large); `warmPdfLibrary` starts that early, while the sender scans. */
-export function loadPdfLibrary(): Promise<PdfLike> {
-  pdfLib ??= import("@freedomscan/pdf").catch((e: unknown) => {
-    pdfLib = null;
-    throw e;
-  });
-  return pdfLib;
-}
-
-export function warmPdfLibrary(): void {
-  const start = () => void loadPdfLibrary().catch(() => undefined);
-  const w = globalThis as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number };
-  if (w.requestIdleCallback) w.requestIdleCallback(start, { timeout: 3000 });
-  else setTimeout(start, 500);
-}
-
 export function safeFileName(name: string, fallback = "document"): string {
   const cleaned = name
     .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "-")
@@ -46,19 +25,15 @@ export function pageDpi(width: number, height: number): number {
   return Math.max(72, Math.round(Math.max(width, height) / 11));
 }
 
-function looksLikePdf(bytes: unknown): bytes is Uint8Array {
-  return bytes instanceof Uint8Array && bytes.length > 8 && new TextDecoder("latin1").decode(bytes.subarray(0, 5)) === "%PDF-";
-}
-
 /**
- * One item's pages → files to upload: all photos become ONE PDF via @freedomscan/pdf `imagesToPdf`
- * (canvas-encoded JPEGs, no re-encode); uploaded PDFs go as they are. If the PDF library is not
- * available ("not implemented") or fails, the photos are sent as JPEGs — never a dead end.
+ * One item's pages → files to upload: all photos become ONE PDF (the JPEGs go in as they are);
+ * uploaded PDFs stay what they are. If the PDF cannot be made (no memory for it), the photos are sent
+ * as JPEGs — never a dead end.
  */
 export async function buildUploads(
   itemName: string,
   pages: CapturedPage[],
-  opts: { title?: string; language?: string; loadPdf?: () => Promise<PdfLike> } = {},
+  opts: { title?: string; language?: string; makePdf?: typeof jpegsToPdf } = {},
 ): Promise<BuildResult> {
   const base = safeFileName(itemName);
   const images = pages.filter((p) => p.kind === "image");
@@ -68,24 +43,9 @@ export async function buildUploads(
 
   if (images.length > 0) {
     try {
-      const lib = await (opts.loadPdf ?? loadPdfLibrary)();
-      const specs: PageSpec[] = [];
-      for (const p of images) {
-        const width = p.width ?? 1;
-        const height = p.height ?? 1;
-        specs.push({
-          image: {
-            bytes: new Uint8Array(await p.blob.arrayBuffer()),
-            mimeType: p.mimeType === "image/png" ? "image/png" : "image/jpeg",
-            width,
-            height,
-            dpi: pageDpi(width, height),
-          },
-          size: "fit",
-        });
-      }
-      const bytes = await lib.imagesToPdf(specs, { title: opts.title ?? itemName, ...(opts.language ? { language: opts.language } : {}) });
-      if (!looksLikePdf(bytes)) throw new Error("imagesToPdf returned no PDF");
+      const jpegs = await Promise.all(images.map(async (p) => ({ bytes: new Uint8Array(await p.blob.arrayBuffer()), dpi: pageDpi(p.width ?? 1, p.height ?? 1) })));
+      const bytes = (opts.makePdf ?? jpegsToPdf)(jpegs, { title: opts.title ?? itemName, ...(opts.language ? { language: opts.language } : {}) });
+      if (!bytes) throw new Error("not a JPEG");
       files.push({
         blob: new Blob([bytes as BlobPart], { type: "application/pdf" }),
         fileName: `${base}.pdf`,
@@ -98,7 +58,7 @@ export async function buildUploads(
         files.push({
           blob: p.blob,
           fileName: images.length === 1 ? `${base}.jpg` : `${base} ${i + 1}.jpg`,
-          mimeType: p.mimeType === "image/png" ? "image/png" : "image/jpeg",
+          mimeType: "image/jpeg",
           pages: 1,
         });
       });

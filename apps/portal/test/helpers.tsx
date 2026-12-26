@@ -34,6 +34,12 @@ export function renderWithApp(ui: ReactElement, opts: { api?: PortalApi; env?: P
   return { services, ...render(<AppContext.Provider value={services}>{ui}</AppContext.Provider>) };
 }
 
+/** The start of a JPEG: enough for everything that only reads its size. */
+export function tinyJpeg(width: number, height: number): Uint8Array {
+  const [w, h] = [width, height].map((v) => [v >> 8, v & 255]) as [number[], number[]];
+  return new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, ...h, ...w, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 0xff, 0xd9]);
+}
+
 let n = 0;
 export function fakePage(over: Partial<CapturedPage> = {}): CapturedPage {
   n += 1;

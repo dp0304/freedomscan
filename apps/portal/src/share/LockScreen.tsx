@@ -1,9 +1,11 @@
 import type { PublicShareView } from "@freedomscan/schema";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { DEMO_SECRETS } from "../api/demoData.ts";
-import { closedKindOf, isPortalError, type ClosedKind } from "../api/errors.ts";
+import { closedKindOf, isPortalError, waitMinutes, type ClosedKind } from "../api/errors.ts";
 import type { ShareUnlockBody } from "../api/types.ts";
 import { useApp } from "../context.ts";
+import { Stage } from "../ui/Art.tsx";
+import { Avatar } from "../ui/Avatar.tsx";
 import { Button, TextField } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
 
@@ -19,12 +21,16 @@ export interface LockScreenProps {
   initialCode?: string | null;
 }
 
-/** Password / CN 4-character extraction code / email code gates (§8.11, §9.5). */
+type LockKind = NonNullable<PublicShareView["lockKind"]>;
+
+/** Password / CN 4-character extraction code / email code gates (§8.11, §9.5), one after the other if a link has several. */
 export function LockScreen({ token, view, onUnlocked, onClosed, initialCode }: LockScreenProps) {
   const { api, env, i18n } = useApp();
   const { t } = i18n;
   const owner = view.ownerDisplayName;
-  const kind = view.lockKind ?? "password";
+  const [kind, setKind] = useState<LockKind>(view.lockKind ?? "password");
+  /** What opened the locks before this one: the server wants all of it together. */
+  const [given, setGiven] = useState<ShareUnlockBody>({});
   const [value, setValue] = useState(kind === "extraction_code" && initialCode && CODE.test(initialCode) ? initialCode.toUpperCase() : "");
   const [email, setEmail] = useState("");
   const [emailSentTo, setEmailSentTo] = useState<string | null>(null);
@@ -32,12 +38,21 @@ export function LockScreen({ token, view, onUnlocked, onClosed, initialCode }: L
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const autoTried = useRef(false);
+  const field = useRef<HTMLInputElement>(null);
+  const step = `${kind}${emailSentTo ? "+code" : ""}`;
+  const firstStep = useRef(step);
+  useEffect(() => {
+    if (step === firstStep.current) return;
+    firstStep.current = "";
+    field.current?.focus();
+  }, [step]);
 
   const wrongText = kind === "password" ? t("share.lock.password.wrong") : kind === "extraction_code" ? t("share.lock.code.wrong") : t("share.lock.email.wrong");
 
-  async function unlock(body: ShareUnlockBody, opts: { expectCodeStep?: boolean } = {}) {
+  async function unlock(answer: ShareUnlockBody, opts: { expectCodeStep?: boolean } = {}) {
     setBusy(true);
     setError(null);
+    const body = { ...given, ...answer };
     try {
       const next = await api.unlockShare(token, body);
       if (!next.locked) return onUnlocked(next);
@@ -50,7 +65,15 @@ export function LockScreen({ token, view, onUnlocked, onClosed, initialCode }: L
     } catch (e) {
       const closed = closedKindOf(e);
       if (closed) return onClosed(closed);
-      if (isPortalError(e) && e.code === "rate_limited") setError(t("share.lock.tooMany"));
+      const at = isPortalError(e) ? (e.details as { lockKind?: LockKind } | undefined)?.lockKind : undefined;
+      if (at && at !== kind) {
+        // This lock is open, and there is another one behind it.
+        setGiven(body);
+        setKind(at);
+        setValue("");
+        return;
+      }
+      if (isPortalError(e) && e.code === "rate_limited") setError(t("share.lock.tooMany", { minutes: waitMinutes(e) }));
       else if (isPortalError(e) && ["password_required", "verification_required", "forbidden", "unauthorized", "validation"].includes(e.code)) setError(wrongText);
       else setError(t("closed.error.body"));
     } finally {
@@ -95,19 +118,26 @@ export function LockScreen({ token, view, onUnlocked, onClosed, initialCode }: L
 
   return (
     <section className="lock" aria-labelledby="lock-title">
-      <Icon name="lock" size={48} className="lock-icon" />
+      <Stage scene="encrypt" hue="amber" />
       <h1 id="lock-title" className="title">
         {title}
       </h1>
-      <p className="lock-doc">
-        <Icon name="document" size={20} />
-        <span>{view.title}</span>
-      </p>
-      <p className="lead">{t("share.sharedBy", { owner })}</p>
+      <div className="lock-doc">
+        <Avatar name={owner} size={40} />
+        <div>
+          <p className="row-title">{t("share.lock.count", { count: view.documentCount ?? 1 })}</p>
+          <p className="row-meta">
+            {t("share.sharedBy", { owner })}
+            <span aria-hidden="true"> · </span>
+            {t("share.until", { date: i18n.formatDate(view.expiresAt, "medium") })}
+          </p>
+        </div>
+      </div>
       <p>{body}</p>
       <form className="form" onSubmit={onSubmit} noValidate>
         {kind === "password" ? (
           <TextField
+            ref={field}
             label={t("share.lock.password.label")}
             type={show ? "text" : "password"}
             autoComplete="off"
@@ -117,13 +147,14 @@ export function LockScreen({ token, view, onUnlocked, onClosed, initialCode }: L
             help={env.demo && demoValue ? t("common.demoHint", { value: demoValue }) : undefined}
             trailing={
               <button type="button" className="icon-btn field-trailing" aria-pressed={show} aria-label={t("share.lock.password.show")} onClick={() => setShow((s) => !s)}>
-                <Icon name="visibility" />
+                <Icon name="visibility" size={22} />
               </button>
             }
           />
         ) : null}
         {kind === "extraction_code" ? (
           <TextField
+            ref={field}
             label={t("share.lock.code.label")}
             className="field-code"
             value={value}
@@ -138,6 +169,7 @@ export function LockScreen({ token, view, onUnlocked, onClosed, initialCode }: L
         ) : null}
         {kind === "email" && !emailSentTo ? (
           <TextField
+            ref={field}
             label={t("share.lock.email.label")}
             type="email"
             inputMode="email"
@@ -151,6 +183,7 @@ export function LockScreen({ token, view, onUnlocked, onClosed, initialCode }: L
           <>
             <p className="muted">{t("share.lock.email.sent", { email: emailSentTo })}</p>
             <TextField
+              ref={field}
               label={t("share.lock.email.code")}
               inputMode="numeric"
               autoComplete="one-time-code"
@@ -163,7 +196,7 @@ export function LockScreen({ token, view, onUnlocked, onClosed, initialCode }: L
             />
           </>
         ) : null}
-        <Button type="submit" block loading={busy}>
+        <Button variant="hero" type="submit" block loading={busy}>
           {kind === "email" && !emailSentTo ? t("share.lock.email.send") : t("share.lock.open")}
         </Button>
         {kind === "email" && emailSentTo ? (
@@ -172,7 +205,6 @@ export function LockScreen({ token, view, onUnlocked, onClosed, initialCode }: L
           </Button>
         ) : null}
       </form>
-      <p className="muted small">{t("share.until", { date: i18n.formatDate(view.expiresAt, "medium") })}</p>
     </section>
   );
 }

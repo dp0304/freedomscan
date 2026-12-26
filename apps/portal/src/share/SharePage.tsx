@@ -4,6 +4,8 @@ import { closedKindOf, type ClosedKind } from "../api/errors.ts";
 import { useApp } from "../context.ts";
 import { useLoad } from "../lib/hooks.ts";
 import { ClosedPage, LoadingPage } from "../ui/ClosedPage.tsx";
+import { ArtIcon } from "../ui/Art.tsx";
+import { Avatar } from "../ui/Avatar.tsx";
 import { Banner, Button, Spinner } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { PageShell } from "../ui/Layout.tsx";
@@ -26,15 +28,16 @@ export function ReportForm({ token }: { token: string }) {
   if (state === "sent") {
     return (
       <p className="report-done" role="status">
-        <Icon name="check_circle" size={18} /> {t("share.report.thanks")}
+        <Icon name="check" size={18} /> {t("share.report.thanks")}
       </p>
     );
   }
   if (!open) {
     return (
-      <Button variant="text" icon="flag" className="report-link" onClick={() => setOpen(true)}>
+      <button type="button" className="report-link" onClick={() => setOpen(true)}>
+        <Icon name="flag" size={18} />
         {t("footer.report")}
-      </Button>
+      </button>
     );
   }
 
@@ -80,7 +83,7 @@ export function ReportForm({ token }: { token: string }) {
 }
 
 function SharedDocuments({ view }: { view: PublicShareView }) {
-  const { i18n } = useApp();
+  const { env, i18n } = useApp();
   const { t } = i18n;
   const docs = view.documents ?? [];
   const [active, setActive] = useState(0);
@@ -89,17 +92,20 @@ function SharedDocuments({ view }: { view: PublicShareView }) {
   return (
     <section aria-labelledby="share-title">
       <header className="intro">
-        <h1 id="share-title" className="title">
-          {view.title}
-        </h1>
-        <p className="intro-meta">
-          <span>{t("share.sharedBy", { owner: view.ownerDisplayName })}</span>
-          <span aria-hidden="true"> · </span>
-          <span>{t("share.until", { date: i18n.formatDate(view.expiresAt, "medium") })}</span>
-        </p>
+        <Avatar name={view.ownerDisplayName} size={48} />
+        <div className="intro-text">
+          <h1 id="share-title" className="title">
+            {view.title}
+          </h1>
+          <p className="intro-meta">
+            <span>{t("share.sharedBy", { owner: view.ownerDisplayName })}</span>
+            <span aria-hidden="true"> · </span>
+            <span>{t("share.until", { date: i18n.formatDate(view.expiresAt, "medium") })}</span>
+          </p>
+        </div>
       </header>
       {!view.allowDownload ? (
-        <p className="note">
+        <p className="note" data-hue="ink">
           <Icon name="visibility" size={20} />
           <span>{t("share.viewOnly", { owner: view.ownerDisplayName })}</span>
         </p>
@@ -110,9 +116,9 @@ function SharedDocuments({ view }: { view: PublicShareView }) {
         <nav className="doc-tabs" aria-label={t("share.documents")}>
           {docs.map((d, i) => (
             <button key={d.id} type="button" className={`doc-tab${i === active ? " is-active" : ""}`} aria-current={i === active ? "page" : undefined} onClick={() => setActive(i)}>
-              <Icon name="document" size={20} />
+              <ArtIcon name="pdf" size={26} />
               <span>{d.title}</span>
-              <span className="muted small">{t("share.pages", { count: d.pages })}</span>
+              <span className="doc-tab-meta">{t("share.pages", { count: d.pages })}</span>
             </button>
           ))}
         </nav>
@@ -126,7 +132,8 @@ function SharedDocuments({ view }: { view: PublicShareView }) {
             </div>
           }
         >
-          <Reader key={doc.id} doc={doc} allowDownload={view.allowDownload} {...(view.watermarkText ? { watermark: view.watermarkText } : {})} />
+          {/* The server has written the note into the file, where nobody can take it off. Only the demo's files are without. */}
+          <Reader key={doc.id} doc={doc} allowDownload={view.allowDownload} {...(env.demo && view.watermarkText ? { watermark: view.watermarkText } : {})} />
         </Suspense>
       ) : null}
     </section>

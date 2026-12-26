@@ -1,6 +1,8 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { DEMO_SECRETS } from "../src/api/demoData.ts";
+import { PortalError } from "../src/api/errors.ts";
+import type { ShareUnlockBody } from "../src/api/types.ts";
 import SharePage from "../src/share/SharePage.tsx";
 import { demoApi, msg, renderWithApp } from "./helpers.tsx";
 
@@ -72,6 +74,50 @@ describe("share viewer", () => {
     expect(await screen.findByTestId("reader")).toBeTruthy();
   });
 
+  it("opens one lock after the other when a link has several", async () => {
+    const api = demoApi();
+    const open = await api.getShare("demo");
+    const { documents: _documents, ...closed } = open;
+    const locked = { ...closed, title: "2 documents", documentCount: 2, locked: true, lockKind: "password" as const };
+    const asked: ShareUnlockBody[] = [];
+    const refuse = (code: "password_required" | "verification_required", details: object) => new PortalError(code, "no", { status: 403, details });
+    renderWithApp(<SharePage token="t" />, {
+      api: {
+        ...api,
+        getShare: async () => locked,
+        unlockShare: async (_token, body) => {
+          asked.push(body);
+          if (body.password !== "moon river") throw refuse("password_required", { lockKind: "password" });
+          if (!body.email) throw refuse("verification_required", { lockKind: "email", missing: true });
+          if (!body.emailCode) return { ...locked, lockKind: "email" };
+          if (body.emailCode !== "123456") throw refuse("verification_required", { lockKind: "email" });
+          return open;
+        },
+      },
+    });
+    // What is behind the lock is counted in the words of the page.
+    expect(await screen.findByText(msg("share.lock.count", { count: 2 }))).toBeTruthy();
+    type(msg("share.lock.password.label"), "moon river");
+    fireEvent.click(screen.getByRole("button", { name: msg("share.lock.open") }));
+    expect(await screen.findByRole("heading", { name: msg("share.lock.email.title") })).toBeTruthy();
+    expect(screen.queryByText(msg("share.lock.password.wrong"))).toBeNull();
+    type(msg("share.lock.email.label"), "viewer@example.com");
+    fireEvent.click(screen.getByRole("button", { name: msg("share.lock.email.send") }));
+    await screen.findByText(msg("share.lock.email.sent", { email: "viewer@example.com" }));
+    type(msg("share.lock.email.code"), "123456");
+    fireEvent.click(screen.getByRole("button", { name: msg("share.lock.open") }));
+    expect(await screen.findByTestId("reader")).toBeTruthy();
+    expect(asked.at(-1)).toEqual({ password: "moon river", email: "viewer@example.com", emailCode: "123456" });
+  });
+
+  it("says how long to wait after too many tries", async () => {
+    const api = demoApi();
+    renderWithApp(<SharePage token="demo-password" />, { api: { ...api, unlockShare: () => Promise.reject(new PortalError("rate_limited", "slow down", { status: 429, retryAfterMs: 14 * 60_000 })) } });
+    type(await screen.findByLabelText(msg("share.lock.password.label")).then(() => msg("share.lock.password.label")), "x");
+    fireEvent.click(screen.getByRole("button", { name: msg("share.lock.open") }));
+    expect(await screen.findByText("Too many tries. Try again in 14 minutes.")).toBeTruthy();
+  });
+
   it("shows a friendly page for expired and unknown links", async () => {
     renderWithApp(<SharePage token="demo-expired" />);
     expect(await screen.findByRole("heading", { name: msg("closed.expired.title") })).toBeTruthy();
@@ -87,6 +133,15 @@ describe("share viewer", () => {
     renderWithApp(<SharePage token="demo-viewonly" />);
     const reader = await screen.findByTestId("reader");
     expect(reader.dataset.download).toBe("false");
+  });
+
+  it("draws the owner's note over the page only in the demo: a server has written it into the file", async () => {
+    const demo = renderWithApp(<SharePage token="demo-viewonly" />);
+    expect((await screen.findByTestId("reader")).dataset.watermark).toContain("For Anna Lee only");
+    demo.unmount();
+    renderWithApp(<SharePage token="demo-viewonly" />, { env: { demo: false } });
+    expect((await screen.findByTestId("reader")).dataset.watermark).toBe("");
+    expect(screen.getByText(/For Anna Lee only/)).toBeTruthy();
   });
 
   it("lets anyone report a link", async () => {

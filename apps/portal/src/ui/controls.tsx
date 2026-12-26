@@ -1,7 +1,8 @@
 import { useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref } from "react";
 import { Icon, type IconName } from "./icons.tsx";
 
-export type ButtonVariant = "primary" | "secondary" | "text" | "danger";
+/** `hero` (brand gradient) is for the one thing a page is about; at most one is on screen. */
+export type ButtonVariant = "hero" | "primary" | "secondary" | "text";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
@@ -17,7 +18,7 @@ export function Button({ variant = "primary", icon, loading, block, className, c
   return (
     <button type={type ?? "button"} className={cls} disabled={disabled || loading} aria-busy={loading || undefined} {...rest}>
       <span className="btn-label">
-        {icon ? <Icon name={icon} /> : null}
+        {icon ? <Icon name={icon} size={22} /> : null}
         {children}
       </span>
       {loading ? <Spinner className="btn-spinner" /> : null}
@@ -41,7 +42,7 @@ export function Banner({ tone = "info", children, action, live }: { tone?: Tone;
   const role = tone === "error" ? "alert" : live ? "status" : undefined;
   return (
     <div className={`banner banner-${tone}`} role={role}>
-      <Icon name={TONE_ICON[tone]} className="banner-icon" />
+      <Icon name={TONE_ICON[tone]} className="banner-icon" size={20} />
       <div className="banner-body">{children}</div>
       {action ? <div className="banner-action">{action}</div> : null}
     </div>
@@ -78,7 +79,7 @@ export function TextField({ label, help, error, trailing, className, ...input }:
       <label className="field-label" htmlFor={id}>
         {label}
       </label>
-      <div className="field-control">
+      <div className={`field-control${trailing ? " has-trailing" : ""}`}>
         <input id={id} className="input" aria-invalid={error ? true : undefined} aria-describedby={describedBy} {...input} />
         {trailing}
       </div>
@@ -94,8 +95,4 @@ export function TextField({ label, help, error, trailing, className, ...input }:
       ) : null}
     </div>
   );
-}
-
-export function VisuallyHidden({ children }: { children: ReactNode }) {
-  return <span className="sr-only">{children}</span>;
 }

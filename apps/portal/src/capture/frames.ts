@@ -1,19 +1,52 @@
 import type { RgbaImage } from "@freedomscan/imaging";
+import { PICTURE_HEAD, pictureFile } from "@freedomscan/imaging/picture-file";
+import { DecodeError } from "./photoErrors.ts";
+import type { PagePicture } from "./types.ts";
+
+/** Pictures in and out of the canvas, in the worker (detect.worker.ts) and on the page alike. */
 
 /** Long side of pages we keep (~200 dpi on A4/Letter): sharp enough to read, small enough to send. */
 export const MAX_PAGE_SIDE = 2400;
 export const JPEG_QUALITY = 0.85;
+/** More than this no canvas of an iPhone holds. */
+const CANVAS_PIXELS = 16_777_216;
+
+type Canvas = HTMLCanvasElement | OffscreenCanvas;
+type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
 export function fitSize(w: number, h: number, maxSide: number): { width: number; height: number } {
   const scale = Math.min(1, maxSide / Math.max(w, h));
   return { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) };
 }
 
-function context2d(canvas: HTMLCanvasElement, willRead = false): CanvasRenderingContext2D | null {
+function newCanvas(width: number, height: number): Canvas {
+  if (typeof document === "undefined") return new OffscreenCanvas(width, height);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  return canvas;
+}
+
+function context2d(canvas: Canvas, willRead = false): Context | null {
   try {
-    return canvas.getContext("2d", willRead ? { willReadFrequently: true } : undefined) as CanvasRenderingContext2D | null;
+    return canvas.getContext("2d", willRead ? { willReadFrequently: true } : undefined) as Context | null;
   } catch {
     return null;
+  }
+}
+
+/** Safari keeps the memory of a canvas until much later, and gives a page only so much of it. */
+function empty(canvas: Canvas): void {
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
+/** Can this worker open, draw and save a picture? (Safari from 16.4, Firefox from 105.) */
+export function canDraw(): boolean {
+  try {
+    return typeof createImageBitmap === "function" && typeof OffscreenCanvas === "function" && !!new OffscreenCanvas(1, 1).getContext("2d");
+  } catch {
+    return false;
   }
 }
 
@@ -28,40 +61,48 @@ export function grabFrame(video: HTMLVideoElement, maxSide: number, canvas: HTML
   const ctx = context2d(canvas, true);
   if (!ctx) return null;
   ctx.drawImage(video, 0, 0, width, height);
-  const data = ctx.getImageData(0, 0, width, height);
-  return { width, height, data: data.data };
+  return { width, height, data: ctx.getImageData(0, 0, width, height).data };
 }
 
-function canvasToBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
+function canvasToBlob(canvas: Canvas): Promise<Blob> {
+  if ("convertToBlob" in canvas) return canvas.convertToBlob({ type: "image/jpeg", quality: JPEG_QUALITY });
   return new Promise((resolve, reject) => {
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("encode failed"))), "image/jpeg", quality);
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("encode failed"))), "image/jpeg", JPEG_QUALITY);
   });
 }
 
 /** RGBA → JPEG via canvas (the browser's encoder; no JS codec shipped). */
-export async function rgbaToJpeg(img: RgbaImage, quality = JPEG_QUALITY): Promise<Blob> {
-  const canvas = document.createElement("canvas");
-  canvas.width = img.width;
-  canvas.height = img.height;
+export async function rgbaToJpeg({ width, height, data }: RgbaImage): Promise<PagePicture> {
+  const canvas = newCanvas(width, height);
   const ctx = context2d(canvas);
   if (!ctx) throw new Error("no canvas");
-  const data = new ImageData(new Uint8ClampedArray(img.data), img.width, img.height);
-  ctx.putImageData(data, 0, 0);
-  return canvasToBlob(canvas, quality);
+  ctx.putImageData(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
+  const blob = await canvasToBlob(canvas);
+  empty(canvas);
+  return { blob, width, height };
 }
 
-export interface DecodedImage {
-  blob: Blob;
+interface Loaded {
+  source: CanvasImageSource;
   width: number;
   height: number;
+  close(): void;
 }
 
-async function loadBitmap(file: Blob): Promise<{ source: CanvasImageSource; width: number; height: number; close(): void }> {
+async function loadPicture(file: Blob): Promise<Loaded> {
+  const told = pictureFile(new Uint8Array(await file.slice(0, PICTURE_HEAD).arrayBuffer()));
   if (typeof createImageBitmap === "function") {
-    // EXIF orientation is applied by default ("from-image") in current browsers.
-    const bmp = await createImageBitmap(file);
-    return { source: bmp, width: bmp.width, height: bmp.height, close: () => bmp.close() };
+    try {
+      // EXIF orientation is applied by default ("from-image") in current browsers. A picture that no phone holds as a
+      // whole gets smaller while it is opened; one side is enough, the browser keeps the proportions.
+      const huge = told && told.width * told.height > CANVAS_PIXELS;
+      const bmp = await (huge ? createImageBitmap(file, { resizeWidth: fitSize(told.width, told.height, MAX_PAGE_SIDE).width, resizeQuality: "high" }) : createImageBitmap(file));
+      return { source: bmp, width: bmp.width, height: bmp.height, close: () => bmp.close() };
+    } catch {
+      /* an <img> opens some more */
+    }
   }
+  if (typeof document === "undefined") throw new DecodeError(told?.kind ?? null);
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
@@ -69,50 +110,24 @@ async function loadBitmap(file: Blob): Promise<{ source: CanvasImageSource; widt
     img.src = url;
     await img.decode();
     return { source: img, width: img.naturalWidth, height: img.naturalHeight, close: () => undefined };
+  } catch {
+    throw new DecodeError(told?.kind ?? null);
   } finally {
     URL.revokeObjectURL(url);
   }
 }
 
-/**
- * Photo from the gallery or the native camera → JPEG ≤ MAX_PAGE_SIDE. With `rgba`, also returns
- * the pixels so the caller can run edge detection / cleanup on it.
- */
-export async function decodeImageFile(file: Blob, opts: { rgba?: boolean } = {}): Promise<DecodedImage & { rgba?: RgbaImage }> {
-  const bmp = await loadBitmap(file);
-  try {
-    const { width, height } = fitSize(bmp.width, bmp.height, MAX_PAGE_SIDE);
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = context2d(canvas, opts.rgba);
-    if (!ctx) throw new Error("no canvas");
-    ctx.drawImage(bmp.source, 0, 0, width, height);
-    const rgba = opts.rgba ? { width, height, data: ctx.getImageData(0, 0, width, height).data } : undefined;
-    const blob = await canvasToBlob(canvas, JPEG_QUALITY);
-    return { blob, width, height, ...(rgba ? { rgba } : {}) };
-  } finally {
-    bmp.close();
-  }
-}
-
-/** Nearest-neighbour downsample in JS — enough for edge detection on a still photo. */
-export function downsample(img: RgbaImage, maxSide: number): RgbaImage {
-  const { width, height } = fitSize(img.width, img.height, maxSide);
-  if (width === img.width && height === img.height) return { width, height, data: img.data.slice() };
-  const out = new Uint8ClampedArray(width * height * 4);
-  const sx = img.width / width;
-  const sy = img.height / height;
-  for (let y = 0; y < height; y++) {
-    const srcRow = Math.min(img.height - 1, Math.floor(y * sy)) * img.width;
-    for (let x = 0; x < width; x++) {
-      const s = (srcRow + Math.min(img.width - 1, Math.floor(x * sx))) * 4;
-      const d = (y * width + x) * 4;
-      out[d] = img.data[s]!;
-      out[d + 1] = img.data[s + 1]!;
-      out[d + 2] = img.data[s + 2]!;
-      out[d + 3] = img.data[s + 3]!;
-    }
-  }
-  return { width, height, data: out };
+/** Photo from the gallery or the native camera → JPEG ≤ MAX_PAGE_SIDE; with `rgba` its pixels too. */
+export async function decodeImageFile(file: Blob, opts: { rgba?: boolean } = {}): Promise<PagePicture & { rgba?: RgbaImage }> {
+  const opened = await loadPicture(file);
+  const { width, height } = fitSize(opened.width, opened.height, MAX_PAGE_SIDE);
+  const canvas = newCanvas(width, height);
+  const ctx = context2d(canvas, opts.rgba);
+  if (!ctx) throw new Error("no canvas");
+  ctx.drawImage(opened.source, 0, 0, width, height);
+  opened.close();
+  const rgba = opts.rgba ? { width, height, data: ctx.getImageData(0, 0, width, height).data } : undefined;
+  const blob = await canvasToBlob(canvas);
+  empty(canvas);
+  return { blob, width, height, ...(rgba ? { rgba } : {}) };
 }

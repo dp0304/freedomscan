@@ -71,6 +71,11 @@ function isoDay(now: Date, days: number): string {
   return new Date(now.getTime() + days * DAY).toISOString();
 }
 
+/** `YYYY-MM-DD` where the reader is. */
+function localDay(d: Date): string {
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+}
+
 /**
  * In-memory fixture server for previews (`?demo=1` or no API configured). Nothing leaves the page.
  * Token suffixes select states — see `DEMO_LINKS`.
@@ -123,7 +128,7 @@ export function createDemoApi(opts: DemoApiOptions): PortalApi {
     const viewOnly = token === "demo-viewonly";
     const lockKind = shareLock(token);
     const locked = Boolean(lockKind) && !open;
-    const day = now().toISOString().slice(0, 10);
+    const day = localDay(now());
     return {
       title: fx.shareTitle,
       ownerDisplayName: fx.owner,

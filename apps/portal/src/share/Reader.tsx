@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { cleanGlyph } from "@freedomscan/pdf/unicode";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { safeFileName } from "../capture/buildPdf.ts";
 import { useApp } from "../context.ts";
@@ -39,7 +40,7 @@ function useElementWidth(ref: RefObject<HTMLElement | null>): number {
   return width;
 }
 
-/** Diagonal "for X only · date" text over every page; the server burns it into downloads. */
+/** Diagonal "for X only · date" text over every page, for the demo: a server writes it into the file. */
 function Watermark({ text }: { text: string }) {
   return (
     <div className="watermark" aria-hidden="true">
@@ -96,7 +97,11 @@ function PageView({ pdf, index, total, width, ratio, watermark }: { pdf: PDFDocu
       text.style.setProperty("--total-scale-factor", String(scale));
       text.style.setProperty("--scale-round-x", "1px");
       text.style.setProperty("--scale-round-y", "1px");
-      const layer = new lib.TextLayer({ textContentSource: page.streamTextContent(), container: text, viewport: page.getViewport({ scale }) });
+      const content = await page.getTextContent();
+      if (cancelled) return;
+      // Some programs write 人 as ⼈: it looks the same, but what somebody copies could not be found anywhere.
+      for (const item of content.items) if ("str" in item) item.str = cleanGlyph(item.str, "");
+      const layer = new lib.TextLayer({ textContentSource: content, container: text, viewport: page.getViewport({ scale }) });
       textLayer = layer;
       await layer.render();
     })().catch(() => {
@@ -123,6 +128,34 @@ function PageView({ pdf, index, total, width, ratio, watermark }: { pdf: PDFDocu
   );
 }
 
+/** The page in the middle of the screen, 1-based. */
+function useCurrentPage(ref: RefObject<HTMLElement | null>, active: boolean): number {
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    if (!active) return;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const middle = window.innerHeight / 2;
+      const pages = ref.current?.querySelectorAll(".pdf-page") ?? [];
+      let current = 1;
+      pages.forEach((el, i) => {
+        if (el.getBoundingClientRect().top < middle) current = i + 1;
+      });
+      setPage(current);
+    };
+    const onScroll = () => {
+      frame ||= requestAnimationFrame(measure);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", onScroll);
+    };
+  }, [ref, active]);
+  return page;
+}
+
 type State = { status: "loading" } | { status: "ready"; pdf: PDFDocumentProxy; ratio: number } | { status: "error" };
 
 /** pdf.js reader for one shared document (lazy chunk: never loaded for inbox or hand-off links). */
@@ -133,6 +166,7 @@ export default function Reader({ doc, allowDownload, watermark }: ReaderProps) {
   const width = useElementWidth(ref);
   const [state, setState] = useState<State>({ status: "loading" });
   const [downloading, setDownloading] = useState(false);
+  const page = useCurrentPage(ref, state.status === "ready");
 
   useEffect(() => {
     let cancelled = false;
@@ -177,13 +211,6 @@ export default function Reader({ doc, allowDownload, watermark }: ReaderProps) {
 
   return (
     <div className="reader">
-      {allowDownload ? (
-        <div className="reader-actions">
-          <Button variant="secondary" icon="download" onClick={() => void download()} loading={downloading}>
-            {t("share.download")}
-          </Button>
-        </div>
-      ) : null}
       <div className="reader-pages" ref={ref}>
         {state.status === "loading" ? (
           <div className="loading-block">
@@ -202,6 +229,20 @@ export default function Reader({ doc, allowDownload, watermark }: ReaderProps) {
             ))
           : null}
       </div>
+      {allowDownload || (state.status === "ready" && state.pdf.numPages > 1) ? (
+        <div className="reader-bar">
+          {state.status === "ready" && state.pdf.numPages > 1 ? (
+            <span className="reader-count" aria-hidden="true">
+              {page} / {state.pdf.numPages}
+            </span>
+          ) : null}
+          {allowDownload ? (
+            <Button className="reader-download" icon="download" onClick={() => void download()} loading={downloading}>
+              {t("share.download")}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

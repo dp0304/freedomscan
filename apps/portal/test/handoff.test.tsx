@@ -2,15 +2,14 @@ import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { PortalError } from "../src/api/errors.ts";
 import HandoffPage, { handoffFileName } from "../src/handoff/HandoffPage.tsx";
-import { demoApi, fakePage, fakeUpload, msg, renderWithApp } from "./helpers.tsx";
+import { demoApi, fakeUpload, msg, renderWithApp } from "./helpers.tsx";
 
-vi.mock("../src/capture/pages.ts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/capture/pages.ts")>()),
-  pagesFromFiles: vi.fn(async (files: File[]) => ({ pages: files.map((f) => fakePage({ name: f.name })), problems: [], skipped: 0 })),
+vi.mock("../src/capture/cleanup.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/capture/cleanup.ts")>()),
+  photoToPage: vi.fn(async (blob: Blob) => ({ plain: { blob, width: 1200, height: 1600 }, scan: null })),
 }));
 vi.mock("../src/capture/buildPdf.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/capture/buildPdf.ts")>()),
-  warmPdfLibrary: () => undefined,
   buildUploads: vi.fn(async (name: string, pages: unknown[]) => ({ files: [fakeUpload(name, pages.length)], usedFallback: false })),
 }));
 

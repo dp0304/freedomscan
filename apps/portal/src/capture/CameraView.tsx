@@ -1,12 +1,12 @@
-import type { CaptureHint, Quad } from "@freedomscan/imaging";
+import type { CaptureHint, DocumentKind, Quad } from "@freedomscan/imaging";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useT } from "../context.ts";
 import { Icon } from "../ui/icons.tsx";
 import { AutoCaptureGate } from "./autoCapture.ts";
-import { DETECT_SIDE, scaleQuad, sharedDetector } from "./cleanup.ts";
+import { DETECT_SIDE, liveDetector, lookFor, photoToPage, scaleQuad, warmUp } from "./cleanup.ts";
 import type { Detector } from "./detector.ts";
 import { grabFrame, MAX_PAGE_SIDE, rgbaToJpeg } from "./frames.ts";
-import { newPageId, objectUrl, type CapturedPage } from "./types.ts";
+import { pageOf, type CapturedPage } from "./types.ts";
 
 export type CameraFailure = "denied" | "unavailable";
 
@@ -18,6 +18,8 @@ export interface CameraViewProps {
   lastThumbUrl?: string;
   /** Retake: one capture, then close. */
   single?: boolean;
+  /** The shape of what is photographed. */
+  expect?: DocumentKind;
   onCapture(page: CapturedPage): void;
   onClose(): void;
   onFailure(kind: CameraFailure): void;
@@ -25,6 +27,8 @@ export interface CameraViewProps {
 
 /** ~5 fps detection; frames are skipped while the worker is still busy. */
 const FRAME_MS = 200;
+/** How long "Page 1 captured" stays in place of the hint. */
+const SAID_MS = 1600;
 /** Keep "Document found" on screen briefly through flickery frames. */
 const FOUND_GRACE_MS = 700;
 const MIN_QUAD_CONFIDENCE = 0.6;
@@ -37,6 +41,8 @@ interface Overlay {
   available: boolean;
   hint: CaptureHint | null;
   found: boolean;
+  /** This page is taken; time to turn to the next one. */
+  taken: boolean;
 }
 
 function cornerPath(q: Quad): string {
@@ -76,11 +82,11 @@ export default function CameraView(props: CameraViewProps) {
   latest.current = props;
   const [live, setLive] = useState(false);
   const [auto, setAuto] = useState(true);
-  const [overlay, setOverlay] = useState<Overlay>({ quad: null, locked: false, w: 16, h: 9, available: true, hint: null, found: false });
+  const [overlay, setOverlay] = useState<Overlay>({ quad: null, locked: false, w: 16, h: 9, available: true, hint: null, found: false, taken: false });
   const [pending, setPending] = useState(0);
   const [captured, setCaptured] = useState(0);
   const [flash, setFlash] = useState(0);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
 
   const s = useRef({
     auto: true,
@@ -88,6 +94,8 @@ export default function CameraView(props: CameraViewProps) {
     pending: 0,
     captured: 0,
     remainingAtOpen: props.remaining,
+    // The list behind the camera grows with every capture; the count starts from here.
+    existingAtOpen: props.existing,
     lastQuad: null as Quad | null,
     lastConfidence: 0,
     lastW: 0,
@@ -100,6 +108,12 @@ export default function CameraView(props: CameraViewProps) {
     s.current.auto = auto;
   }, [auto]);
 
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => setMessage(null), SAID_MS);
+    return () => clearTimeout(timer);
+  }, [message]);
+
   const roomLeft = () => {
     const r = s.current.remainingAtOpen;
     return r === null ? Number.POSITIVE_INFINITY : r - s.current.captured - s.current.pending;
@@ -111,7 +125,7 @@ export default function CameraView(props: CameraViewProps) {
       const video = videoRef.current;
       if (!video || st.closed) return;
       if (roomLeft() <= 0) {
-        setMessage(tRef.current("camera.full"));
+        setMessage({ text: tRef.current("camera.full"), ok: false });
         return;
       }
       const now = performance.now();
@@ -128,35 +142,18 @@ export default function CameraView(props: CameraViewProps) {
         /* not supported */
       }
       try {
-        let img = full;
-        let cleaned = false;
-        if (st.detector) {
-          try {
-            const res = await st.detector.process(full, quad, "auto");
-            img = res.image;
-            cleaned = res.warped || res.filtered;
-          } catch {
-            /* keep the raw frame: the worker died, but the page is still usable */
-          }
-        }
+        const { expect } = latest.current;
+        const made = await photoToPage(full, { quad, filter: lookFor(expect), find: expect ? { expect } : {} }, { camera: true }).catch(async () => {
+          // The worker died with the picture: the camera is most likely still over the page.
+          const again = grabFrame(video, MAX_PAGE_SIDE);
+          if (!again) throw new Error("no picture");
+          return { plain: await rgbaToJpeg(again), scan: null };
+        });
         // Even if the camera was closed meanwhile, the page is kept (onCapture still runs).
-        const blob = await rgbaToJpeg(img);
         st.captured += 1;
         setCaptured(st.captured);
-        const page: CapturedPage = {
-          id: newPageId(),
-          kind: "image",
-          blob,
-          mimeType: "image/jpeg",
-          pageCount: 1,
-          width: img.width,
-          height: img.height,
-          url: objectUrl(blob),
-          source: "camera",
-          cleaned,
-        };
-        latest.current.onCapture(page);
-        setMessage(tRef.current("camera.captured", { n: latest.current.existing + st.captured }));
+        latest.current.onCapture(pageOf(made, { source: "camera" }));
+        setMessage({ text: tRef.current("camera.captured", { n: st.existingAtOpen + st.captured }), ok: true });
         if (latest.current.single) {
           st.closed = true;
           latest.current.onClose();
@@ -193,7 +190,7 @@ export default function CameraView(props: CameraViewProps) {
         const frame = grabFrame(video, DETECT_SIDE, canvas);
         if (frame) {
           try {
-            const r = await det.detect(frame);
+            const r = await det.detect(frame, latest.current.expect);
             if (cancelled) return;
             const now = performance.now();
             const { locked, fire } = st.gate.update(r.detection, r.stable, now, st.auto && r.available);
@@ -209,6 +206,7 @@ export default function CameraView(props: CameraViewProps) {
               available: r.available,
               hint: r.hints[0] ?? null,
               found: now - st.lastFoundAt < FOUND_GRACE_MS,
+              taken: st.gate.waiting,
             });
             if (fire) void capture("auto");
           } catch {
@@ -247,8 +245,9 @@ export default function CameraView(props: CameraViewProps) {
       if (cancelled) return;
       setLive(true);
       shutterRef.current?.focus();
+      warmUp();
       try {
-        st.detector = await sharedDetector();
+        st.detector = await liveDetector();
       } catch {
         st.detector = null;
         setOverlay((o) => ({ ...o, available: false }));
@@ -272,13 +271,15 @@ export default function CameraView(props: CameraViewProps) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const total = props.existing + captured + pending;
+  const total = s.current.existingAtOpen + captured + pending;
   const full = roomLeft() <= 0;
   let hint: string;
   if (!live) hint = t("camera.starting");
-  else if (message && full) hint = message;
+  else if (message) hint = message.text;
+  else if (full) hint = t("camera.full");
   else if (!overlay.available) hint = t("camera.manual");
   else if (overlay.hint) hint = t(`camera.hint.${overlay.hint as "too_dark" | "glare" | "blurry"}`);
+  else if (overlay.found && overlay.taken) hint = t("camera.next");
   else if (overlay.found) hint = t("camera.found");
   else hint = t("camera.searching");
 
@@ -316,15 +317,13 @@ export default function CameraView(props: CameraViewProps) {
       </div>
 
       <p className="camera-hint" aria-live="polite">
+        {message?.ok ? <Icon name="check_circle" size={20} /> : null}
         {hint}
-      </p>
-      <p className="sr-only" aria-live="polite">
-        {message ?? ""}
       </p>
 
       <div className="camera-bottom">
-        <div className="camera-thumb" aria-hidden="true">
-          {props.lastThumbUrl ? <img src={props.lastThumbUrl} alt="" /> : null}
+        <div className={`camera-thumb${props.lastThumbUrl || pending > 0 ? "" : " is-empty"}`} aria-hidden="true">
+          {props.lastThumbUrl ? <img key={props.lastThumbUrl} src={props.lastThumbUrl} alt="" /> : null}
           {pending > 0 ? <span className="camera-thumb-busy" /> : null}
         </div>
         <button
@@ -337,9 +336,13 @@ export default function CameraView(props: CameraViewProps) {
         >
           <span aria-hidden="true" />
         </button>
-        <button type="button" className="camera-done" onClick={() => props.onClose()} disabled={pending > 0}>
-          {t("camera.done", { count: total })}
-        </button>
+        {total > 0 && !props.single ? (
+          <button type="button" className="camera-done" onClick={() => props.onClose()} disabled={pending > 0}>
+            {t("camera.done", { count: total })}
+          </button>
+        ) : (
+          <span />
+        )}
       </div>
     </div>
   );

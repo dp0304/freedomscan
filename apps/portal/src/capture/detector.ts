@@ -1,31 +1,43 @@
-import type { FilterMode, Quad, RgbaImage } from "@freedomscan/imaging";
-import type { DetectResponse, Engine, EngineRequest, EngineResponse, ProcessResponse } from "./engine.ts";
+import type { DocumentKind, FilterMode, Quad, RgbaImage } from "@freedomscan/imaging";
+import type { DetectResponse, Engine, Find, ProcessResponse, WorkerNews, WorkerRequest, WorkerResponse } from "./engine.ts";
+import type { MadePhoto, PhotoNews, PhotoSource, PhotoWish } from "./photo.ts";
+import { DecodeError, stoppedError } from "./photoErrors.ts";
 
 export interface Detector {
   readonly mode: "worker" | "inline";
-  detect(image: RgbaImage): Promise<DetectResponse>;
-  process(image: RgbaImage, quad: Quad | null, filter: FilterMode): Promise<ProcessResponse>;
+  /** `expect`: the shape of what is photographed, e.g. a card. */
+  detect(image: RgbaImage, expect?: DocumentKind): Promise<DetectResponse>;
+  /** `find`: look for the page on the photo itself; `quad` is what the camera saw a moment before. */
+  process(image: RgbaImage, quad: Quad | null, filter: FilterMode, find?: Find): Promise<ProcessResponse>;
+  /** All of a photo's way to a page. */
+  photo(source: PhotoSource, wish: PhotoWish, news?: PhotoNews): Promise<MadePhoto>;
   dispose(): void;
 }
 
-type Pending = { resolve: (r: EngineResponse) => void; reject: (e: Error) => void };
+type Pending = { resolve: (r: WorkerResponse) => void; reject: (e: Error) => void; news?: PhotoNews | undefined };
 type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
 
-function unwrap<T extends EngineResponse["type"]>(type: T, r: EngineResponse): Extract<EngineResponse, { type: T }> {
+function unwrap<T extends WorkerResponse["type"]>(type: T, r: WorkerResponse): Extract<WorkerResponse, { type: T }> {
+  if (r.type === "unopened") throw new DecodeError(r.kind);
   if (r.type === "error") throw new Error(r.message);
   if (r.type !== type) throw new Error(`unexpected ${r.type}`);
-  return r as Extract<EngineResponse, { type: T }>;
+  return r as Extract<WorkerResponse, { type: T }>;
 }
 
 function workerDetector(worker: Worker): Detector & { ready(timeoutMs: number): Promise<boolean> } {
   let seq = 0;
   let broken = false;
+  let draws = false;
   const pending = new Map<number, Pending>();
-  worker.onmessage = (ev: MessageEvent<EngineResponse>) => {
-    const p = pending.get(ev.data.id);
+  worker.onmessage = ({ data }: MessageEvent<WorkerResponse | WorkerNews>) => {
+    const p = pending.get(data.id);
     if (!p) return;
-    pending.delete(ev.data.id);
-    p.resolve(ev.data);
+    if (data.type === "step") p.news?.step?.(data.step);
+    else if (data.type === "plain") p.news?.plain?.(data.picture);
+    else {
+      pending.delete(data.id);
+      p.resolve(data);
+    }
   };
   worker.onerror = (ev) => {
     broken = true;
@@ -33,30 +45,36 @@ function workerDetector(worker: Worker): Detector & { ready(timeoutMs: number): 
     for (const p of pending.values()) p.reject(new Error("worker failed"));
     pending.clear();
   };
-  const send = (req: WithoutId<EngineRequest>, transfer: Transferable[]): Promise<EngineResponse> => {
+  const send = (req: WithoutId<WorkerRequest>, transfer: Transferable[], news?: PhotoNews): Promise<WorkerResponse> => {
     if (broken) return Promise.reject(new Error("worker failed"));
     const id = ++seq;
     return new Promise((resolve, reject) => {
-      pending.set(id, { resolve, reject });
+      pending.set(id, { resolve, reject, news });
       worker.postMessage({ ...req, id }, transfer);
     });
   };
+  const process: Detector["process"] = async (image, quad, filter, find) => unwrap("process", await send({ type: "process", image, quad, filter, ...(find ? { find } : {}) }, [image.data.buffer]));
   return {
     mode: "worker",
     async ready(timeoutMs) {
-      const probe = { width: 1, height: 1, data: new Uint8ClampedArray(4) };
       const timeout = new Promise<false>((r) => setTimeout(() => r(false), timeoutMs));
-      const ok = send({ type: "detect", image: probe }, []).then(
-        () => true,
+      const hello = send({ type: "hello" }, []).then(
+        (r) => {
+          draws = r.type === "hello" && r.draws;
+          return true;
+        },
         () => false,
       );
-      return Promise.race([ok, timeout]);
+      return Promise.race([hello, timeout]);
     },
-    async detect(image) {
-      return unwrap("detect", await send({ type: "detect", image }, [image.data.buffer]));
+    async detect(image, expect) {
+      return unwrap("detect", await send({ type: "detect", image, ...(expect ? { expect } : {}) }, [image.data.buffer]));
     },
-    async process(image, quad, filter) {
-      return unwrap("process", await send({ type: "process", image, quad, filter }, [image.data.buffer]));
+    process,
+    async photo(source, wish, news) {
+      // Safari before 16.4, Firefox before 105: the page opens and saves the pictures, the worker gets the pixels.
+      if (!draws) return (await import("./photo.ts")).makePhoto(source, wish, (image, { quad, filter, find }) => process(image, quad, filter, find), news);
+      return unwrap("photo", await send({ type: "photo", source, wish }, source instanceof Blob ? [] : [source.data.buffer], news)).made;
     },
     dispose() {
       worker.terminate();
@@ -65,15 +83,30 @@ function workerDetector(worker: Worker): Detector & { ready(timeoutMs: number): 
   };
 }
 
-export function inlineDetector(engine: Engine): Detector {
+/** Lets the page draw and answer before the next piece of work. (A page in the background draws nothing: then after a moment.) */
+const breath = () => new Promise<void>((go) => {
+  const timer = setTimeout(go, 100);
+  requestAnimationFrame(() => setTimeout(() => (clearTimeout(timer), go())));
+});
+
+export function inlineDetector(engine: Engine, { makePhoto }: Pick<typeof import("./photo.ts"), "makePhoto">): Detector {
   let seq = 0;
   return {
     mode: "inline",
-    async detect(image) {
-      return unwrap("detect", engine.handle({ id: ++seq, type: "detect", image }));
+    async detect(image, expect) {
+      return unwrap("detect", engine.handle({ id: ++seq, type: "detect", image, ...(expect ? { expect } : {}) }));
     },
-    async process(image, quad, filter) {
-      return unwrap("process", engine.handle({ id: ++seq, type: "process", image, quad, filter }));
+    async process(image, quad, filter, find) {
+      return engine.process(image, quad, filter, find);
+    },
+    async photo(source, wish, news = {}) {
+      const step: PhotoNews["step"] = async (s) => {
+        await news.step?.(s);
+        await breath();
+        // (pressed while the page had its turn)
+        if (news.signal?.aborted) throw stoppedError();
+      };
+      return makePhoto(source, wish, (image, { quad, filter, find }) => engine.process(image, quad, filter, find, step), { ...news, step });
     },
     dispose() {},
   };
@@ -94,6 +127,6 @@ export async function createDetector(): Promise<Detector> {
       /* fall through to inline */
     }
   }
-  const [{ createEngine }, imaging] = await Promise.all([import("./engine.ts"), import("@freedomscan/imaging")]);
-  return inlineDetector(createEngine(imaging));
+  const [{ createEngine }, imaging, photo] = await Promise.all([import("./engine.ts"), import("./imaging.ts"), import("./photo.ts")]);
+  return inlineDetector(createEngine(imaging), photo);
 }

@@ -5,5 +5,5 @@
     "jsx": "react-jsx",
     "types": ["vite/client"]
   },
-  "include": ["src", "test"]
+  "include": ["src", "test", "../../packages/ocr-web/src/files.d.ts"]
 }

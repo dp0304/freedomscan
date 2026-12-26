@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "./helpers.tsx";
 
@@ -35,8 +35,17 @@ describe("app shell", () => {
     expect(await screen.findByRole("button", { name: "Start" })).toBeTruthy();
   });
 
+  it("makes the samples while the questions are answered, not before the first page shows", async () => {
+    const user = userEvent.setup();
+    const { store } = renderApp("/welcome", { prefs: { onboarded: false } });
+    const start = await screen.findByRole("button", { name: "Start" });
+    expect(await store.keys("folders")).toEqual([]);
+    await user.click(start);
+    await waitFor(async () => expect(await store.keys("documents")).toHaveLength(10));
+  });
+
   it("shows a not-found page for unknown addresses", async () => {
     renderApp("/no-such-page");
-    expect(await screen.findByText("There's no page at this address.")).toBeTruthy();
+    expect(await screen.findByText("There's no page at this address")).toBeTruthy();
   });
 });

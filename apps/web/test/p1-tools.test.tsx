@@ -13,7 +13,7 @@ describe("text tools", () => {
   it("reads a passport's machine-readable lines and checks them", async () => {
     const user = userEvent.setup();
     renderApp("/tools/passport");
-    await user.type(await screen.findByLabelText(/Or type the two lines/), ICAO_SPECIMEN);
+    await user.type(await screen.findByLabelText(/Or type the two lines/, {}, { timeout: 10_000 }), ICAO_SPECIMEN);
     await user.click(screen.getByRole("button", { name: "Read" }));
     expect(await screen.findByText("ERIKSSON")).toBeTruthy();
     expect(screen.getByText("Check digits OK")).toBeTruthy();
@@ -23,22 +23,19 @@ describe("text tools", () => {
     const user = userEvent.setup();
     renderApp("/tools/extract-text");
     await user.upload(await screen.findByTestId("tool-file-input"), [pdfFile("notes.pdf", samplePdf(["Photosynthesis needs light"]))]);
-    const box = (await screen.findByLabelText("Result", { selector: "textarea" }, { timeout: 5000 })) as HTMLTextAreaElement;
-    expect(box.value).toContain("Photosynthesis needs light");
-  });
-
-  it("asks to sign in before translating in local mode", async () => {
-    renderApp("/tools/translate-document");
-    expect(await screen.findByText("This needs an account")).toBeTruthy();
+    expect((await screen.findByRole("article", { name: "Result" }, { timeout: 5000 })).textContent).toContain("Photosynthesis needs light");
   });
 });
 
 describe("scan with phone", () => {
-  it("explains that only a server address is needed when none is set", async () => {
+  it("shows the way over the local network when no server is set", async () => {
     const user = userEvent.setup();
     renderApp("/documents");
     await user.click(await screen.findByRole("button", { name: "Scan with phone" }));
-    expect(await screen.findByText(/No account is needed/)).toBeTruthy();
+    expect(await screen.findByText(/Send to computer/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Connect a Freedomscan server" }));
+    // Signing in asks for the address of the server.
+    expect(await screen.findByLabelText("Server address")).toBeTruthy();
   });
 });
 

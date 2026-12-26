@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseRanges, pageOps } from "../src/features/tools/pdfTools.tsx";
 import { homeShortcuts } from "../src/features/home/HomeScreen.tsx";
+import { webPage } from "../src/lib/web-page.ts";
 import { crc32, createZip } from "../src/lib/zip.ts";
 import { fontLanguageFor, isFontFile } from "../src/lib/fonts.ts";
 import { normalizeServerUrl } from "../src/app/config.ts";
@@ -60,6 +61,14 @@ describe("homeShortcuts", () => {
     const { main, more } = homeShortcuts([], ["receipt", "id_card", "passport", "contract", "book"] as never);
     expect(main).toEqual(["receipt", "id_card", "passport", "contract"]);
     expect(more).toEqual(["book"]);
+  });
+});
+
+describe("webPage", () => {
+  it("takes the address of a web page and nothing a browser would run", () => {
+    expect(webPage("https://pay.example.org/c/1")).toBe("https://pay.example.org/c/1");
+    expect(webPage("http://192.168.1.20:8787/terms")).toBe("http://192.168.1.20:8787/terms");
+    for (const address of ["javascript:alert(1)", " javascript:alert(1)", "data:text/html,x", "//evil.example", "", null, undefined]) expect(webPage(address)).toBeNull();
   });
 });
 

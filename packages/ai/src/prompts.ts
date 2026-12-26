@@ -140,7 +140,12 @@ function message(content: string): ChatMessage[] {
 }
 
 /** Task-specific system prompt + one user message carrying the wrapped documents. */
-export function buildPrompt(task: AiTask): { system: string; messages: ChatMessage[] } {
+export interface PromptOptions {
+  /** Exercises may be solved in answers (the user's own key; off in editions where that is regulated). Default: no. */
+  solving?: boolean;
+}
+
+export function buildPrompt(task: AiTask, opts: PromptOptions = {}): { system: string; messages: ChatMessage[] } {
   switch (task.kind) {
     case "ask":
     case "explain": {
@@ -154,7 +159,7 @@ export function buildPrompt(task: AiTask): { system: string; messages: ChatMessa
           "- Use only facts stated in the documents for anything about the user (amounts, dates, names, numbers).",
           `- ${CITE}`,
           `- ${NOT_FOUND_RULE}`,
-          `- ${NO_SOLVING}`,
+          ...(opts.solving ? [] : [`- ${NO_SOLVING}`]),
           "- Be concise: the answer first, then only the detail that helps.",
           `- ${lang(task.locale, "Answer in the language of the user's question.")}`,
         ]),

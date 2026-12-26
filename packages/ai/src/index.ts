@@ -1,14 +1,40 @@
 /**
- * @freedomscan/ai — built-in AI (§8.17, §14.5): provider adapters, tiered routing
+ * @freedomscan/ai has two sides that share the adapters, the prompts and the reading of answers:
+ *
+ * - The client (`createAiClient`, `testConnection`, `buildHandoff`…): the user's own key or own model,
+ *   called straight from the phone or the browser. Runs in Hermes: no Node APIs, no SDK, `fetch` handed in.
+ * - The router (`AiRouter`) for a server of ours, described below.
+ *
+ * Built-in AI (§8.17, §14.5): provider adapters, tiered routing
  * (on-device → small → large), automatic fallback, page-based quota metering, sensitive-document
  * consent, injection-safe prompts (documents are DATA, never instructions), citations.
- * International edition: multiple vendors (e.g. claude-haiku-5-5 small / claude-sonnet-5-5 large).
+ * International edition: multiple vendors (e.g. claude-haiku-5-5 small / claude-sonnet-5-6 large).
  * CN edition: filed domestic models only (DeepSeek, Qwen, Doubao, Kimi…) via OpenAI-compatible APIs.
  *
- * Runs server-side (keys never ship to clients). All HTTP goes through an injectable fetch.
+ * The router runs server-side (our keys never ship to clients). All HTTP goes through an injectable fetch.
  *
- * CONTRACT: the exported names and signatures below are relied on by other workstreams.
+ * The names exported here are what the other packages and the apps rely on: change one together with its users.
  */
+
+// ---------------------------------------------------------------------------------------------
+// Client: the user's own key or model
+// ---------------------------------------------------------------------------------------------
+
+export type * from "./client-types.ts";
+export { aiFeatures, createAiClient } from "./client.ts";
+export { listModels, testConnection, type CallOptions } from "./connection.ts";
+export { AI_PRESETS, presetsFor } from "./presets.ts";
+export { explainError } from "./explain.ts";
+export { buildHandoff, translatable, type HandoffOptions } from "./handoff.ts";
+export { readAnswer, type AnswerTask } from "./answers.ts";
+export { bilingualText } from "./features/translate.ts";
+export { styledToHtml, styledToMarkdown, styledToText } from "./features/styled.ts";
+export { bytesToBase64 } from "./stream.ts";
+export { FeatureDisabledError, type AiInputFault } from "./errors.ts";
+
+// ---------------------------------------------------------------------------------------------
+// Router and adapters
+// ---------------------------------------------------------------------------------------------
 
 export type {
   AiProvider,
@@ -47,6 +73,7 @@ export {
   type OpenAiCompatiblePreset,
 } from "./providers/openai.ts";
 export { GEMINI_DEFAULT_BASE_URL, GEMINI_DEFAULT_MODELS, geminiProvider } from "./providers/gemini.ts";
+export { ollamaProvider, type OllamaOptions } from "./providers/ollama.ts";
 export { fakeProvider, type FakeProvider, type FakeProviderOptions } from "./providers/fake.ts";
 
 // Tasks, billing, prompts, citations

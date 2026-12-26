@@ -54,6 +54,14 @@ export function fakeProvider(opts: FakeProviderOptions = {}): FakeProvider {
         throw new AiProviderError(id, kind, `${id}: simulated ${kind} failure`, { status: kind === "server" ? 503 : undefined });
       }
       const text = (opts.reply ?? defaultReply)(req);
+      if (req.onText) {
+        // In pieces, like a real stream, and with room for a cancel in between.
+        for (let i = 0; i < text.length; i += 24) {
+          await Promise.resolve();
+          if (req.signal?.aborted) throw new AiProviderError(id, "aborted", "Request was cancelled");
+          req.onText(text.slice(i, i + 24));
+        }
+      }
       return { text, model: req.model, provider: id, inputTokens: 0, outputTokens: 0, stopReason: "end_turn" };
     },
   };

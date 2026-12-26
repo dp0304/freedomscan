@@ -13,7 +13,8 @@
     "test": "vitest run --maxWorkers=2 --passWithNoTests"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "1.23.0",
-    "@freedomscan/schema": "workspace:*"
+    "@freedomscan/core": "workspace:*",
+    "@freedomscan/schema": "workspace:*",
+    "zod": "4.6.7"
   }
 }

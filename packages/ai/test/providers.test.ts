@@ -52,8 +52,7 @@ describe("anthropicProvider", () => {
     const call = m.calls[0]!;
     expect(call.url).toBe("https://api.anthropic.com/v1/messages");
     expect(call.init.method).toBe("POST");
-    // The official SDK sends the API key as a bearer token.
-    expect(call.headers["authorization"]).toBe("Bearer sk-test");
+    expect(call.headers["x-api-key"]).toBe("sk-test");
     expect(call.headers["anthropic-version"]).toBe("2026-10-21");
     expect(call.headers["content-type"]).toBe("application/json");
     expect(call.body.model).toBe("claude-sonnet-5-5");
@@ -68,15 +67,15 @@ describe("anthropicProvider", () => {
     expect(res.truncated).toBe(false);
   });
 
-  it("uses Haiku 5.5 / Sonnet 5.5 by default and reports regions", () => {
+  it("uses Haiku 5.5 / Sonnet 5.6 by default and reports regions", () => {
     const p = anthropicProvider({ apiKey: "k", fetch: mockFetch(() => jsonResponse(okBody)).fetch });
-    expect(p.models).toEqual({ small: "claude-haiku-5-5", large: "claude-sonnet-5-5" });
+    expect(p.models).toEqual({ small: "claude-haiku-5-5", large: "claude-sonnet-5-6" });
     expect(p.edition).toBe("intl");
     expect(p.dataRegions).toEqual(["us"]);
     expect(anthropicProvider({ apiKey: "k", dataRegions: ["eu"] }).dataRegions).toEqual(["eu"]);
   });
 
-  it("enables server-side refusal fallback for Sonnet 5.5 but never for Haiku 5.5", async () => {
+  it("enables server-side refusal fallback for Sonnet but never for Haiku 5.5", async () => {
     const m = mockFetch(() => jsonResponse(okBody));
     const p = anthropicProvider({ apiKey: "k", fetch: m.fetch });
     await p.complete({ ...baseReq, model: "claude-sonnet-5-5" });
@@ -147,7 +146,7 @@ describe("anthropicProvider", () => {
     }
   });
 
-  it("lets the SDK retry a transient overload before giving up (maxRetries)", async () => {
+  it("retries a transient overload before giving up (maxRetries)", async () => {
     let n = 0;
     const m = mockFetch(() =>
       ++n === 1

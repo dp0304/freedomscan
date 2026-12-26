@@ -1,30 +1,31 @@
-import Anthropic, { APIConnectionError, APIConnectionTimeoutError, APIError, APIUserAbortError } from "@anthropic-ai/sdk";
-import { AiProviderError, kindForStatus } from "../errors.ts";
-import { arr, clip, DEFAULT_MAX_TOKENS, DEFAULT_TIMEOUT_MS, num, obj, parseRetryAfter, str, trimSlash } from "../http.ts";
+import { AiProviderError } from "../errors.ts";
+import { arr, DEFAULT_MAX_TOKENS, DEFAULT_TIMEOUT_MS, num, obj, requestEvents, resolveFetch, str, trimSlash } from "../http.ts";
 import type { AiProvider, CompletionRequest, CompletionResult, ProviderOptions } from "../types.ts";
 
 /**
- * Anthropic Messages API adapter, built on the official SDK (`@anthropic-ai/sdk`).
+ * Anthropic Messages API adapter over plain `fetch`: it runs in React Native (Hermes), where the
+ * official SDK is too heavy, as well as on the server.
  *
- * - The SDK sends `anthropic-version: 2026-10-21`, so no `temperature`/`top_p`/`top_k` are sent
- *   (that API version rejects them on every model). `apiVersion` overrides the header.
+ * - `anthropic-version: 2026-10-21`, so no `temperature`/`top_p`/`top_k` are sent (that API version
+ *   rejects them on every model). `apiVersion` overrides the header.
  * - Responses are read by block type (Claude 5.x may return `thinking` blocks before the text).
  * - `stop_reason: "refusal"` becomes a non-retryable `AiProviderError` ("refusal"), so the
  *   router moves on to the next provider.
  * - Server-side refusal fallback (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`)
- *   is enabled for the models that support it (e.g. claude-sonnet-5-5, not claude-haiku-5-5).
+ *   is enabled for the models that support it (e.g. claude-sonnet-5-6, not claude-haiku-5-5).
  *   Disable with `refusalFallback: false` (e.g. behind a gateway that strips beta headers).
- * - SDK errors map onto the shared `AiProviderError` kinds. The SDK retries transient failures
- *   (429/5xx/connection) `maxRetries` times (SDK default 2) before the router fails over; set
- *   `maxRetries: 0` to fail over to the next provider at once.
+ * - Transient failures (429/5xx/connection) are retried `maxRetries` times (default 2) before the
+ *   router fails over; set `maxRetries: 0` to fail over to the next provider at once.
  */
 export const ANTHROPIC_API_VERSION = "2026-10-21";
 export const ANTHROPIC_DEFAULT_BASE_URL = "https://api.anthropic.com";
-export const ANTHROPIC_DEFAULT_MODELS = { small: "claude-haiku-5-5", large: "claude-sonnet-5-5" } as const;
+export const ANTHROPIC_DEFAULT_MODELS = { small: "claude-haiku-5-5", large: "claude-sonnet-5-6" } as const;
 export const ANTHROPIC_FALLBACK_BETA = "server-side-fallback-2026-07-01";
 
 /** Models that accept the server-side `fallbacks` parameter (Claude Haiku 5.5 does not). */
 const SERVER_FALLBACK_MODELS: ReadonlySet<string> = new Set([
+  "claude-sonnet-5-6",
+  "claude-opus-5-6",
   "claude-sonnet-5-5",
   "claude-opus-5-5",
   "claude-opus-5",
@@ -45,113 +46,171 @@ export function anthropicSupportsEffort(model: string): boolean {
 export interface AnthropicProviderOptions extends ProviderOptions {
   /** Default true for models that support it. */
   refusalFallback?: boolean;
-  /** Override the `anthropic-version` header (the SDK sends 2026-10-21). */
+  /** Override the `anthropic-version` header (default 2026-10-21). */
   apiVersion?: string;
-  /** SDK retries for transient failures before the router fails over (SDK default 2). */
+  /** Retries for transient failures before the router fails over (default 2). */
   maxRetries?: number;
+  /** Allow calls from a web page (the key is the user's own there). */
+  browser?: boolean;
 }
+
+const TRANSIENT = new Set(["rate_limit", "overloaded", "server", "network"]);
 
 export function anthropicProvider(opts: AnthropicProviderOptions): AiProvider {
   const id = opts.id ?? "anthropic";
   const models = opts.models ?? { ...ANTHROPIC_DEFAULT_MODELS };
-  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const client = new Anthropic({
-    apiKey: opts.apiKey,
-    // Keys are passed explicitly per deployment; never pick up an unrelated bearer token from the env.
-    authToken: null,
-    baseURL: trimSlash(opts.baseUrl ?? ANTHROPIC_DEFAULT_BASE_URL),
-    timeout: timeoutMs,
-    ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
-    ...(opts.fetch ? { fetch: opts.fetch } : {}),
-    defaultHeaders: { ...opts.headers, ...(opts.apiVersion ? { "anthropic-version": opts.apiVersion } : {}) },
-  });
+  const base = trimSlash(opts.baseUrl ?? ANTHROPIC_DEFAULT_BASE_URL);
 
-  const redact = (s: string): string => (opts.apiKey ? s.split(opts.apiKey).join("•••") : s);
+  /** Models that turned out not to take a schema; the prompt describes the form as well. */
+  const schemaless = new Set<string>();
 
-  function toProviderError(e: unknown, signal: AbortSignal | undefined): AiProviderError {
-    if (e instanceof AiProviderError) return e;
-    if (e instanceof APIUserAbortError || signal?.aborted) {
-      return new AiProviderError(id, "aborted", "Request was cancelled", { cause: e });
-    }
-    if (e instanceof APIConnectionTimeoutError) {
-      return new AiProviderError(id, "timeout", `${id}: no response within ${timeoutMs} ms`, { cause: e });
-    }
-    if (e instanceof APIConnectionError) {
-      const cause = e.cause instanceof Error ? e.cause.message : e.message;
-      return new AiProviderError(id, "network", `${id}: network error (${clip(redact(cause), 120)})`, { cause: e });
-    }
-    if (e instanceof APIError && typeof e.status === "number") {
-      const body = obj(e.error);
-      const detail = str(obj(body?.error)?.message) ?? str(body?.message);
-      return new AiProviderError(id, kindForStatus(e.status), `${id}: HTTP ${e.status}${detail ? ` – ${clip(redact(detail))}` : ""}`, {
-        status: e.status,
-        retryAfterMs: parseRetryAfter(e.headers?.get("retry-after") ?? null),
-      });
-    }
-    if (e instanceof SyntaxError) {
-      return new AiProviderError(id, "invalid_response", `${id}: response is not valid JSON`, { cause: e });
-    }
-    const msg = e instanceof Error ? e.message : String(e);
-    return new AiProviderError(id, "network", `${id}: request failed (${clip(redact(msg), 120)})`, { cause: e });
-  }
-
-  async function complete(req: CompletionRequest): Promise<CompletionResult> {
-    if (req.signal?.aborted) throw new AiProviderError(id, "aborted", "Request was cancelled");
+  async function once(req: CompletionRequest): Promise<CompletionResult> {
     const useFallback = (opts.refusalFallback ?? true) && SERVER_FALLBACK_MODELS.has(req.model);
-    const params = {
+    const effort = req.effort && anthropicSupportsEffort(req.model) ? { effort: req.effort } : {};
+    const asSchema = !!req.json && !schemaless.has(req.model);
+    const format = req.json && asSchema ? { format: { type: "json_schema", schema: req.json.schema } } : {};
+    const config = { ...effort, ...format };
+    const body = {
       model: req.model,
       max_tokens: req.maxTokens ?? opts.maxTokens ?? DEFAULT_MAX_TOKENS,
-      messages: req.messages.map((m) => ({ role: m.role, content: m.content })),
+      messages: req.messages.map((m) => ({
+        role: m.role,
+        content: m.images?.length
+          ? [
+              ...m.images.map((i) => ({ type: "image", source: { type: "base64", media_type: i.mime, data: i.base64 } })),
+              { type: "text", text: m.content },
+            ]
+          : m.content,
+      })),
       ...(req.system ? { system: req.system } : {}),
-      ...(req.effort && anthropicSupportsEffort(req.model) ? { output_config: { effort: req.effort } } : {}),
+      ...(Object.keys(config).length > 0 ? { output_config: config } : {}),
+      ...(useFallback ? { fallbacks: "default" } : {}),
+      ...(req.onText ? { stream: true } : {}),
     };
 
-    let raw: unknown;
-    try {
-      raw = useFallback
-        ? await client.beta.messages.create(
-            { ...params, betas: [ANTHROPIC_FALLBACK_BETA], fallbacks: "default" },
-            { signal: req.signal },
-          )
-        : await client.messages.create(params, { signal: req.signal });
-    } catch (e) {
-      throw toProviderError(e, req.signal);
-    }
+    let text = "";
+    let model: string | undefined;
+    let stop: string | undefined;
+    let category: string | undefined;
+    let input: number | undefined;
+    let output: number | undefined;
+    let understood = false;
+    const usage = (u: Record<string, unknown> | undefined): void => {
+      input = num(u?.input_tokens) ?? input;
+      output = num(u?.output_tokens) ?? output;
+    };
+    const stopped = (o: Record<string, unknown> | undefined): void => {
+      stop = str(o?.stop_reason) ?? stop;
+      category = str(obj(o?.stop_details)?.category) ?? category;
+    };
+    const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    await requestEvents(
+      {
+        provider: id,
+        fetch: resolveFetch(opts.fetch),
+        url: `${base}/v1/messages`,
+        headers: {
+          ...opts.headers,
+          "content-type": "application/json",
+          "x-api-key": opts.apiKey,
+          "anthropic-version": opts.apiVersion ?? ANTHROPIC_API_VERSION,
+          ...(useFallback ? { "anthropic-beta": ANTHROPIC_FALLBACK_BETA } : {}),
+          ...(opts.browser ? { "anthropic-dangerous-direct-browser-access": "true" } : {}),
+        },
+        body,
+        signal: req.signal,
+        timeoutMs,
+        firstByteMs: req.onText ? timeoutMs * 2 : timeoutMs,
+        secret: opts.apiKey,
+      },
+      (data) => {
+        const e = obj(data);
+        if (!e) return;
+        if (e.type === "message_start") {
+          understood = true;
+          const m = obj(e.message);
+          model = str(m?.model) ?? model;
+          usage(obj(m?.usage));
+        } else if (e.type === "content_block_delta") {
+          const delta = obj(e.delta);
+          const piece = delta?.type === "text_delta" ? str(delta.text) : undefined;
+          if (piece) {
+            text += piece;
+            req.onText?.(piece);
+          }
+        } else if (e.type === "message_delta") {
+          stopped(obj(e.delta));
+          usage(obj(e.usage));
+        } else if (Array.isArray(e.content)) {
+          // The whole message at once: not streamed, or a gateway that doesn't stream.
+          understood = true;
+          model = str(e.model);
+          stopped(e);
+          usage(obj(e.usage));
+          text = arr(e.content)
+            .map(obj)
+            .map((b) => (b?.type === "text" ? (str(b.text) ?? "") : ""))
+            .join("");
+          if (text) req.onText?.(text);
+        }
+      },
+    );
 
     // Read the reply defensively: a gateway in front of the API may answer with something else.
-    const json = obj(raw);
-    if (!json || !Array.isArray(json.content)) {
-      throw new AiProviderError(id, "invalid_response", `${id}: unexpected response shape`);
-    }
-
-    const stopReason = str(json.stop_reason);
-    if (stopReason === "refusal") {
-      const category = str(obj(json.stop_details)?.category);
+    if (!understood) throw new AiProviderError(id, "invalid_response", `${id}: unexpected response shape`);
+    if (stop === "refusal") {
       throw new AiProviderError(id, "refusal", `${id}: the model declined the request${category ? ` (${category})` : ""}`);
     }
-    const text = arr(json.content)
-      .map(obj)
-      .filter((b): b is Record<string, unknown> => !!b && b.type === "text")
-      .map((b) => str(b.text) ?? "")
-      .join("");
     if (!text.trim()) {
       throw new AiProviderError(
         id,
         "invalid_response",
-        stopReason === "max_tokens" ? `${id}: output limit reached before any answer text` : `${id}: empty response`,
+        stop === "max_tokens" ? `${id}: output limit reached before any answer text` : `${id}: empty response`,
       );
     }
-    const usage = obj(json.usage);
     return {
       text,
-      model: str(json.model) ?? req.model,
+      model: model ?? req.model,
       provider: id,
-      inputTokens: num(usage?.input_tokens),
-      outputTokens: num(usage?.output_tokens),
-      stopReason,
-      truncated: stopReason === "max_tokens",
+      inputTokens: input,
+      outputTokens: output,
+      stopReason: stop,
+      truncated: stop === "max_tokens",
+      ...(req.json ? { jsonMode: asSchema ? ("schema" as const) : ("none" as const) } : {}),
     };
   }
 
+  async function complete(req: CompletionRequest): Promise<CompletionResult> {
+    let seen = false;
+    const watched = req.onText ? { ...req, onText: (t: string) => ((seen = true), req.onText!(t)) } : req;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await once(watched);
+      } catch (e) {
+        if (req.json && !schemaless.has(req.model) && e instanceof AiProviderError && e.kind === "bad_request" && /output_config|format|schema/i.test(e.detail ?? "")) {
+          schemaless.add(req.model);
+          continue;
+        }
+        const again = e instanceof AiProviderError && TRANSIENT.has(e.kind) && attempt < (opts.maxRetries ?? 2) && !seen;
+        if (!again) throw e;
+        await pause(Math.min(e.retryAfterMs ?? 500 * 2 ** attempt, 60_000), req.signal);
+      }
+    }
+  }
+
   return { id, name: "Anthropic Claude", edition: "intl", models, dataRegions: opts.dataRegions ?? ["us"], complete };
+}
+
+/** Wait, but not longer than the caller does. */
+export function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done);
+    if (signal?.aborted) done();
+  });
 }

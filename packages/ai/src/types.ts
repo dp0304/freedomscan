@@ -9,7 +9,12 @@ export type DataRegion = "us" | "eu" | "cn";
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
+  /** Pictures that belong to this message; they are sent before the text. */
+  images?: { mime: string; base64: string }[];
 }
+
+/** How a server is asked for JSON. */
+export type JsonMode = "schema" | "object" | "none";
 
 /** How hard a reasoning model should think. A hint: adapters that have no such knob ignore it. */
 export type Effort = "low" | "medium" | "high";
@@ -25,8 +30,12 @@ export interface CompletionRequest {
    */
   temperature?: number;
   signal?: AbortSignal;
-  /** Optional reasoning-effort hint (Anthropic `output_config.effort`). */
+  /** Optional reasoning-effort hint (Anthropic `output_config.effort`, `reasoning_effort`, …). */
   effort?: Effort;
+  /** Stream the answer: called with each new piece of text. */
+  onText?: (piece: string) => void;
+  /** Ask for JSON of this shape (JSON Schema). A hint too: always parse the answer leniently. */
+  json?: { name: string; schema: Record<string, unknown> };
 }
 
 export interface CompletionResult {
@@ -39,6 +48,8 @@ export interface CompletionResult {
   stopReason?: string;
   /** The output limit was reached; the text may be cut off. */
   truncated?: boolean;
+  /** How JSON was asked for in the end, when `json` was set (servers differ in what they accept). */
+  jsonMode?: JsonMode;
 }
 
 export interface AiProvider {

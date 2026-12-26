@@ -1,5 +1,11 @@
-import { AiProviderError, kindForStatus } from "./errors.ts";
+import { AiProviderError, readFailure } from "./errors.ts";
+import { EventParser, Utf8Decoder } from "./stream.ts";
 import type { FetchLike } from "./types.ts";
+
+/**
+ * HTTP without Node and without newer web APIs: Hermes may lack `AbortSignal.timeout`/`any` and
+ * `TextDecoder`, and React Native's own `fetch` has no streaming body.
+ */
 
 export const DEFAULT_TIMEOUT_MS = 120_000;
 export const DEFAULT_MAX_TOKENS = 16_000;
@@ -14,7 +20,10 @@ export function trimSlash(url: string): string {
   return url.replace(/\/+$/, "");
 }
 
-/** Seconds or HTTP-date → milliseconds (bounded to 10 minutes). */
+/** Longest wait we believe: free plans say "come back tomorrow". */
+const DAY_MS = 86_400_000;
+
+/** Seconds or HTTP-date → milliseconds. */
 export function parseRetryAfter(value: string | null, now = Date.now()): number | undefined {
   if (!value) return undefined;
   const secs = Number(value);
@@ -26,99 +35,167 @@ export function parseRetryAfter(value: string | null, now = Date.now()): number 
     ms = at - now;
   }
   if (!(ms > 0)) return undefined;
-  return Math.min(ms, 600_000);
-}
-
-/** Best-effort error message from a provider error body; never echoes request data. */
-function errorMessageFrom(bodyText: string): string | undefined {
-  try {
-    const j = JSON.parse(bodyText) as unknown;
-    if (j && typeof j === "object") {
-      const o = j as Record<string, unknown>;
-      const err = o.error;
-      if (err && typeof err === "object") {
-        const m = (err as Record<string, unknown>).message;
-        if (typeof m === "string") return m;
-      }
-      if (typeof err === "string") return err;
-      if (typeof o.message === "string") return o.message;
-    }
-    if (Array.isArray(j) && j[0] && typeof j[0] === "object") {
-      // Gemini sometimes wraps errors in an array.
-      return errorMessageFrom(JSON.stringify(j[0]));
-    }
-  } catch {
-    /* not JSON */
-  }
-  const t = bodyText.trim();
-  return t ? t : undefined;
+  return Math.min(ms, DAY_MS);
 }
 
 export function clip(s: string, n = 300): string {
   return s.length > n ? `${s.slice(0, n)}…` : s;
 }
 
-export interface PostJsonOptions {
+/** Remove the key from anything that may be shown or logged. */
+export function redact(text: string, secret: string | undefined): string {
+  return secret && secret.length >= 4 ? text.split(secret).join("•••") : text;
+}
+
+export interface RequestOptions {
   provider: string;
   fetch: FetchLike;
   url: string;
+  method?: "GET" | "POST";
   headers: Record<string, string>;
-  body: unknown;
+  body?: unknown;
   signal?: AbortSignal;
+  /** Give up when nothing arrives for this long. */
   timeoutMs?: number;
+  /**
+   * The same for the first byte. Longer for streams: a model may think first, and a `fetch` that
+   * cannot stream only answers when everything is there.
+   */
+  firstByteMs?: number;
+  /** Called with every piece of a successful body (once with all of it when `fetch` cannot stream). */
+  onPiece?: (text: string) => void;
+  /** Never shown in messages. */
+  secret?: string;
 }
 
 /**
- * POST JSON and parse a JSON response. Every failure becomes an `AiProviderError`:
- * caller abort → "aborted" (never retried), our timeout → "timeout", connection problems →
- * "network", HTTP errors → by status, unparseable bodies → "invalid_response".
+ * One request; resolves with the body. Every failure becomes an `AiProviderError`: caller abort →
+ * "aborted" (never retried), our timeout → "timeout", connection problems → "network", HTTP errors
+ * by status and content.
  */
-export async function postJson(o: PostJsonOptions): Promise<unknown> {
-  const timeoutMs = o.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  if (o.signal?.aborted) throw new AiProviderError(o.provider, "aborted", "Request was cancelled");
-  const timeout = AbortSignal.timeout(timeoutMs);
-  const signal = o.signal ? AbortSignal.any([o.signal, timeout]) : timeout;
+export async function request(o: RequestOptions): Promise<string> {
+  const idle = o.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const cancelled = (cause?: unknown) => new AiProviderError(o.provider, "aborted", "Request was cancelled", { cause });
+  if (o.signal?.aborted) throw cancelled();
 
-  const fail = (e: unknown): never => {
-    if (o.signal?.aborted) throw new AiProviderError(o.provider, "aborted", "Request was cancelled", { cause: e });
-    if (timeout.aborted) {
-      throw new AiProviderError(o.provider, "timeout", `${o.provider}: no response within ${timeoutMs} ms`, { cause: e });
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let waited = 0;
+  let giveUp: (e: AiProviderError) => void = () => {};
+  // Raced against every wait: some `fetch` implementations do not reject when their signal fires.
+  const stopped = new Promise<never>((_, reject) => {
+    giveUp = reject;
+  });
+  stopped.catch(() => {});
+  const arm = (ms: number): void => {
+    clearTimeout(timer);
+    waited = ms;
+    timer = setTimeout(() => {
+      giveUp(new AiProviderError(o.provider, "timeout", `${o.provider}: no response within ${waited} ms`));
+      controller.abort();
+    }, ms);
+  };
+  const onAbort = (): void => {
+    giveUp(cancelled(o.signal?.reason));
+    controller.abort();
+  };
+  o.signal?.addEventListener("abort", onAbort);
+
+  const wait = async <T>(p: Promise<T>): Promise<T> => {
+    try {
+      return await Promise.race([p, stopped]);
+    } catch (e) {
+      if (e instanceof AiProviderError) throw e;
+      if (o.signal?.aborted) throw cancelled(e);
+      const msg = e instanceof Error ? e.message : String(e);
+      throw new AiProviderError(o.provider, "network", `${o.provider}: network error (${clip(redact(msg, o.secret), 120)})`, { cause: e });
     }
-    const msg = e instanceof Error ? e.message : String(e);
-    throw new AiProviderError(o.provider, "network", `${o.provider}: network error (${clip(msg, 120)})`, { cause: e });
   };
 
-  let res: Response;
   try {
-    res = await o.fetch(o.url, { method: "POST", headers: o.headers, body: JSON.stringify(o.body), signal });
-  } catch (e) {
-    return fail(e);
+    arm(o.firstByteMs ?? idle);
+    const res = await wait(
+      // `async` so that a synchronous throw (bad header characters) is handled like a rejection.
+      (async () =>
+        o.fetch(o.url, {
+          method: o.method ?? "POST",
+          headers: o.headers,
+          ...(o.body === undefined ? {} : { body: JSON.stringify(o.body) }),
+          signal: controller.signal,
+        }))(),
+    );
+    if (!res.ok) {
+      const text = await wait(res.text());
+      throw failure(o, res.status, text, res.headers);
+    }
+    const reader = o.onPiece && res.body && typeof res.body.getReader === "function" ? res.body.getReader() : null;
+    if (!reader) {
+      const text = await wait(res.text());
+      o.onPiece?.(text);
+      return text;
+    }
+    const decoder = new Utf8Decoder();
+    const parts: string[] = [];
+    try {
+      for (;;) {
+        arm(idle);
+        const { done, value } = await wait(reader.read());
+        const piece = done ? decoder.end() : decoder.push(value);
+        if (piece) {
+          parts.push(piece);
+          o.onPiece!(piece);
+        }
+        if (done) return parts.join("");
+      }
+    } catch (e) {
+      // Close the connection; the answer is not wanted any more.
+      void Promise.resolve(reader.cancel()).catch(() => {});
+      throw e;
+    }
+  } finally {
+    clearTimeout(timer);
+    o.signal?.removeEventListener("abort", onAbort);
   }
+}
 
-  let text: string;
-  try {
-    text = await res.text();
-  } catch (e) {
-    return fail(e);
-  }
+function failure(o: RequestOptions, status: number, text: string, headers: Headers | undefined): AiProviderError {
+  const f = readFailure(status, text);
+  const ms = Number(headers?.get("retry-after-ms") ?? "");
+  const detail = f.detail ? redact(clip(f.detail), o.secret) : undefined;
+  return new AiProviderError(o.provider, f.kind, `${o.provider}: HTTP ${status}${detail ? ` – ${detail}` : ""}`, {
+    status,
+    detail,
+    code: f.code,
+    retryAfterMs: ms > 0 ? Math.min(ms, DAY_MS) : parseRetryAfter(headers?.get("retry-after") ?? null),
+  });
+}
 
-  if (!res.ok) {
-    const kind = kindForStatus(res.status);
-    const detail = errorMessageFrom(text);
-    throw new AiProviderError(o.provider, kind, `${o.provider}: HTTP ${res.status}${detail ? ` – ${clip(detail)}` : ""}`, {
-      status: res.status,
-      retryAfterMs: parseRetryAfter(res.headers.get("retry-after")),
-    });
-  }
-
+/** Request a JSON body. Unparseable bodies → "invalid_response". */
+export async function requestJson(o: Omit<RequestOptions, "onPiece">): Promise<unknown> {
+  const text = await request(o);
   try {
     return JSON.parse(text) as unknown;
-  } catch (e) {
-    throw new AiProviderError(o.provider, "invalid_response", `${o.provider}: response is not valid JSON`, {
-      status: res.status,
-      cause: e,
-    });
+  } catch {
+    throw notJson(o.provider, text);
   }
+}
+
+/** "html" = a web page answered, so the address is wrong (or a Wi-Fi login page is in the way). */
+function notJson(provider: string, text: string): AiProviderError {
+  const start = text.trim();
+  return new AiProviderError(provider, "invalid_response", `${provider}: response is not valid JSON (${clip(start, 80)})`, { status: 200, ...(start.startsWith("<") ? { code: "html" } : {}) });
+}
+
+/** Request a stream; `onEvent` gets each JSON event as it arrives. */
+export async function requestEvents(o: Omit<RequestOptions, "onPiece">, onEvent: (data: unknown) => void): Promise<void> {
+  const parser = new EventParser((data) => {
+    // An error can come after HTTP 200, when the stream has already begun.
+    const error = obj(data)?.error;
+    if (error) throw failure(o, num(obj(error)?.code) ?? 200, JSON.stringify(data), undefined);
+    onEvent(data);
+  });
+  const text = await request({ ...o, onPiece: (piece) => parser.push(piece) });
+  if (!parser.end()) throw notJson(o.provider, text);
 }
 
 /** Tiny helpers for reading untyped JSON safely. */

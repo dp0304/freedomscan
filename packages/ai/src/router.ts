@@ -87,6 +87,9 @@ function maxTokensFor(task: AiTask): number {
   }
 }
 
+/** Failures that say nothing about the provider's health. */
+const REQUEST_FAULTS: ReadonlySet<AiErrorKind> = new Set<AiErrorKind>(["refusal", "bad_request", "aborted", "no_images", "too_long"]);
+
 const NOT_FOUND_FALLBACK_TEXT = "The selected documents don't contain this information.";
 
 function asProviderError(provider: string, e: unknown): AiProviderError {
@@ -249,10 +252,10 @@ export class AiRouter {
   }
 
   private cooldown(id: string, err: AiProviderError): void {
-    // Request-specific failures say nothing about the provider's health.
-    if (err.kind === "refusal" || err.kind === "bad_request" || err.kind === "aborted") return;
+    if (REQUEST_FAULTS.has(err.kind)) return;
     const base = err.retryable ? (this.opts.cooldownMs?.retryable ?? 30_000) : (this.opts.cooldownMs?.nonRetryable ?? 300_000);
-    this.health.set(id, this.now() + Math.max(base, err.retryAfterMs ?? 0));
+    // At most ten minutes: a server that says "tomorrow" may have been given new credit by then.
+    this.health.set(id, this.now() + Math.max(base, Math.min(err.retryAfterMs ?? 0, 600_000)));
   }
 
   private log(e: AiAttemptLog): void {

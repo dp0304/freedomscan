@@ -1,0 +1,1529 @@
+/* The tools themselves: drop zone, forms, results, and the scan editor (rendered by the islands).
+   Page shell and shared pieces (buttons, headings) are in site.css. */
+
+.tool-ui {
+  display: grid;
+  gap: 16px;
+  padding: 12px;
+  border-radius: var(--fs-radius-xl);
+  background: var(--fs-surface);
+  box-shadow: var(--fs-shadow-md);
+}
+@media (min-width: 720px) {
+  .tool-ui {
+    gap: 20px;
+    padding: 20px;
+  }
+}
+.stack {
+  display: grid;
+  gap: 16px;
+}
+.stack-small {
+  display: grid;
+  gap: 8px;
+}
+.muted,
+.note,
+.hint {
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-secondary-size);
+}
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: var(--fs-radius-md);
+  background: transparent;
+  color: var(--fs-text-secondary);
+  cursor: pointer;
+}
+.icon-btn:hover {
+  background: var(--fs-bg-secondary);
+  color: var(--fs-text);
+}
+.icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* The drop zone: what to do beside the picture of what comes out (--tool-scene, set by the page), in the
+   tool's hue. On phones the picture stands above. */
+.dropzone {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+  padding: 24px 16px 28px;
+  border: 1.5px dashed color-mix(in srgb, var(--hue-main) 45%, transparent);
+  border-radius: var(--fs-radius-lg);
+  background: linear-gradient(150deg, var(--hue-tint), var(--hue-tint2));
+  color: var(--fs-text-secondary);
+  text-align: center;
+  transition: border-color var(--fs-duration) var(--fs-ease);
+}
+.dropzone::before {
+  content: "";
+  width: 220px;
+  height: 148px;
+  background: var(--tool-scene) center / contain no-repeat;
+  transition: transform var(--fs-duration) var(--fs-ease);
+}
+.dropzone.is-over {
+  border-color: var(--hue-main);
+  background: var(--hue-tint2);
+}
+.dropzone.is-over::before {
+  transform: translateY(-6px) scale(1.03);
+}
+.dropzone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
+.dropzone:not(.is-compact) .btn {
+  min-height: 52px;
+  padding: 0 24px;
+  font-size: 17px;
+}
+.dropzone-hint {
+  font: var(--fs-text-callout);
+}
+.dropzone-note {
+  max-width: 52ch;
+  font: var(--fs-text-footnote);
+  text-wrap: pretty;
+}
+.dropzone.is-compact {
+  justify-items: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: start;
+}
+.dropzone.is-compact::before {
+  content: none;
+}
+@media (min-width: 720px) {
+  .dropzone:not(.is-compact) {
+    justify-items: start;
+    min-height: 264px;
+    padding: 28px 44% 28px 44px;
+    text-align: start;
+  }
+  .dropzone:not(.is-compact)::before {
+    position: absolute;
+    top: calc(50% - 100px);
+    right: 6%;
+    width: 32%;
+    height: 200px;
+  }
+  .dropzone:not(.is-compact) .dropzone-actions {
+    justify-content: flex-start;
+  }
+}
+/* Nothing to drag on a phone. */
+@media (hover: none) {
+  .dropzone-hint {
+    display: none;
+  }
+}
+/* Camera capture only where it helps: touch devices. */
+@media (hover: hover) and (pointer: fine) {
+  .camera-only {
+    display: none !important;
+  }
+}
+
+.choice {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.choice legend,
+.field-label,
+.field label,
+.guides legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font: var(--fs-text-headline);
+  font-size: 15px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--fs-border-strong);
+  border-radius: var(--fs-radius-full);
+  background: var(--fs-surface);
+  cursor: pointer;
+  transition: background-color var(--fs-duration-micro) var(--fs-ease);
+}
+.chip:hover {
+  background: var(--fs-surface-hover);
+}
+.chip.is-selected {
+  border-color: var(--fs-primary);
+  background: var(--fs-primary-subtle);
+  color: var(--fs-primary-text);
+  font-weight: 600;
+}
+.chip:focus-within {
+  outline: 3px solid var(--fs-focus, var(--fs-primary));
+  outline-offset: 2px;
+}
+.swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--fs-border-strong);
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+}
+.field-hint {
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-secondary-size);
+}
+.input {
+  min-height: 44px;
+  width: 100%;
+  max-width: 420px;
+  padding: 8px 12px;
+  border: 1px solid var(--fs-border-control);
+  border-radius: var(--fs-radius-control);
+  background: var(--fs-surface);
+  color: var(--fs-text);
+  font: var(--fs-text-body);
+}
+.input:focus-visible {
+  outline: none;
+  border-color: var(--fs-primary);
+  box-shadow: var(--fs-focus-ring);
+}
+input[type="range"] {
+  width: 100%;
+  max-width: 420px;
+  min-height: 44px;
+  accent-color: var(--fs-primary);
+}
+
+.status-region:empty {
+  display: none;
+}
+.banner {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 16px;
+  border-radius: var(--fs-radius-md);
+  border-inline-start: 3px solid var(--fs-primary);
+  background: var(--fs-primary-subtle);
+  color: var(--fs-text);
+}
+/* (beside the first line of the words) */
+.banner > .icon {
+  flex: none;
+  margin-top: 2px;
+}
+.banner > div {
+  display: grid;
+  flex: 1;
+  gap: 6px;
+  justify-items: start;
+  min-width: 0;
+}
+.banner-success {
+  border-color: var(--fs-success);
+  background: var(--fs-success-bg);
+}
+.banner-warning {
+  border-color: var(--fs-warning);
+  background: var(--fs-warning-bg);
+}
+.banner-danger {
+  border-color: var(--fs-danger);
+  background: var(--fs-danger-bg);
+}
+.banner-sub {
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-secondary-size);
+}
+.banner p {
+  white-space: pre-line;
+}
+
+/* What is running stays in sight at the lower edge of the window: somebody may be working on the first page while the others are read. */
+.status-region:has(> .work) {
+  position: sticky;
+  z-index: 6;
+  bottom: max(12px, env(safe-area-inset-bottom));
+}
+.work {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  overflow: hidden;
+  padding: 12px 12px 16px 16px;
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-elevated);
+  box-shadow: var(--fs-shadow-lg);
+  /* What takes no time shows no card. */
+  animation: work-in var(--fs-duration) var(--fs-ease) 150ms backwards;
+}
+@keyframes work-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.work-words {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+.work > .btn {
+  flex: none;
+}
+.work-words strong {
+  font: var(--fs-text-subhead);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.work-words span {
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-secondary-size);
+}
+.work-bar {
+  position: absolute;
+  inset: auto 0 0;
+  height: 4px;
+  background: var(--fs-primary-subtle);
+}
+.work-fill {
+  display: block;
+  height: 100%;
+  background: var(--fs-primary);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+
+.spinner {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--fs-border-strong);
+  border-top-color: var(--fs-primary);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2.4s;
+  }
+}
+
+.preview {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--fs-radius-paper);
+  background: var(--fs-paper);
+  box-shadow: var(--fs-shadow-paper);
+}
+.preview.checker {
+  background: repeating-conic-gradient(#e9ecef 0% 25%, #ffffff 0% 50%) 50% / 16px 16px;
+}
+.preview-frame {
+  display: grid;
+  justify-items: center;
+}
+.idphoto-preview {
+  max-width: 240px;
+}
+
+.file-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.file-row {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-bg);
+}
+.file-head,
+.file-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.file-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.file-meta {
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-secondary-size);
+}
+/* The name above, size and pages below: on a phone there is no room beside each other. */
+.file-head > .file-main {
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  align-items: flex-start;
+}
+.file-head .file-name {
+  display: -webkit-box;
+  flex: none;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+/* The one file that is worked on. */
+.file-summary {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 14px;
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-bg);
+  color: var(--fs-text);
+}
+.file-summary > .icon {
+  flex: none;
+  color: var(--fs-text-secondary);
+}
+.file-summary .file-meta {
+  flex: none;
+}
+.file-actions {
+  display: flex;
+  flex: none;
+  /* (the last symbol, not the empty edge of its button, ends where the card's words do) */
+  margin-inline-end: -10px;
+}
+@media (max-width: 479px) {
+  .file-head {
+    gap: 8px;
+  }
+  .file-head .file-name {
+    font: var(--fs-text-subhead);
+    font-weight: 600;
+  }
+}
+.thumb {
+  display: block;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: var(--fs-radius-paper);
+  background: var(--fs-paper);
+  box-shadow: var(--fs-shadow-paper);
+}
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.issues {
+  margin: 0;
+  padding-inline-start: 22px;
+  color: var(--fs-text);
+}
+
+.tips {
+  margin: 0;
+  padding-inline-start: 20px;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-secondary-size);
+}
+.guides {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.guide-frame {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 8px;
+  user-select: none;
+  touch-action: none;
+}
+.guide-frame .preview {
+  max-height: 70vh;
+  width: auto;
+}
+.guide {
+  position: absolute;
+  z-index: 1;
+  touch-action: none;
+  cursor: ns-resize;
+}
+.guide-top,
+.guide-eyes,
+.guide-chin {
+  left: 0;
+  right: 0;
+  height: 28px;
+  transform: translateY(-50%);
+}
+.guide-center {
+  top: 0;
+  bottom: 0;
+  width: 28px;
+  transform: translateX(-50%);
+  cursor: ew-resize;
+}
+.guide::before {
+  content: "";
+  position: absolute;
+  background: #ffd43b;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.6);
+}
+.guide-top::before,
+.guide-eyes::before,
+.guide-chin::before {
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+}
+.guide-center::before {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+}
+.guide.is-active::before {
+  background: #4dabf7;
+}
+.guide-label {
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  transform: translateY(-120%);
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.72);
+  color: #fff;
+  font: var(--fs-text-label);
+  white-space: nowrap;
+}
+.guide-center .guide-label {
+  top: 4px;
+  left: 50%;
+  transform: translateX(6px);
+}
+.guide:focus-visible {
+  outline: 3px solid #4dabf7;
+  outline-offset: 0;
+}
+
+.idphoto-result {
+  display: grid;
+  gap: 16px;
+}
+.checks {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.check {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.check svg {
+  flex: none;
+  margin-top: 3px;
+}
+.check-pass svg {
+  color: var(--fs-success);
+}
+.check-warn svg {
+  color: var(--fs-warning);
+}
+.check-unknown svg {
+  color: var(--fs-text-secondary);
+}
+.result {
+  padding-top: 8px;
+  border-top: 1px solid var(--fs-border);
+}
+.keep,
+.privacy-inline {
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-secondary-size);
+}
+.privacy-inline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+@media (min-width: 640px) {  .idphoto-result {
+    grid-template-columns: auto 1fr;
+    align-items: start;
+  }
+}
+
+/* Scan tools: photo → scan, carbon copies, exams, true-size copies -------------------
+   Paper stays white in both themes (it is the document); wells are `bg`; selection is a 2px
+   primary ring plus a check badge, never colour alone. */
+
+.paper {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--fs-radius-paper);
+  background: var(--fs-paper);
+  box-shadow: var(--fs-shadow-paper);
+}
+.paper-skeleton {
+  display: grid;
+  align-content: start;
+  gap: 9%;
+  width: 100%;
+  aspect-ratio: 1 / 1.414;
+  padding: 16% 14%;
+  border-radius: var(--fs-radius-paper);
+  background: var(--fs-paper);
+  box-shadow: var(--fs-shadow-paper);
+}
+.paper-skeleton i {
+  display: block;
+  height: 5px;
+  border-radius: 3px;
+  background: #e4e7ec;
+  animation: skeleton 1.2s ease-in-out infinite alternate;
+}
+.paper-skeleton i:nth-child(1) {
+  width: 62%;
+  height: 7px;
+  background: #d0d5dd;
+}
+.paper-skeleton i:nth-child(2) {
+  width: 92%;
+}
+.paper-skeleton i:nth-child(3) {
+  width: 84%;
+}
+.paper-skeleton i:nth-child(4) {
+  width: 70%;
+}
+@keyframes skeleton {
+  to {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .paper-skeleton i {
+    animation: none;
+  }
+}
+
+/* Editor grid: stage + side panel, then looks, pages and output across. */
+.scan-editor {
+  display: grid;
+  gap: 16px;
+  grid-template-areas:
+    "main"
+    "looks"
+    "side"
+    "pages"
+    "output";
+  min-width: 0;
+}
+.scan-main {
+  grid-area: main;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  min-width: 0;
+}
+.scan-side {
+  grid-area: side;
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  min-width: 0;
+}
+.scan-editor > .looks {
+  grid-area: looks;
+}
+.scan-pages {
+  grid-area: pages;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.scan-output {
+  grid-area: output;
+  display: grid;
+  gap: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--fs-border);
+}
+.scan-editor.no-looks {
+  grid-template-areas:
+    "main"
+    "side"
+    "pages"
+    "output";
+}
+@media (min-width: 760px) {
+  .scan-editor,
+  .scan-editor.no-looks {
+    grid-template-columns: minmax(0, 1fr) 272px;
+    grid-template-areas:
+      "main side"
+      "looks looks"
+      "pages pages"
+      "output output";
+    column-gap: 20px;
+    row-gap: 20px;
+  }
+  .scan-editor.no-looks {
+    grid-template-areas:
+      "main side"
+      "pages pages"
+      "output output";
+  }
+}
+
+.stage {
+  display: grid;
+  place-items: center;
+  min-height: 300px;
+  padding: 16px;
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-bg);
+}
+.stage-paper {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  line-height: 0;
+}
+.stage-canvas {
+  width: auto;
+  max-width: 100%;
+  max-height: min(64vh, 620px);
+}
+.stage .paper-skeleton {
+  width: min(62vw, 300px);
+}
+.stage-busy {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  border-radius: var(--fs-radius-paper);
+  background: color-mix(in srgb, var(--fs-paper) 42%, transparent);
+}
+.stage-busy .spinner {
+  width: 28px;
+  height: 28px;
+  border-width: 3px;
+  box-shadow: 0 0 0 6px var(--fs-surface);
+  background: var(--fs-surface);
+}
+.stage-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+.stage-caption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  align-items: center;
+  font: var(--fs-text-secondary-size);
+}
+.stage-caption strong {
+  font: var(--fs-text-headline);
+  font-size: 15px;
+}
+.stage-status {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--fs-text-secondary);
+}
+.stage-status svg {
+  color: var(--fs-success);
+}
+.stage-caption .corner-open {
+  /* A text button after the status: trim its padding so its icon lines up with the text above when
+     it wraps onto its own line (phones), while keeping the 44px tap height. */
+  margin-inline: -6px;
+  padding-inline: 6px;
+}
+.page-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  align-items: center;
+}
+.page-tools .btn-small {
+  padding: 0 10px;
+}
+
+/* Side panel groups (fieldsets with the legend inside the well). */
+.side-group {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px 16px 16px;
+  border: 0;
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-bg);
+}
+.side-group > legend,
+.looks > legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  font: var(--fs-text-headline);
+  font-size: 15px;
+}
+.fix-toggle {
+  width: 100%;
+  background: var(--fs-primary-subtle);
+  color: var(--fs-primary-text);
+}
+.fix-toggle:hover {
+  background: var(--fs-primary-subtle-strong);
+  color: var(--fs-primary-text);
+}
+.fix-toggle.is-on {
+  background: var(--fs-primary-subtle-strong);
+  box-shadow: inset 0 0 0 2px var(--fs-primary);
+}
+.fix-result {
+  display: grid;
+  gap: 8px;
+}
+.fix-title {
+  font-weight: 600;
+  font-size: 14px;
+}
+button.chip {
+  font: inherit;
+  font-size: 14px;
+  color: var(--fs-text);
+}
+.fix-result .chip-toggle:not(.is-selected) {
+  border-style: dashed;
+  color: var(--fs-text-secondary);
+}
+.chip-toggle svg {
+  flex: none;
+}
+button.chip:focus-visible {
+  outline: 3px solid var(--fs-focus, var(--fs-primary));
+  outline-offset: 2px;
+}
+.adjust {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.adjust > legend {
+  grid-column: 1;
+  grid-row: 1;
+}
+.adjust-reset {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  margin: -8px -8px -8px 0;
+}
+.adjust > .slider {
+  grid-column: 1 / -1;
+}
+.slider {
+  display: grid;
+  gap: 0;
+}
+.slider-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+}
+.slider-head output {
+  color: var(--fs-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.slider input[type="range"] {
+  max-width: none;
+  margin: 0;
+}
+
+/* Look tiles: live mini previews in a scrollable row (radio group). */
+.looks {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.look-strip {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(66px, 1fr);
+  gap: 8px;
+  overflow-x: auto;
+  padding: 8px 8px 10px;
+  margin: -8px -8px 0;
+  scroll-padding-inline: 8px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+}
+@media (min-width: 1120px) {
+  /* All looks at once: sixteen, or seventeen for carbon copies. */
+  .look-strip {
+    grid-template-columns: repeat(9, minmax(0, 1fr));
+    grid-auto-flow: row;
+    row-gap: 14px;
+  }
+}
+.look-tile {
+  position: relative; /* holds its hidden radio button, which would widen the page otherwise */
+  display: grid;
+  gap: 6px;
+  /* (the names begin at one height, whether they take one line or two) */
+  align-content: start;
+  justify-items: center;
+  cursor: pointer;
+  scroll-snap-align: start;
+}
+.look-well,
+.page-thumb-well {
+  position: relative;
+  display: grid;
+  /* (as high as the well, not as the paper: a till receipt is long) */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  width: 100%;
+  max-width: 84px;
+  aspect-ratio: 78 / 100;
+  padding: 7px;
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-bg);
+  transition:
+    background-color var(--fs-duration-micro) var(--fs-ease),
+    box-shadow var(--fs-duration-micro) var(--fs-ease);
+}
+.look-well canvas,
+.page-thumb-well canvas {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+}
+.look-well .paper-skeleton,
+.page-thumb-well .paper-skeleton {
+  width: 46px;
+  gap: 5px;
+  padding: 9px 7px;
+}
+.look-well .paper-skeleton i,
+.page-thumb-well .paper-skeleton i {
+  height: 3px;
+}
+.look-tile:hover .look-well,
+.page-thumb:hover .page-thumb-well {
+  background: var(--fs-bg-secondary);
+}
+.look-tile.is-selected .look-well,
+.page-thumb.is-selected .page-thumb-well {
+  box-shadow: 0 0 0 2px var(--fs-primary);
+}
+.look-tile:focus-within .look-well {
+  outline: 3px solid var(--fs-focus, var(--fs-primary));
+  outline-offset: 2px;
+}
+.tile-check {
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--fs-primary);
+  color: var(--fs-on-primary);
+  box-shadow: 0 0 0 2px var(--fs-surface);
+}
+.look-name {
+  max-width: 88px;
+  -webkit-hyphens: auto;
+  hyphens: auto;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 16px;
+  text-align: center;
+  color: var(--fs-text-secondary);
+}
+.look-tile.is-selected .look-name {
+  color: var(--fs-text);
+  font-weight: 600;
+}
+.looks fieldset:disabled .look-tile,
+.looks:disabled .look-tile {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+.look-note {
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-secondary-size);
+}
+.group-title {
+  font: var(--fs-text-headline);
+  font-size: 15px;
+}
+
+/* Page strip. */
+.page-strip-wrap {
+  min-width: 0;
+}
+.page-strip {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: -8px -8px 0;
+  padding: 8px 8px 10px;
+  list-style: none;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.page-strip > li {
+  flex: none;
+}
+.page-thumb {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-label);
+  cursor: pointer;
+}
+.page-thumb-well {
+  width: 72px;
+  height: 92px;
+  aspect-ratio: auto;
+  padding: 6px;
+}
+.page-thumb:focus-visible {
+  outline: none;
+}
+.page-thumb:focus-visible .page-thumb-well {
+  outline: 3px solid var(--fs-focus, var(--fs-primary));
+  outline-offset: 2px;
+}
+.page-thumb.is-selected {
+  color: var(--fs-text);
+  font-weight: 600;
+}
+.page-thumb-num {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+}
+.page-thumb-num svg {
+  color: var(--fs-warning);
+}
+.page-strip-add {
+  padding-inline-start: 4px;
+}
+.page-coming {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  color: var(--fs-text-tertiary);
+  font: var(--fs-text-label);
+}
+:root[data-theme="dark"] :is(.look-well, .page-thumb-well, .copy-thumb) canvas {
+  filter: brightness(0.92);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) :is(.look-well, .page-thumb-well, .copy-thumb) canvas {
+    filter: brightness(0.92);
+  }
+}
+
+/* Exam cleaner: options and brush. */
+.check-list {
+  display: grid;
+  gap: 0;
+}
+.check-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+.check-row input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--fs-primary);
+}
+.check-hint {
+  margin: 0 0 4px 30px;
+}
+.tool-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.brush-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--fs-radius-paper);
+  pointer-events: none;
+}
+.brush-layer.is-active {
+  pointer-events: auto;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+/* True-size copies: documents on the left, the printed sheet on the right. */
+.copies {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.copies-setup {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  min-width: 0;
+}
+.copies-preview {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  min-width: 0;
+}
+@media (min-width: 760px) {
+  .copies {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.92fr);
+    align-items: start;
+    column-gap: 24px;
+  }
+  .copies-preview {
+    position: sticky;
+    top: 76px;
+  }
+}
+.copy-items {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.copy-item {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  padding: 12px;
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-bg);
+}
+.copy-thumb {
+  display: grid;
+  place-items: center;
+  min-height: 84px;
+  padding-top: 8px;
+}
+.copy-thumb canvas {
+  max-width: 100%;
+  max-height: 110px;
+  width: auto;
+}
+.copy-thumb .paper-skeleton {
+  width: 60px;
+}
+.copy-main {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.copy-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+.copy-title {
+  font: var(--fs-text-headline);
+  font-size: 15px;
+}
+.copy-tools {
+  display: flex;
+  margin: -6px -6px -6px 0;
+}
+.copy-notes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.copy-note {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-secondary-size);
+}
+.copy-note svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--fs-primary);
+}
+.copy-note.is-warn {
+  color: var(--fs-text);
+}
+.copy-note.is-warn svg {
+  color: var(--fs-warning);
+}
+.doc-picker {
+  display: grid;
+  gap: 8px;
+}
+.doc-picker .field label {
+  margin-bottom: 0;
+  font-size: 14px;
+}
+.doc-size {
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-secondary-size);
+  font-variant-numeric: tabular-nums;
+}
+.select {
+  max-width: none;
+  text-overflow: ellipsis;
+}
+.custom-size {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+}
+.input-mm {
+  width: 7.5em;
+}
+.custom-times {
+  padding-bottom: 12px;
+  color: var(--fs-text-secondary);
+}
+.input[aria-invalid="true"] {
+  border-color: var(--fs-danger);
+}
+.sheets {
+  position: relative;
+  display: grid;
+  gap: 16px;
+  justify-items: center;
+  padding: 16px;
+  border-radius: var(--fs-radius-md);
+  background: var(--fs-bg);
+}
+.sheet {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  margin: 0;
+}
+.sheet canvas {
+  width: auto;
+  max-width: 100%;
+  max-height: min(72vh, 640px);
+}
+.sheet .paper-skeleton {
+  width: min(100%, 320px);
+}
+.sheet-letter.paper-skeleton {
+  aspect-ratio: 215.9 / 279.4;
+}
+.sheet figcaption {
+  color: var(--fs-text-secondary);
+  font: var(--fs-text-label);
+}
+.sheets .stage-busy {
+  border-radius: var(--fs-radius-md);
+  background: color-mix(in srgb, var(--fs-bg) 45%, transparent);
+}
+
+/* ---------------------------------------------------------------------------------------------
+   Corner editor (crop). The photo sits on the always-dark camera well (packages/ui tokens.ts
+   `camera.background` / `camera.frameLocked` — not exported to CSS, so aliased here); the outside
+   of the outline is dimmed with the scrim token; handles are paper-white dots on the brand frame.
+   --------------------------------------------------------------------------------------------- */
+.corner-editor {
+  --corner-max-h: 68vh;
+  --cam-bg: #000000; /* camera.background */
+  --cam-frame: var(--fs-brand-400); /* camera.frameLocked */
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.corner-head {
+  display: grid;
+  gap: 8px;
+}
+.corner-title {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+  font: var(--fs-text-headline);
+}
+.corner-title svg {
+  flex: none;
+  color: var(--fs-primary);
+}
+.corner-title:focus {
+  outline: none;
+}
+.corner-title:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--fs-focus);
+  outline-offset: 4px;
+}
+.corner-of {
+  color: var(--fs-text-secondary);
+  font-weight: 400;
+}
+.corner-well {
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  border-radius: var(--fs-radius-md);
+  background: var(--cam-bg);
+}
+.corner-photo {
+  position: relative;
+  max-width: 100%;
+}
+.corner-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.corner-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.corner-shade {
+  fill: var(--fs-overlay);
+}
+.corner-outline {
+  fill: none;
+  stroke: var(--cam-frame);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.corner-outline.is-crossed {
+  stroke: var(--fs-warning);
+  stroke-dasharray: 6 4;
+}
+.corner-handle {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+}
+.corner-handle.is-dragging {
+  cursor: grabbing;
+}
+.corner-handle:disabled {
+  cursor: default;
+}
+.corner-dot {
+  width: 22px;
+  height: 22px;
+  border: 3px solid var(--cam-frame);
+  border-radius: 50%;
+  background: var(--fs-paper);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 1px 4px rgba(0, 0, 0, 0.45);
+  transition: transform 120ms var(--fs-ease);
+}
+.corner-handle:hover .corner-dot,
+.corner-handle.is-dragging .corner-dot {
+  transform: scale(1.15);
+}
+.corner-handle:focus-visible {
+  outline: none;
+}
+.corner-handle:focus-visible .corner-dot {
+  box-shadow: 0 0 0 3px var(--fs-paper), 0 0 0 6px var(--fs-focus);
+}
+.corner-loupe {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  border: 2px solid var(--fs-paper);
+  border-radius: 50%;
+  box-shadow: var(--fs-shadow-md);
+  pointer-events: none;
+}
+.corner-loupe.is-right {
+  right: 8px;
+  left: auto;
+}
+.corner-error {
+  margin: 0;
+}
+@media (max-width: 759px) {
+  .corner-editor {
+    --corner-max-h: 62vh;
+  }
+  .corner-well {
+    padding: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .corner-dot {
+    transition: none;
+  }
+}
+
+/* While corners are being checked, the editor takes the width; looks and side panels step aside. */
+.scan-editor.is-cornering {
+  grid-template-areas:
+    "main"
+    "pages"
+    "output";
+}
+.scan-editor.is-cornering > .scan-side,
+.scan-editor.is-cornering > .looks {
+  display: none;
+}
+@media (min-width: 760px) {
+  .scan-editor.is-cornering {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "main"
+      "pages"
+      "output";
+  }
+}
+.copies-cornering {
+  display: grid;
+  gap: 16px;
+}
+
+/* Notes under a page: blur, black ink left. Calm text with an icon, an action at the end. */
+.copy-note .btn,
+.copy-note label.btn {
+  margin-top: 6px;
+}
+.copy-note.is-fetching {
+  font-variant-numeric: tabular-nums;
+}
+.copy-note.is-fetching .spinner {
+  width: 16px;
+  height: 16px;
+  margin: 1px 1px 0;
+}
+.copy-note-body {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+.radio-list {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+}
+.radio-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 2px 10px;
+  align-items: start;
+  cursor: pointer;
+}
+.radio-row input {
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--fs-primary);
+}
+.radio-row .field-hint {
+  grid-column: 2;
+  margin: 0;
+}

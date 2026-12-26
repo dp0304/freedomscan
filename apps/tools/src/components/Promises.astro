@@ -1,0 +1,18 @@
+---
+/* What holds for every tool, in one line: files stay here, free, no sign-up, no watermark. */
+import type { SiteCopy } from "../i18n/types.ts";
+import Glyph from "./Glyph.astro";
+
+interface Props {
+  site: SiteCopy["site"];
+}
+
+const { site } = Astro.props;
+---
+
+<ul class="promises">
+  <li class="promises-lock"><Glyph name="shield" size={18} />{site.privacyTitle}</li>
+  <li><Glyph name="check" size={16} />{site.badges.free}</li>
+  <li><Glyph name="check" size={16} />{site.badges.noSignup}</li>
+  <li><Glyph name="check" size={16} />{site.badges.noWatermark}</li>
+</ul>

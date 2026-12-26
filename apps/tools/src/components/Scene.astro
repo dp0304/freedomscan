@@ -1,0 +1,17 @@
+---
+/* The picture of what a tool gives back. The box around it sets the size. */
+import type { SceneArt } from "@freedomscan/ui/art/native";
+import { sceneArt } from "../lib/art.ts";
+
+interface Props {
+  name: SceneArt;
+  class?: string;
+  /** Load at once: the picture is part of the first screen. */
+  eager?: boolean;
+}
+
+const { name, class: className, eager = false } = Astro.props;
+const image = sceneArt(name);
+---
+
+<img class={className} src={image.src} width={image.width} height={image.height} alt="" loading={eager ? "eager" : "lazy"} decoding="async" />

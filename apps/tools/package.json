@@ -15,6 +15,7 @@
     "@astrojs/react": "7.1.10",
     "@freedomscan/i18n": "workspace:*",
     "@freedomscan/imaging": "workspace:*",
+    "@freedomscan/ocr-web": "workspace:*",
     "@freedomscan/pdf": "workspace:*",
     "@freedomscan/regions": "workspace:*",
     "@freedomscan/schema": "workspace:*",

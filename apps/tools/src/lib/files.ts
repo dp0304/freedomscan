@@ -54,6 +54,41 @@ function readTiffOrientation(view: DataView, tiff: number, end: number): number 
   return 1;
 }
 
+/**
+ * The same JPEG with its JFIF density set to `dpi` (pixels per inch), so photo and print apps place
+ * it at its real size. Patches the JFIF header when there is one; otherwise inserts one after SOI.
+ * Anything that isn't a JPEG comes back unchanged.
+ */
+export function withJpegDpi(bytes: Uint8Array, dpi: number): Uint8Array {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return bytes;
+  const d = Math.max(1, Math.min(0xffff, Math.round(dpi)));
+  const isJfif =
+    bytes.length >= 20 &&
+    bytes[2] === 0xff &&
+    bytes[3] === 0xe0 &&
+    bytes[6] === 0x4a && // J
+    bytes[7] === 0x46 && // F
+    bytes[8] === 0x49 && // I
+    bytes[9] === 0x46 && // F
+    bytes[10] === 0x00;
+  if (isJfif) {
+    const out = bytes.slice();
+    out[13] = 1; // units: dots per inch
+    out[14] = d >> 8;
+    out[15] = d & 0xff;
+    out[16] = d >> 8;
+    out[17] = d & 0xff;
+    return out;
+  }
+  // APP0 "JFIF\0", version 1.01, dpi units, density, no thumbnail.
+  const app0 = [0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x01, d >> 8, d & 0xff, d >> 8, d & 0xff, 0x00, 0x00];
+  const out = new Uint8Array(bytes.length + app0.length);
+  out.set(bytes.subarray(0, 2), 0);
+  out.set(app0, 2);
+  out.set(bytes.subarray(2), 2 + app0.length);
+  return out;
+}
+
 /** Countries that use US Letter (§4.2: "美國用 Letter"; also Canada, Mexico, the Philippines…). */
 const LETTER_REGIONS = new Set(["US", "CA", "MX", "PH", "CL", "CO", "VE", "PR", "GT", "CR", "PA", "DO", "SV", "NI", "HN", "BZ"]);
 

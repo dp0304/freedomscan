@@ -1,23 +1,23 @@
-import type { RgbaImage } from "@freedomscan/imaging";
 import type { Locale } from "@freedomscan/schema";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { fmt } from "../i18n/format.ts";
 import type { SharedUi, SignatureUi } from "../i18n/types.ts";
-import { decodeImage, encodeRgba } from "../lib/browser/canvas.ts";
+import type { Picture } from "../lib/browser/picture.ts";
 import { MIME, downloadBytes } from "../lib/browser/download.ts";
-import { UserFacingError } from "../lib/errors.ts";
 import { outputName } from "../lib/files.ts";
-import { trimTransparent } from "../lib/pure.ts";
+import type { SignatureWish } from "../lib/photo/cutouts.ts";
+import type { Photo } from "../lib/photo/engine.ts";
+import { useFresh } from "./shared/capture.ts";
 import { Banner, ChoiceChips, DownloadButton, FilePicker, KeepInLibrary, PixelPreview, PrivacyInline, StatusLine } from "./shared/components.tsx";
-import { loadImaging } from "./shared/engine.ts";
-import { useTask } from "./shared/useTask.ts";
+import { nextId, work } from "./shared/engine.ts";
+import { cantOpen, useTask } from "./shared/useTask.ts";
 
 /** Signature photo → transparent PNG (§8.4 簽名, §8.19). @freedomscan/imaging `removeSignatureBackground`. */
 export interface SignatureCutoutProps {
   locale: Locale;
   ui: SharedUi;
   t: SignatureUi;
-  appUrl: string;
+  appUrl: string | null;
 }
 
 type Ink = "original" | "black" | "blue";
@@ -39,58 +39,32 @@ export function sensitivityToThreshold(s: number | null): number | undefined {
 export default function SignatureCutout(props: SignatureCutoutProps) {
   const { ui, t } = props;
   const task = useTask(ui);
-  const [source, setSource] = useState<{ name: string; image: RgbaImage } | null>(null);
+  const [source, setSource] = useState<{ name: string; photo: Photo; picture: Picture } | null>(null);
   const [sensitivity, setSensitivity] = useState<number | null>(null);
   const [ink, setInk] = useState<Ink>("original");
   const [trim, setTrim] = useState(true);
-  const [result, setResult] = useState<RgbaImage | null>(null);
 
-  async function onFiles(files: File[]) {
-    const f = files[0];
-    if (!f) return;
-    setResult(null);
-    await task.run(async () => {
-      try {
-        const { image } = await decodeImage(f, { maxSide: 2000 });
-        setSource({ name: f.name, image });
-      } catch {
-        throw new UserFacingError(fmt(ui.notImage, { name: f.name }));
-      }
+  /** The newest photo counts: one that is still being opened is not wanted any more. */
+  async function onFiles([file]: File[]) {
+    if (!file) return;
+    task.stop();
+    const photo: Photo = { id: nextId("photo"), file };
+    const opened = await task.run(async (progress, job) => {
+      progress(ui.working);
+      return work("picture", { photo }, { signal: job.signal, onMark: job.part(0, 1), rank: 0 }).catch((e) => Promise.reject(cantOpen(e, file.name, ui)));
     });
+    if (opened) setSource({ name: file.name, photo, picture: opened });
   }
 
-  // Re-run the cutout whenever the source or a setting changes (debounced for the slider).
-  // Not via task.run: a newer setting must replace a running preview, not be dropped.
-  const { setStatus, fail } = task;
-  useEffect(() => {
-    if (!source) return;
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      setStatus({ kind: "working" });
-      try {
-        const im = await loadImaging();
-        if (cancelled) return;
-        const out = im.removeSignatureBackground(source.image, {
-          threshold: sensitivityToThreshold(sensitivity),
-          inkColor: ink === "original" ? undefined : INK_RGB[ink],
-        });
-        if (cancelled) return;
-        setResult(trim ? trimTransparent(out, 12) : out);
-        setStatus({ kind: "done" });
-      } catch (err) {
-        if (!cancelled) fail(err);
-      }
-    }, 150);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [source, sensitivity, ink, trim, setStatus, fail]);
+  // Cut out anew for every photo and setting; while the slider moves, the cutout follows it.
+  const wish: SignatureWish | null = source && { photo: source.photo, threshold: sensitivityToThreshold(sensitivity), ink: ink === "original" ? undefined : INK_RGB[ink], trim };
+  const cutout = useFresh(source?.photo.id ?? null, JSON.stringify([wish?.threshold, ink, trim]), wish, (w, opts) => (w ? work("signature", w, opts) : Promise.reject(new Error("no photo"))), task.fail);
+  const result = cutout.busy ? null : cutout.value;
 
   async function download() {
-    if (!result || !source) return;
-    const png = await encodeRgba(result, "image/png");
-    downloadBytes(png, outputName(source.name, "signature", "png"), MIME.png);
+    if (!wish || !source) return;
+    const png = await task.run((_, job) => work("signatureFile", wish, { signal: job.signal, onMark: job.part(0, 1), rank: 1 }));
+    if (png) downloadBytes(png, outputName(source.name, "signature", "png"), MIME.png);
   }
 
   return (
@@ -108,7 +82,7 @@ export default function SignatureCutout(props: SignatureCutoutProps) {
       ) : (
         <div className="stack">
           <div className="preview-frame">
-            {result ? <PixelPreview image={result} label={t.previewLabel} checker /> : <PixelPreview image={source.image} label={ui.preview} />}
+            {result ? <PixelPreview image={result} label={t.previewLabel} checker /> : <PixelPreview image={source.picture} label={ui.preview} />}
           </div>
           <label className="field">
             <span className="field-label">{t.sensitivity}</span>
@@ -132,7 +106,7 @@ export default function SignatureCutout(props: SignatureCutoutProps) {
               { value: "blue", label: t.inks.blue, swatch: "rgb(22,54,160)" },
             ]}
           />
-          <label className="check">
+          <label className="check-row">
             <input type="checkbox" checked={trim} onChange={(e) => setTrim(e.currentTarget.checked)} />
             <span>{t.trim}</span>
           </label>
@@ -143,7 +117,6 @@ export default function SignatureCutout(props: SignatureCutoutProps) {
               className="btn btn-text"
               onClick={() => {
                 setSource(null);
-                setResult(null);
                 setSensitivity(null);
                 task.reset();
               }}
@@ -153,8 +126,8 @@ export default function SignatureCutout(props: SignatureCutoutProps) {
           </div>
         </div>
       )}
-      <StatusLine status={task.status} ui={ui} />
-      {result && task.status.kind === "done" && (
+      <StatusLine status={task.status} ui={ui} onStop={task.stop} />
+      {result && task.status.kind !== "error" && !task.busy && (
         <div className="result stack">
           <Banner tone="success">
             <p>{fmt(ui.ready, { name: outputName(source?.name ?? "signature", "signature", "png") })}</p>

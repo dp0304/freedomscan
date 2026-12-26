@@ -1,17 +1,18 @@
-import type { BackgroundColor, IdPhotoCheck, RgbaImage } from "@freedomscan/imaging";
+import type { BackgroundColor, IdPhotoCheck } from "@freedomscan/imaging";
 import type { IdPhotoSpec, Locale } from "@freedomscan/schema";
 import { useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
-import { fmt, formatSize } from "../i18n/format.ts";
+import { formatSize } from "../i18n/format.ts";
 import type { IdPhotoCopy, SharedUi } from "../i18n/types.ts";
-import { decodeImage, encodeRgba, scaleRgba } from "../lib/browser/canvas.ts";
+import type { Picture } from "../lib/browser/picture.ts";
 import { MIME, downloadBytes } from "../lib/browser/download.ts";
-import { UserFacingError } from "../lib/errors.ts";
-import { encodeWithinBytes, outputName } from "../lib/files.ts";
-import { DEFAULT_GUIDES, type Guides, clampGuides, faceInCrop, guideKeyDelta, guidesToFace } from "../lib/pure.ts";
+import { outputName } from "../lib/files.ts";
+import type { IdPhotoWish } from "../lib/photo/cutouts.ts";
+import type { Photo } from "../lib/photo/engine.ts";
+import { DEFAULT_GUIDES, type Guides, clampGuides, guideKeyDelta } from "../lib/pure.ts";
 import { Icon } from "./shared/Icon.tsx";
-import { Banner, ChoiceChips, DownloadButton, FilePicker, KeepInLibrary, PixelPreview, PrivacyInline, StatusLine } from "./shared/components.tsx";
-import { loadImaging } from "./shared/engine.ts";
-import { useTask } from "./shared/useTask.ts";
+import { Banner, ChoiceChips, DownloadButton, FilePicker, KeepInLibrary, PixelPreview, PrivacyInline, StatusLine, makeButton } from "./shared/components.tsx";
+import { nextId, work } from "./shared/engine.ts";
+import { cantOpen, useTask } from "./shared/useTask.ts";
 
 /**
  * ID photo for one spec (§8.7, App. E): the user marks head top, eyes, chin and face center (no ML,
@@ -28,7 +29,7 @@ export interface IdPhotoMakerProps {
   backgrounds: { value: BackgroundColor; label: string }[];
   /** e.g. "File size: up to 240 KB" when the spec limits it (shown if the photo can't meet it). */
   fileSizeRule: string | null;
-  appUrl: string;
+  appUrl: string | null;
 }
 
 /** Same values as @freedomscan/imaging `BACKGROUND_RGB` (kept local so the swatches don't load the engine). */
@@ -42,18 +43,23 @@ const SWATCH: Record<BackgroundColor, string> = {
 };
 
 interface Source {
-  name: string;
-  image: RgbaImage;
-  preview: RgbaImage;
+  photo: Photo;
+  preview: Picture;
 }
 
 interface Result {
-  photo: RgbaImage;
+  /** What it was made of: the print sheet is made of the same. */
+  wish: IdPhotoWish;
+  picture: Picture;
+  width: number;
+  height: number;
   jpeg: Uint8Array;
   fits: boolean;
   checks: IdPhotoCheck[];
 }
 
+/** Larger than the photo is ever shown. */
+const PREVIEW_SIDE = 720;
 const GUIDE_KEYS: (keyof Guides)[] = ["top", "eyes", "chin", "center"];
 
 export default function IdPhotoMaker(props: IdPhotoMakerProps) {
@@ -71,20 +77,18 @@ export default function IdPhotoMaker(props: IdPhotoMakerProps) {
   const dpi = spec.dpi ?? 300;
   const baseName = props.specName.replace(/[\\/:*?"<>|]+/g, " ").trim() || "id-photo";
 
-  async function onFiles(files: File[]) {
-    const file = files[0];
+  /** The newest photo counts: one that is still being opened is not wanted any more. */
+  async function onFiles([file]: File[]) {
     if (!file) return;
+    task.stop();
     setResult(null);
-    const loaded = await task.run(async () => {
-      try {
-        const { image } = await decodeImage(file, { maxSide: 2000 });
-        return { name: file.name, image, preview: scaleRgba(image, 720) };
-      } catch {
-        throw new UserFacingError(fmt(ui.notImage, { name: file.name }));
-      }
+    const photo: Photo = { id: nextId("photo"), file };
+    const preview = await task.run(async (progress, job) => {
+      progress(ui.working);
+      return work("picture", { photo, side: PREVIEW_SIDE }, { signal: job.signal, onMark: job.part(0, 1), rank: 0 }).catch((e) => Promise.reject(cantOpen(e, file.name, ui)));
     });
-    if (loaded) {
-      setSource(loaded);
+    if (preview) {
+      setSource({ photo, preview });
       setGuides(DEFAULT_GUIDES);
       task.reset();
     }
@@ -134,36 +138,19 @@ export default function IdPhotoMaker(props: IdPhotoMakerProps) {
   };
 
   async function make() {
-    const src = source;
-    if (!src) return;
-    const out = await task.run(async (progress) => {
-      progress(ui.loadingEngine);
-      const im = await loadImaging();
+    if (!source) return;
+    const wish: IdPhotoWish = { photo: source.photo, guides, background, spec, dpi };
+    const out = await task.run(async (progress, job): Promise<Result> => {
       progress(ui.working);
-      const face = guidesToFace(guides, src.image.width, src.image.height);
-      const mask = im.estimateForegroundMask(src.image, face);
-      const replaced = im.replaceBackground(src.image, mask, background);
-      const plan = im.planIdPhotoCrop(src.image.width, src.image.height, face, spec, { dpi, mask });
-      const photo = im.cropIdPhoto(replaced, face, spec, { dpi, mask });
-      const checks = im.checkIdPhoto(photo, faceInCrop(face, plan), null, spec, { sourceScale: plan.scale, dpi });
-      const encoded = await encodeWithinBytes((q) => encodeRgba(photo, "image/jpeg", q), {
-        minBytes: spec.minFileBytes,
-        maxBytes: spec.maxFileBytes,
-      });
-      return { photo, jpeg: encoded.bytes, fits: encoded.fits, checks } satisfies Result;
+      return { wish, ...(await work("idPhoto", wish, { signal: job.signal, onMark: job.part(0, 1), rank: 0 })) };
     });
     if (out) setResult(out);
   }
 
   async function downloadSheet() {
-    const photo = result?.photo;
-    if (!photo) return;
-    await task.run(async () => {
-      const im = await loadImaging();
-      const sheet = im.layoutPrintSheet(photo, spec, { sheet: "4x6", dpi: 300, cutLines: true });
-      const bytes = await encodeRgba(sheet, "image/jpeg", 0.95);
-      downloadBytes(bytes, outputName(baseName, "4x6", "jpg"), MIME.jpg);
-    });
+    if (!result) return;
+    const bytes = await task.run((_, job) => work("idPhotoSheet", result.wish, { signal: job.signal, onMark: job.part(0, 1), rank: 1 }));
+    if (bytes) downloadBytes(bytes, outputName(baseName, "4x6", "jpg"), MIME.jpg);
   }
 
   const statusIcon = (s: IdPhotoCheck["status"]) => (s === "pass" ? "check" : s === "warn" ? "warn" : "info");
@@ -176,7 +163,7 @@ export default function IdPhotoMaker(props: IdPhotoMakerProps) {
         <li>{t.noRetouch}</li>
       </ul>
       {!source ? (
-        <FilePicker accept="image/*" camera label={ui.chooseFile} cameraLabel={ui.takePhoto} hint={ui.dropHint} onFiles={(f) => void onFiles(f)} disabled={task.busy} />
+        <FilePicker accept="image/*" camera label={ui.chooseFile} cameraLabel={ui.takePhoto} hint={ui.dropHint} onFiles={(f) => void onFiles(f)} />
       ) : (
         <div className="stack">
           <fieldset className="guides">
@@ -226,7 +213,7 @@ export default function IdPhotoMaker(props: IdPhotoMakerProps) {
             options={props.backgrounds.map((b) => ({ value: b.value, label: b.label, swatch: SWATCH[b.value] }))}
           />
           <div className="actions">
-            <button type="button" className="btn btn-primary" disabled={task.busy} onClick={() => void make()}>
+            <button type="button" className={makeButton(!!result)} disabled={task.busy} onClick={() => void make()}>
               {t.make}
             </button>
             <button
@@ -244,12 +231,12 @@ export default function IdPhotoMaker(props: IdPhotoMakerProps) {
           </div>
         </div>
       )}
-      <StatusLine status={task.status} ui={ui} />
+      <StatusLine status={task.status} ui={ui} onStop={task.stop} />
       {result && (
         <section className="result stack" aria-labelledby="idphoto-result">
           <h3 id="idphoto-result">{t.resultTitle}</h3>
           <div className="idphoto-result">
-            <PixelPreview image={result.photo} label={`${t.resultTitle} — ${props.specName}`} className="idphoto-preview" />
+            <PixelPreview image={result.picture} label={`${t.resultTitle} — ${props.specName}`} className="idphoto-preview" />
             <div className="stack-small">
               <h4>{t.checksTitle}</h4>
               <ul className="checks">
@@ -265,7 +252,7 @@ export default function IdPhotoMaker(props: IdPhotoMakerProps) {
               </ul>
               <p className="muted">{t.acceptanceNote}</p>
               <p className="muted">
-                {result.photo.width}×{result.photo.height} px · {formatSize(result.jpeg.length, locale)}
+                {result.width}×{result.height} px · {formatSize(result.jpeg.length, locale)}
               </p>
             </div>
           </div>

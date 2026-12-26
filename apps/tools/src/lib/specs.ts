@@ -1,6 +1,8 @@
+import { idPhotoSpecName } from "@freedomscan/i18n";
 import type { IdPhotoSpec, Locale, SourceRef } from "@freedomscan/schema";
 import { fmt, formatAndList, formatDate, formatOrList, formatSize } from "../i18n/format.ts";
 import { LOCALE_INFO } from "../i18n/locales.ts";
+import { recordNote } from "../i18n/spec-notes.ts";
 import type { BackgroundKey, FaqItem, SiteCopy } from "../i18n/types.ts";
 
 /**
@@ -94,6 +96,7 @@ export function fileSizeRangeLabel(spec: Pick<IdPhotoSpec, "minFileBytes" | "max
 
 /** Spec table rows (§8.19 page structure #5). Rows without data are omitted, never guessed. */
 export function specTableRows(spec: IdPhotoSpec, locale: Locale, copy: SiteCopy): SpecRow[] {
+  const note = recordNote(spec, locale);
   const t = copy.idPhoto.table;
   const rows: SpecRow[] = [{ label: t.size, value: specSizeLabel(spec, locale) }];
   const px = specPixelsLabel(spec);
@@ -107,7 +110,7 @@ export function specTableRows(spec: IdPhotoSpec, locale: Locale, copy: SiteCopy)
   rows.push({ label: t.glasses, value: spec.glassesAllowed ? copy.idPhoto.glassesAllowed : copy.idPhoto.glassesNotAllowed });
   const bytes = fileSizeRangeLabel(spec, locale, copy);
   if (bytes) rows.push({ label: t.fileSize, value: bytes });
-  if (spec.notes) rows.push({ label: t.notes, value: spec.notes });
+  if (note) rows.push({ label: t.notes, value: note });
   return rows;
 }
 
@@ -193,11 +196,12 @@ export function groupSpecsByRegion(
 }
 
 /**
- * Short names for lists (cards, breadcrumbs). Specs that would read the same (e.g. two Chinese
- * "ID photo" sizes) get their size appended so every link is distinguishable.
+ * Short names for lists and breadcrumbs. Specs that would read the same get their size appended, so
+ * every link is distinguishable.
  */
 export function specDisplayNames(specs: readonly IdPhotoSpec[], locale: Locale, copy: SiteCopy): Map<string, string> {
-  const base = new Map(specs.map((s) => [s.id, specLabel(s, locale, copy)]));
+  // "1-inch photo" says more than "China ID photo" for a size that no single document asks for.
+  const base = new Map(specs.map((s) => [s.id, s.purpose === "general" ? idPhotoSpecName(s, locale) : specLabel(s, locale, copy)]));
   const counts = new Map<string, number>();
   for (const name of base.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
   return new Map(

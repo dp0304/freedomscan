@@ -3,7 +3,7 @@ import { SITE_LOCALES } from "../src/i18n/locales.ts";
 import { createBuildData } from "../src/lib/build-data.ts";
 import { alternatesOf, buildRouteTable, findRoute, pageKey, toPathParam, uniqueSlugs } from "../src/lib/routes.ts";
 import { COMPRESS_TARGETS, TOOLS, TOOL_IDS, allTopLevelSlugs } from "../src/lib/tools.ts";
-import { SPECS, mockRegions, stubRegions } from "./fixtures.ts";
+import { SPECS, mockRegions } from "./fixtures.ts";
 
 describe("route table", () => {
   const table = buildRouteTable({ locales: SITE_LOCALES, idPhotoSpecIds: [], presetIds: [] });
@@ -42,9 +42,8 @@ describe("route table", () => {
     expect(en).toContain("/en/id-photo/us-passport/");
     expect(en).toContain("/en/upload-requirements/");
     expect(en).toContain("/en/upload-requirements/us-uscis-online/");
-    const stubbed = createBuildData({}, stubRegions);
-    expect(stubbed.table.some((r) => r.path.includes("/id-photo/"))).toBe(false);
-    expect(stubbed.warnings.join("\n")).toMatch(/not implemented/);
+    const without = createBuildData({}, mockRegions({ specs: [], presets: [] }));
+    expect(without.table.some((r) => r.path.includes("/id-photo/") || r.path.includes("/upload-requirements/"))).toBe(false);
   });
 
   it("drops records that fail the schema and keeps slugs unique", () => {
@@ -59,6 +58,5 @@ describe("route table", () => {
   it("CN edition builds zh-Hans only", () => {
     const data = createBuildData({ EDITION: "cn" }, mockRegions());
     expect(new Set(data.table.map((r) => r.locale))).toEqual(new Set(["zh-Hans"]));
-    expect(data.site.origin).toMatch(/\.example$/);
   });
 });

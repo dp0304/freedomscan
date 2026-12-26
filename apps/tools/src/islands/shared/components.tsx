@@ -1,9 +1,11 @@
-import type { RgbaImage } from "@freedomscan/imaging";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useWorkBar } from "@freedomscan/ui/progress";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { counted } from "../../i18n/format.ts";
 import type { SharedUi } from "../../i18n/types.ts";
-import { rgbaToCanvas } from "../../lib/browser/canvas.ts";
+import { type Picture, drawPicture } from "../../lib/browser/picture.ts";
 import { Icon } from "./Icon.tsx";
-import type { TaskStatus } from "./useTask.ts";
+import type { Reading } from "./capture.ts";
+import type { Progress, TaskStatus } from "./useTask.ts";
 
 // ---------------------------------------------------------------------------
 // File picker: real <input type=file> (keyboard + screen reader friendly), drag & drop as a bonus,
@@ -48,7 +50,6 @@ export function FilePicker(props: FilePickerProps) {
         take(e.dataTransfer?.files);
       }}
     >
-      {!compact && <Icon name="upload" size={28} />}
       <div className="dropzone-actions">
         <label className={`btn ${compact ? "btn-secondary" : "btn-primary"}${disabled ? " is-disabled" : ""}`}>
           <input
@@ -63,7 +64,7 @@ export function FilePicker(props: FilePickerProps) {
               e.currentTarget.value = "";
             }}
           />
-          <Icon name={compact ? "upload" : "file"} />
+          <Icon name="upload" />
           {props.label}
         </label>
         {camera && (
@@ -98,31 +99,62 @@ export function FilePicker(props: FilePickerProps) {
 // Status line (one polite live region per tool; status is never conveyed by color alone)
 // ---------------------------------------------------------------------------
 
-export function StatusLine({ status, ui }: { status: TaskStatus; ui: SharedUi }) {
+export interface StatusLineProps {
+  ui: SharedUi;
+  status: TaskStatus;
+  /** There is a button that ends what is running. */
+  onStop?: () => void;
+  /** Photos that are read meanwhile (`useReading`), and the words for it: "Reading photo {n} of {total}…". */
+  reading?: { now: Reading | null; status: TaskStatus; stop(): void };
+  readingWords?: string;
+}
+
+/** What somebody waits for, else the photos being read, else what went wrong. While something runs it stays in sight at the lower edge of the window. */
+export function StatusLine({ status, ui, onStop, reading, readingWords = "" }: StatusLineProps) {
+  const now = status.kind === "working" ? null : reading?.now;
+  const wrong = status.kind === "error" ? status : reading?.status.kind === "error" ? reading.status : null;
   return (
     <div className="status-region" role="status" aria-live="polite">
-      {status.kind === "working" && (
-        <p className="banner banner-info">
-          <span className="spinner" aria-hidden="true" />
-          <span>{status.note ?? ui.working}</span>
-        </p>
-      )}
-      {status.kind === "soon" && (
-        <div className="banner banner-info">
-          <Icon name="info" />
-          <div>
-            <strong>{ui.comingSoonTitle}</strong>
-            <p>{ui.comingSoonBody}</p>
-          </div>
-        </div>
-      )}
-      {status.kind === "error" && (
+      {status.kind === "working" && <WorkCard ui={ui} title={status.note ?? ui.working} progress={status.progress} onStop={onStop} />}
+      {now && <WorkCard ui={ui} title={counted(readingWords, now.n, now.total, ui.steps.open)} progress={now.progress} onStop={reading?.stop} />}
+      {!now && wrong && (
         <div className="banner banner-danger">
           <Icon name="warn" />
-          <p>{status.message}</p>
+          <p>{wrong.message}</p>
         </div>
       )}
     </div>
+  );
+}
+
+/** What is being done, how far it is, and the way out. */
+function WorkCard({ ui, title, progress, onStop }: { ui: SharedUi; title: string; progress: Progress | undefined; onStop?: (() => void) | undefined }) {
+  const step = progress?.step && ui.steps[progress.step];
+  return (
+    <div className="work">
+      {!progress && <span className="spinner" aria-hidden="true" />}
+      <div className="work-words">
+        <strong>{title}</strong>
+        {/* (read out once a page, not at every step) */}
+        {step && step !== title && <span aria-hidden="true">{step}</span>}
+      </div>
+      {onStop && (
+        <button type="button" className="btn btn-secondary btn-small" onClick={onStop}>
+          <Icon name="stop" size={16} />
+          {ui.stop}
+        </button>
+      )}
+      {progress && <WorkBar label={title} progress={progress} />}
+    </div>
+  );
+}
+
+function WorkBar({ label, progress: { from, to } }: { label: string; progress: Progress }) {
+  const fill = useWorkBar<HTMLSpanElement>(from, to);
+  return (
+    <span className="work-bar" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(from * 100)}>
+      <span className="work-fill" ref={fill} />
+    </span>
   );
 }
 
@@ -137,13 +169,13 @@ export function Banner({ tone, children }: { tone: "success" | "warning" | "info
 }
 
 // ---------------------------------------------------------------------------
-// Pixel preview (draws an RgbaImage into a canvas; CSS scales it to the column)
+// Pixel preview (draws a picture into a canvas; CSS scales it to the column)
 // ---------------------------------------------------------------------------
 
-export function PixelPreview(props: { image: RgbaImage | null; label: string; checker?: boolean; className?: string }) {
+export function PixelPreview(props: { image: Picture | null; label: string; checker?: boolean; className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    if (ref.current && props.image) rgbaToCanvas(props.image, ref.current);
+    if (ref.current && props.image) drawPicture(props.image, ref.current);
   }, [props.image]);
   if (!props.image) return null;
   return (
@@ -208,6 +240,15 @@ export interface FileRow {
   children?: ReactNode;
 }
 
+/** A name that is too long for its line breaks where its parts do ("IMG_20261225_" / "0912.jpg"). */
+const breakable = (name: string) =>
+  (name.match(/[^-_. ]+[-_. ]*|[-_. ]+/g) ?? []).map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 && <wbr />}
+      {part}
+    </Fragment>
+  ));
+
 export function OrderedFiles(props: {
   rows: FileRow[];
   ui: SharedUi;
@@ -223,7 +264,7 @@ export function OrderedFiles(props: {
           <div className="file-head">
             {r.thumb}
             <div className="file-main">
-              <span className="file-name">{r.name}</span>
+              <span className="file-name">{breakable(r.name)}</span>
               {r.meta && <span className="file-meta">{r.meta}</span>}
             </div>
             <div className="file-actions">
@@ -272,6 +313,9 @@ export function OrderedFiles(props: {
   );
 }
 
+/** The button that makes the file. Once there is one, the blue button is the one that downloads it. */
+export const makeButton = (made: boolean) => `btn ${made ? "btn-secondary" : "btn-primary"}`;
+
 export function DownloadButton(props: { label: string; onClick(): void; secondary?: boolean; disabled?: boolean }) {
   return (
     <button
@@ -286,7 +330,8 @@ export function DownloadButton(props: { label: string; onClick(): void; secondar
   );
 }
 
-export function KeepInLibrary({ ui, appUrl }: { ui: SharedUi; appUrl: string }) {
+export function KeepInLibrary({ ui, appUrl }: { ui: SharedUi; appUrl: string | null }) {
+  if (!appUrl) return null;
   return (
     <p className="keep">
       {ui.keepInLibrary} <a href={appUrl}>{ui.keepInLibraryLink}</a>

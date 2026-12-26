@@ -12,6 +12,9 @@ export function fmt(template: string, params: Record<string, string | number> = 
   return template.replace(/\{(\w+)\}/g, (m, key: string) => (key in params ? String(params[key]) : m));
 }
 
+/** "Preparing page 2 of 5…". One alone is not counted ("page 1 of 1" is how a machine talks): it gets the plain words. */
+export const counted = (words: string, n: number, total: number, alone: string): string => (total > 1 ? fmt(words, { n, total }) : alone);
+
 export function formatNumber(n: number, locale: Locale, opts?: Intl.NumberFormatOptions): string {
   return new Intl.NumberFormat(LOCALE_INFO[locale].htmlLang, opts).format(n);
 }
@@ -42,11 +45,15 @@ export function formatDate(isoDate: string, locale: Locale): string {
   return new Intl.DateTimeFormat(LOCALE_INFO[locale].htmlLang, { dateStyle: "long", timeZone: "UTC" }).format(d);
 }
 
+/** Chinese text has a space between its characters and Latin letters or figures: "PDF 或 JPG". */
+const spaced = (text: string, locale: Locale): string =>
+  locale.startsWith("zh") ? text.replace(/([A-Za-z0-9])(\p{Script=Han})/gu, "$1 $2").replace(/(\p{Script=Han})([A-Za-z0-9])/gu, "$1 $2") : text;
+
 /** "PDF, JPG or PNG" in the page language. */
 export function formatOrList(items: readonly string[], locale: Locale): string {
-  return new Intl.ListFormat(LOCALE_INFO[locale].htmlLang, { type: "disjunction" }).format(items);
+  return spaced(new Intl.ListFormat(LOCALE_INFO[locale].htmlLang, { type: "disjunction" }).format(items), locale);
 }
 
 export function formatAndList(items: readonly string[], locale: Locale): string {
-  return new Intl.ListFormat(LOCALE_INFO[locale].htmlLang, { type: "conjunction" }).format(items);
+  return spaced(new Intl.ListFormat(LOCALE_INFO[locale].htmlLang, { type: "conjunction" }).format(items), locale);
 }

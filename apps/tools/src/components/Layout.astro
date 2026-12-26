@@ -1,7 +1,9 @@
 ---
-import "../styles/global.css";
+import "../styles/site.css";
+import BrandTile from "./BrandTile.astro";
+import Glyph from "./Glyph.astro";
 import type { SiteCopy } from "../i18n/types.ts";
-import type { LanguageLink } from "../lib/page-model.ts";
+import type { LanguageLink, LinkCard } from "../lib/page-model.ts";
 import { type PageMeta, serializeJsonLd } from "../lib/seo.ts";
 
 interface Props {
@@ -9,6 +11,7 @@ interface Props {
   copy: SiteCopy;
   brand: string;
   homeHref: string;
+  nav?: LinkCard[];
   languages: LanguageLink[];
   sourceUrl: string | null;
   icpLine: string | null;
@@ -16,7 +19,7 @@ interface Props {
   headScript?: string;
 }
 
-const { meta, copy, brand, homeHref, languages, sourceUrl, icpLine, noindex = false, headScript } = Astro.props;
+const { meta, copy, brand, homeHref, nav = [], languages, sourceUrl, icpLine, noindex = false, headScript } = Astro.props;
 const current = languages.find((l) => l.current);
 ---
 
@@ -30,7 +33,7 @@ const current = languages.find((l) => l.current);
     <link rel="canonical" href={meta.canonical} />
     {meta.alternates.map((a) => <link rel="alternate" hreflang={a.hreflang} href={a.href} />)}
     {meta.og.map((o) => <meta property={o.property} content={o.content} />)}
-    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:card" content="summary_large_image" />
     {noindex && <meta name="robots" content="noindex" />}
     <meta name="color-scheme" content="light dark" />
     <meta name="referrer" content="same-origin" />
@@ -42,15 +45,23 @@ const current = languages.find((l) => l.current);
     <a class="skip-link" href="#main">{copy.site.skipToContent}</a>
     <header class="site-header">
       <div class="container">
-        <a class="brand" href={homeHref}><span class="brand-mark" aria-hidden="true"></span>{brand}</a>
+        <a class="brand" href={homeHref}><BrandTile size={30} />{brand}</a>
+        {
+          nav.length > 0 && (
+            <nav class="site-nav" aria-label={copy.site.allTools}>
+              {nav.map((n) => (
+                <a href={n.href} aria-current={n.current ? "page" : undefined}>
+                  {n.name}
+                </a>
+              ))}
+            </nav>
+          )
+        }
         {
           languages.length > 1 && (
             <details class="lang-menu">
               <summary>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <circle cx="12" cy="12" r="9" />
-                  <path d="M3 12h18M12 3c2.5 2.6 2.5 15.4 0 18M12 3c-2.5 2.6-2.5 15.4 0 18" />
-                </svg>
+                <Glyph name="globe" size={18} />
                 <span class="visually-hidden">{copy.site.language}: </span>
                 {current?.name ?? copy.site.language}
               </summary>
@@ -73,10 +84,14 @@ const current = languages.find((l) => l.current);
     </main>
     <footer class="site-footer">
       <div class="container">
-        <p>{copy.site.footer.about}</p>
+        <div class="footer-about">
+          <BrandTile size={36} id="fs-footer-tile" />
+          <p><strong>{brand}</strong>{copy.site.footer.about}</p>
+        </div>
         <ul>
           <li><a href="https://www.gnu.org/licenses/agpl-3.0.html" rel="license">{copy.site.footer.license}</a></li>
           {sourceUrl && <li><a href={sourceUrl}>{copy.site.footer.source}</a></li>}
+          {import.meta.env.PROD && <li><a href="/licences.txt">{copy.site.footer.notices}</a></li>}
         </ul>
         {
           languages.length > 1 && (

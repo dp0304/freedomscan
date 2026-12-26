@@ -2,28 +2,29 @@ import type { Locale } from "@freedomscan/schema";
 import { useState } from "react";
 import { fmt, formatSize, plural } from "../i18n/format.ts";
 import type { MergeUi, SharedUi } from "../i18n/types.ts";
-import { MIME, downloadBytes, readBytes } from "../lib/browser/download.ts";
-import { isNotImplemented } from "../lib/errors.ts";
+import { MIME, downloadBytes, fileHead } from "../lib/browser/download.ts";
 import { outputName } from "../lib/files.ts";
 import { detectFileKind } from "../lib/presets.ts";
 import { moveItem } from "../lib/pure.ts";
-import { Banner, DownloadButton, FilePicker, KeepInLibrary, OrderedFiles, PrivacyInline, StatusLine } from "./shared/components.tsx";
-import { loadPdf, nextId } from "./shared/engine.ts";
+import { Banner, DownloadButton, FilePicker, KeepInLibrary, OrderedFiles, PrivacyInline, StatusLine, makeButton } from "./shared/components.tsx";
+import { nextId, pdfWork } from "./shared/engine.ts";
 import { useTask } from "./shared/useTask.ts";
 
-/** Merge PDFs in a chosen order (§8.4 merge). @freedomscan/pdf `mergePdfs`; page counts via `getPdfInfo`. */
+/** Merge PDFs in a chosen order (§8.4 merge): the jobs "merge" and "info" of lib/pdf/engine.ts. */
 export interface MergePdfProps {
   locale: Locale;
   ui: SharedUi;
   t: MergeUi;
-  appUrl: string;
+  appUrl: string | null;
 }
 
 interface Item {
   id: string;
   name: string;
-  bytes: Uint8Array;
+  file: File;
   pages: number | null;
+  /** (Some of these open without a password all the same.) */
+  locked?: boolean;
 }
 
 export default function MergePdf(props: MergePdfProps) {
@@ -37,42 +38,30 @@ export default function MergePdf(props: MergePdfProps) {
     const added: Item[] = [];
     const rejected: string[] = [];
     for (const f of files) {
-      const bytes = await readBytes(f);
-      if (detectFileKind(bytes.subarray(0, 16), f.name, f.type) === "pdf") added.push({ id: nextId(), name: f.name, bytes, pages: null });
+      if (detectFileKind(await fileHead(f), f.name, f.type) === "pdf") added.push({ id: nextId(), name: f.name, file: f, pages: null });
       else rejected.push(f.name);
     }
     setItems((prev) => [...prev, ...added]);
     if (rejected.length) task.setStatus({ kind: "error", message: fmt(ui.notPdf, { name: rejected.join(", ") }) });
     else task.reset();
-    // Page counts are a nicety: fill them in when the library can read them.
-    if (added.length) {
-      try {
-        const pdf = await loadPdf();
-        for (const item of added) {
-          try {
-            const info = await pdf.getPdfInfo(item.bytes);
-            setItems((prev) => prev.map((x) => (x.id === item.id ? { ...x, pages: info.pageCount } : x)));
-          } catch (err) {
-            if (isNotImplemented(err)) break;
-          }
-        }
-      } catch {
-        // library not loadable yet — counts stay hidden
-      }
+    // Page counts are a nicety: a file that cannot be read shows none, nor does one whose pages can't be counted without its
+    // password, and merging says what is wrong with it.
+    for (const item of added) {
+      const info = await pdfWork("info", { file: item.file }).catch(() => null);
+      if (info) setItems((prev) => prev.map((x) => (x.id === item.id ? { ...x, pages: info.pages || null, locked: info.encrypted } : x)));
     }
   }
 
   async function merge() {
     if (items.length < 2) return;
     setResult(null);
+    const locked = items.filter((i) => i.locked);
     const out = await task.run(
-      async (progress) => {
+      (progress, job) => {
         progress(ui.loadingEngine);
-        const pdf = await loadPdf();
-        progress(ui.working);
-        return pdf.mergePdfs(items.map((i) => i.bytes));
+        return pdfWork("merge", { files: items.map((i) => i.file) }, { signal: job.signal, onStart: () => progress(ui.working), rank: 1 });
       },
-      { encryptedMessage: fmt(ui.encrypted, { name: items.map((i) => i.name).join(", ") }) },
+      { encryptedMessage: fmt(ui.encrypted, { name: (locked.length ? locked : items).map((i) => i.name).join(", ") }) },
     );
     if (out) setResult(out);
   }
@@ -80,7 +69,7 @@ export default function MergePdf(props: MergePdfProps) {
   const rows = items.map((i) => ({
     id: i.id,
     name: i.name,
-    meta: [formatSize(i.bytes.length, locale), i.pages !== null ? plural(locale, i.pages, ui.pages) : null].filter(Boolean).join(" · "),
+    meta: [formatSize(i.file.size, locale), i.pages !== null ? plural(locale, i.pages, ui.pages) : null].filter(Boolean).join(" · "),
   }));
 
   return (
@@ -106,7 +95,7 @@ export default function MergePdf(props: MergePdfProps) {
           <FilePicker accept="application/pdf,.pdf" multiple compact label={ui.addMore} onFiles={onFiles} disabled={task.busy} />
           {items.length < 2 && <p className="hint">{t.needTwo}</p>}
           <div className="actions">
-            <button type="button" className="btn btn-primary" onClick={merge} disabled={task.busy || items.length < 2}>
+            <button type="button" className={makeButton(!!result)} onClick={merge} disabled={task.busy || items.length < 2}>
               {t.merge}
             </button>
             <button
@@ -124,7 +113,7 @@ export default function MergePdf(props: MergePdfProps) {
           </div>
         </div>
       )}
-      <StatusLine status={task.status} ui={ui} />
+      <StatusLine status={task.status} ui={ui} onStop={task.stop} />
       {result && items[0] && (
         <div className="result stack">
           <Banner tone="success">

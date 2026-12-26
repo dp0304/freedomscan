@@ -7,6 +7,10 @@
  * Tone (§12.10): plain, specific, calm; no exclamation marks, no hype.
  */
 
+import type { CompressSuggestionCode } from "@freedomscan/pdf";
+import type { Step } from "../lib/jobs/wire.ts";
+import type { CopyDocId, FilterId, FixId } from "../lib/scan.ts";
+
 export interface FaqItem {
   q: string;
   a: string;
@@ -53,49 +57,191 @@ export interface SharedUi {
   downloadDocx: string;
   working: string;
   loadingEngine: string;
+  /** "Loading handwriting detection… {percent}" */
+  loadingWriting: string;
   /** "{name} is ready." */
   ready: string;
   pages: Plural;
   files: Plural;
   notPdf: string;
+  /** {name}: neither a kind of picture this browser opens, nor an iPhone's. */
   notImage: string;
+  /** The same for an iPhone's photo ({name}) in a browser without HEIC, and what to do about it. */
+  heic: string;
+  /** … for several of them ({names}). */
+  heicMany: string;
+  /** Ends what is running, at once. */
+  stop: string;
+  /** What is being done to a photo, next to the bar that says how far it is. */
+  steps: Record<Step, string>;
   encrypted: string;
   genericError: string;
-  comingSoonTitle: string;
-  comingSoonBody: string;
   paperSize: string;
   paperFit: string;
   paperA4: string;
   paperLetter: string;
-  /** "{before} → {after}" */
-  sizeChange: string;
   keepInLibrary: string;
   keepInLibraryLink: string;
   privacyInline: string;
   preview: string;
-  /** Accessible name for a file in a list: "{name}, {size}". */
-  fileItem: string;
+  /** Scan looks (@freedomscan/imaging `FILTER_MODES`), shared by the scan and copy tools. */
+  filters: Record<FilterId, string>;
 }
 
-export interface PhotoToScanUi {
-  look: string;
-  filters: { auto: string; color: string; grayscale: string; bw: string };
-  edgesFound: string;
-  edgesNotFound: string;
+/**
+ * Corner editor of the scan and copy tools. It opens by itself when `detectDocument` finds no
+ * outline or an unreliable one, and from "Adjust corners" on any result.
+ */
+export interface CornersUi {
+  /** Button on a result, and the editor's heading. */
+  adjust: string;
+  /** Why the editor opened by itself: no outline found / an uncertain one. */
+  notFound: string;
+  unsure: string;
+  /** "Drag the corners to the document's edges." */
+  hint: string;
+  /** Screen-reader help on each corner handle (arrow keys, Shift). */
+  keys: string;
+  /** Accessible names of the four handles. */
+  topLeft: string;
+  topRight: string;
+  bottomRight: string;
+  bottomLeft: string;
+  reset: string;
+  wholePhoto: string;
+  apply: string;
+  cancel: string;
+  /** Why Apply is off: the outline folds over itself. */
+  crossed: string;
+  /** Status next to a page or photo once its corners are set by hand / the whole photo is used. */
+  applied: string;
+  wholeUsed: string;
+  /** Next to the downloads while some photo's corners still need checking. */
+  pending: string;
+  /** Mark on a page thumbnail or photo whose corners still need checking. */
+  needsCheck: string;
+}
+
+/** Page list + preview chrome shared by the multi-page scan tools (photo → scan, exams) and copies. */
+export interface PagesUi {
   /** "Page {n}" */
   pageN: string;
+  /** "Page {n} of {total}" */
+  pageOf: string;
+  /** Accessible name of a page thumbnail button: "Show page {n}" */
+  showPage: string;
+  moveEarlier: string;
+  moveLater: string;
+  edgesFound: string;
+  /** "Reading photo {n} of {total}…" */
+  reading: string;
+  /** "Preparing page {n} of {total}…" */
+  preparing: string;
+  /** `assessQuality` "blurry": a gentle note (not a blocker). */
+  blurry: string;
+  /** File input next to the blur note (on phones it offers the camera too). */
+  chooseAnother: string;
+  corners: CornersUi;
+}
+
+export interface PhotoToScanUi extends PagesUi {
+  look: string;
+  /** Under the look strip: the look applies to all pages, the tiles preview the selected one. */
+  lookHint: string;
+  /** "Auto chose {name} for this page." */
+  autoPicked: string;
+  /** One-tap fix (autoFix) toggle. */
+  fix: string;
+  fixHint: string;
+  /** Legend of the applied-fix chips. */
+  fixApplied: string;
+  /** Under the chips: each chip turns its fix off or back on. */
+  fixChipsHint: string;
+  fixNone: string;
+  /** "Checking page {n} of {total}…" */
+  fixChecking: string;
+  /** @freedomscan/imaging `AUTO_FIXES`, as actions ("Remove shadows"). */
+  fixes: Record<FixId, string>;
+  adjust: string;
+  brightness: string;
+  contrast: string;
+  sharpness: string;
+  reset: string;
   tip: string;
 }
 
-export interface IdCardUi {
+/** Look of the carbon-copy / customs-form page (preset of the photo → scan tool). */
+export interface CarbonUi {
+  /** Name of the `cleanCarbonForm` look in the strip. */
+  carbon: string;
+  tip: string;
+}
+
+/** True-size copies (ID cards, passports, licences…), @freedomscan/imaging `layoutCopies`. */
+export interface CopiesUi {
+  /** Under the picker on the ID-card page. */
+  note: string;
+  docType: string;
+  groups: { cards: string; travel: string; region: string; paper: string; other: string };
+  docs: Record<CopyDocId, string>;
+  custom: string;
+  widthMm: string;
+  heightMm: string;
   front: string;
   back: string;
+  /** Accessible name of an item: "Photo {n}" */
+  itemN: string;
+  ordered: string;
+  look: string;
   watermark: string;
   watermarkPlaceholder: string;
   watermarkHint: string;
-  create: string;
   printNote: string;
-  cardNotFound: string;
+  /** The gray cutting outline marks the real size. */
+  outline: string;
+  turned: string;
+  /** The passport photo page was found from its MRZ (`passportDataPageQuad`). */
+  dataPage: string;
+  /** A whole open booklet without a readable MRZ: mark the page with the corner editor. */
+  booklet: string;
+  /** @freedomscan/imaging `CopyWarningCode`s; {name} = item name, {size} = "85.6 × 54 mm". */
+  warnings: { unverified_size: string; upscaled: string; aspect: string; too_large: string };
+  /** "Download JPG (page {n})" */
+  downloadPageJpg: string;
+}
+
+/** Exam / worksheet handwriting removal, @freedomscan/imaging `cleanExamPaper` + `applyBrush`. */
+export interface ExamUi {
+  options: string;
+  /** Mode: remove everything written including red marking / answers only (`keepRed`). */
+  all: string;
+  allHint: string;
+  answers: string;
+  answersHint: string;
+  /** `pencil: "keep"`. */
+  keepPencil: string;
+  /** `blackInk: "remove"` (experimental, partial): only where the network can't run or be fetched. */
+  blackInk: string;
+  blackInkHint: string;
+  /** After cleaning: black-ink answers likely stay (option off) / may be left (option on). */
+  blackInkLikely: string;
+  blackInkLeft: string;
+  /** Switches to the erase brush. */
+  useBrush: string;
+  /** Segmented control: cleaned result / original. */
+  show: string;
+  cleaned: string;
+  original: string;
+  brush: string;
+  brushHint: string;
+  erase: string;
+  restore: string;
+  brushSize: string;
+  undo: string;
+  clearTouchUps: string;
+  /** "Cleaning page {n} of {total}…" */
+  cleaning: string;
+  tip: string;
 }
 
 export interface SignatureUi {
@@ -121,8 +267,10 @@ export interface CompressUi {
   achieved: string;
   /** "Couldn't get it under {target}. The smallest version is {after}." */
   notAchieved: string;
-  reasonTitle: string;
+  /** Added to `notAchieved` when the file holds nothing that could be made smaller. */
+  noPictures: string;
   suggestionsTitle: string;
+  suggestions: Record<CompressSuggestionCode, string>;
   downloadSmallest: string;
   note: string;
 }
@@ -147,7 +295,12 @@ export interface MergeUi {
 
 export interface ToolsCopy {
   photoToScan: ToolPageCopy & { ui: PhotoToScanUi };
-  idCardCopy: ToolPageCopy & { ui: IdCardUi };
+  idCardCopy: ToolPageCopy & { ui: CopiesUi };
+  /** Uses idCardCopy.ui; only the picker note differs. */
+  passportCopy: ToolPageCopy & { ui: { note: string } };
+  examCleaner: ToolPageCopy & { ui: ExamUi };
+  /** Uses photoToScan.ui plus the carbon look. */
+  carbonCopy: ToolPageCopy & { ui: CarbonUi };
   signature: ToolPageCopy & { ui: SignatureUi };
   compressPdf: ToolPageCopy & { ui: CompressUi };
   pdfToWord: ToolPageCopy & { ui: PdfToWordUi };
@@ -177,7 +330,7 @@ export type IdPhotoCheckKey =
   | "resolution";
 
 export interface IdPhotoCopy {
-  index: { name: string; summary: string; title: string; description: string; h1: string; lead: string; chooseSpec: string };
+  index: { name: string; summary: string; title: string; description: string; h1: string; lead: string };
   /** Templates: {spec} (e.g. "United States passport"), {size} (e.g. "2×2 in (51×51 mm)"), {background}. */
   page: { title: string; description: string; h1: string; lead: string };
   steps: Steps;
@@ -285,7 +438,6 @@ export interface PresetsCopy {
 
 export interface SiteCopy {
   site: {
-    tagline: string;
     skipToContent: string;
     allTools: string;
     language: string;
@@ -293,8 +445,6 @@ export interface SiteCopy {
     privacyBody: string;
     badges: { free: string; noSignup: string; noWatermark: string };
     howItWorks: string;
-    /** "Step {n}" */
-    stepN: string;
     faqTitle: string;
     relatedTitle: string;
     specTitle: string;
@@ -307,7 +457,7 @@ export interface SiteCopy {
       notVerified: string;
     };
     cta: { title: string; body: string; save: string; app: string };
-    footer: { about: string; license: string; source: string; languages: string; icpPending: string };
+    footer: { about: string; license: string; source: string; notices: string; languages: string; icpPending: string };
     notFound: { title: string; body: string; home: string };
   };
   home: {

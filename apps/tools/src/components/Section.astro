@@ -1,0 +1,62 @@
+---
+/* A section of links: cards with the picture of what comes out, or a panel of lines under one picture. */
+import type { CardSection } from "../lib/page-model.ts";
+import ArtIcon from "./ArtIcon.astro";
+import Glyph from "./Glyph.astro";
+import Scene from "./Scene.astro";
+
+interface Props {
+  section: CardSection;
+  id: string;
+}
+
+const { section, id } = Astro.props;
+const { face } = section;
+---
+
+{
+  section.look === "pictures" ? (
+    <section class="section" aria-labelledby={id}>
+      <h2 id={id}>{section.title}</h2>
+      <ul class:list={["pictures", `pictures-${section.cards.length % 3 === 0 ? 3 : 4}`]}>
+        {section.cards.map((c) => (
+          <li>
+            <a class="picture" href={c.href} data-hue={c.face?.hue}>
+              <strong class="picture-name">{c.name}</strong>
+              {c.summary && <span class="picture-text">{c.summary}</span>}
+              {c.face && <Scene name={c.face.scene} class={`picture-art picture-art-${c.face.scene}`} />}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  ) : (
+    <section class="panel" aria-labelledby={id} data-hue={face?.hue}>
+      <div class:list={["panel-head", { "has-art": face }]}>
+        <div>
+          <h2 id={id}>{section.title}</h2>
+          {section.lead && <p>{section.lead}</p>}
+        </div>
+        {face && <Scene name={face.scene} class="panel-art" />}
+      </div>
+      <ul class="lines">
+        {section.cards.map((c) => (
+          <li>
+            <a class="line" href={c.href}>
+              {c.face && <ArtIcon name={c.face.icon} size={32} />}
+              <span class="line-name">{c.name}</span>
+              {c.detail && <span class="line-detail">{c.detail}</span>}
+              <Glyph name="arrow" size={16} />
+            </a>
+          </li>
+        ))}
+      </ul>
+      {section.more && (
+        <a class="btn btn-tonal panel-more" href={section.more.href}>
+          {section.more.name}
+          <span class="visually-hidden">: {section.title}</span>
+        </a>
+      )}
+    </section>
+  )
+}

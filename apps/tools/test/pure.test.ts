@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { counted, formatAndList, formatOrList } from "../src/i18n/format.ts";
 import { sensitivityToThreshold } from "../src/islands/SignatureCutout.tsx";
 import { defaultPaper, encodeWithinBytes, jpegOrientation, outputName } from "../src/lib/files.ts";
 import {
@@ -11,6 +12,20 @@ import {
   moveItem,
   trimTransparent,
 } from "../src/lib/pure.ts";
+
+describe("lists in a sentence", () => {
+  it("have a space between Chinese and Latin letters, as the rest of the text has", () => {
+    expect([formatOrList(["PDF", "JPG"], "zh-Hant"), formatOrList(["PDF", "JPG", "PNG"], "zh-Hans"), formatAndList(["PDF", "JPG"], "zh-Hant")]).toEqual(["PDF 或 JPG", "PDF、JPG 或 PNG", "PDF 和 JPG"]);
+    expect([formatOrList(["白色", "米白色"], "zh-Hant"), formatOrList(["PDF", "JPG"], "en")]).toEqual(["白色或米白色", "PDF or JPG"]);
+  });
+});
+
+describe("words for one of several", () => {
+  it("count when there are several, and only then", () => {
+    expect(counted("Preparing page {n} of {total}…", 2, 5, "Working…")).toBe("Preparing page 2 of 5…");
+    expect(counted("Preparing page {n} of {total}…", 1, 1, "Working…")).toBe("Working…");
+  });
+});
 
 describe("file helpers", () => {
   it("output names", () => {

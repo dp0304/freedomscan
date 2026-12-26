@@ -1,4 +1,6 @@
 import type { PdfBytes, RasterImage, Rasterizer } from "@freedomscan/pdf";
+import { PdfError } from "@freedomscan/pdf/errors";
+import { leftOut } from "@freedomscan/pdf/left-out";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { canvasToRgba, createCanvas } from "./canvas.ts";
 
@@ -7,7 +9,7 @@ import { canvasToRgba, createCanvas } from "./canvas.ts";
  * white background, annotations included, input bytes never detached or modified).
  *
  * pdf.js (~470 KB + 1.3 MB worker) is loaded on first use only. Its CMaps, standard fonts and wasm
- * decoders are self-hosted under /pdfjs/ (copied at build time by the integration in astro.config.ts):
+ * decoders are self-hosted under /pdfjs/ (scripts/pdfjs-assets.ts):
  * no CDN, so the CN build works without foreign services.
  */
 
@@ -72,14 +74,15 @@ export function createPdfJsRasterizer(): DisposableRasterizer {
     async pageCount(pdf: PdfBytes): Promise<number> {
       return (await open(pdf)).numPages;
     },
-    async renderPage(pdf: PdfBytes, pageIndex: number, opts: { dpi: number }): Promise<RasterImage> {
+    async renderPage(pdf: PdfBytes, pageIndex: number, opts: { dpi: number; whole?: boolean }): Promise<RasterImage> {
       const doc = await open(pdf);
       const page = await doc.getPage(pageIndex + 1);
       try {
         const base = page.getViewport({ scale: 1 });
         const viewport = page.getViewport({ scale: clampRenderScale(base.width, base.height, opts.dpi) });
-        const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
+        const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height)) as HTMLCanvasElement; // pdf.js draws on the page
         await page.render({ canvas, viewport, background: "rgb(255,255,255)" }).promise;
+        if (opts.whole && (await leftOut(page))) throw new PdfError("unsupported_image", `Page ${pageIndex + 1} has a picture or a font that can't be read`);
         return canvasToRgba(canvas);
       } finally {
         page.cleanup();

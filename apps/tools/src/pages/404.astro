@@ -1,5 +1,6 @@
 ---
 import Layout from "../components/Layout.astro";
+import Scene from "../components/Scene.astro";
 import { getBuildData } from "../lib/build-data.ts";
 import { buildNotFoundView } from "../lib/page-model.ts";
 
@@ -18,10 +19,13 @@ const nf = view.copy.site.notFound;
   noindex
 >
   <div class="container">
-    <div class="page-head">
-      <h1>{nf.title}</h1>
-      <p class="lead">{nf.body}</p>
-      <p><a class="btn btn-primary" href={view.homeHref}>{nf.home}</a></p>
+    <div class="welcome" data-hue="sky">
+      <div class="welcome-text">
+        <h1>{nf.title}</h1>
+        <p class="lead">{nf.body}</p>
+        <a class="btn btn-primary" href={view.homeHref}>{nf.home}</a>
+      </div>
+      <Scene name="link_missing" class="welcome-art" eager />
     </div>
   </div>
 </Layout>

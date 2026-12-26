@@ -1,21 +1,14 @@
 import { DestinationPreset, IdPhotoSpec } from "@freedomscan/schema";
 import * as regions from "@freedomscan/regions";
-import { isNotImplemented } from "./errors.ts";
 import type { RouteEntry } from "./routes.ts";
 import { buildRouteTable, uniqueSlugs } from "./routes.ts";
-import type { ProfileDomains, SiteConfig } from "./site.ts";
-import { readEnv, resolveSiteConfig } from "./site.ts";
+import type { SiteConfig } from "./site.ts";
+import { LOCAL_ORIGIN, readEnv, resolveSiteConfig } from "./site.ts";
 
 /**
  * Build-time data for every page: site config, spec records from @freedomscan/regions, and the
  * route table. Runs in Node during `astro build` only (never shipped to the browser).
- *
- * The regions package is being implemented in parallel; until it lands, its functions throw
- * "not implemented". Then the spec families are left out (with a warning) instead of failing the
- * build — we never invent spec data here.
  */
-
-export type DataSource = "regions" | "unavailable";
 
 export interface BuildData {
   site: SiteConfig;
@@ -24,7 +17,6 @@ export interface BuildData {
   specSlugs: Map<string, string>;
   presetSlugs: Map<string, string>;
   table: RouteEntry[];
-  sources: { specs: DataSource; presets: DataSource; profile: DataSource };
   warnings: string[];
 }
 
@@ -32,19 +24,6 @@ export interface RegionsApi {
   getRegionProfile: typeof regions.getRegionProfile;
   listIdPhotoSpecs: typeof regions.listIdPhotoSpecs;
   listDestinationPresets: typeof regions.listDestinationPresets;
-}
-
-function attempt<T>(label: string, fn: () => T, warnings: string[]): { value: T | null; source: DataSource } {
-  try {
-    return { value: fn(), source: "regions" };
-  } catch (err) {
-    warnings.push(
-      isNotImplemented(err)
-        ? `${label}: @freedomscan/regions is not implemented yet — skipped`
-        : `${label}: ${err instanceof Error ? err.message : String(err)} — skipped`,
-    );
-    return { value: null, source: "unavailable" };
-  }
 }
 
 /** Keep only records that match the schema contract; report the rest. */
@@ -62,17 +41,15 @@ export function createBuildData(env: Record<string, string | undefined>, api: Re
   const warnings: string[] = [];
   const edition = (env.EDITION ?? "").toLowerCase() === "cn" ? "cn" : "intl";
 
-  const profile = attempt("region profile", () => api.getRegionProfile(edition === "cn" ? "cn" : "intl-us"), warnings);
-  const domains: ProfileDomains | null = profile.value?.domains ?? null;
-  const site = resolveSiteConfig(env, domains);
+  const profile = api.getRegionProfile(edition === "cn" ? "cn" : "intl-us");
+  const site = resolveSiteConfig(env, profile.domainsArePlaceholders ? null : profile.domains);
+  if (site.origin === LOCAL_ORIGIN) warnings.push(`SITE_URL is not set: these pages tell search engines that they live at ${LOCAL_ORIGIN}. Set it before you publish them.`);
+  if (!site.appUrl) warnings.push("APP_URL is not set: no page offers to keep a file in the web app.");
 
   // intl lists every spec (people abroad need e.g. China passport photos at consulates, §8.19 example);
   // the CN build lists the CN edition's specs.
-  const specsRaw = attempt("ID photo specs", () => api.listIdPhotoSpecs(edition === "cn" ? { edition: "cn" } : undefined), warnings);
-  const presetsRaw = attempt("destination presets", () => api.listDestinationPresets({ edition }), warnings);
-
-  const specs = validated<IdPhotoSpec>("ID photo spec", specsRaw.value ?? [], IdPhotoSpec, warnings);
-  const presets = validated<DestinationPreset>("destination preset", presetsRaw.value ?? [], DestinationPreset, warnings);
+  const specs = validated<IdPhotoSpec>("ID photo spec", api.listIdPhotoSpecs(edition === "cn" ? { edition: "cn" } : undefined), IdPhotoSpec, warnings);
+  const presets = validated<DestinationPreset>("destination preset", api.listDestinationPresets({ edition }), DestinationPreset, warnings);
 
   const specSlugs = uniqueSlugs(specs.map((s) => s.id));
   const presetSlugs = uniqueSlugs(presets.map((p) => p.id));
@@ -89,7 +66,6 @@ export function createBuildData(env: Record<string, string | undefined>, api: Re
     specSlugs,
     presetSlugs,
     table,
-    sources: { specs: specsRaw.source, presets: presetsRaw.source, profile: profile.source },
     warnings,
   };
 }

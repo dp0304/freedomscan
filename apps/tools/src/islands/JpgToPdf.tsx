@@ -1,25 +1,25 @@
-import type { ImageInput } from "@freedomscan/pdf";
+import type { ImageInput, PageSpec } from "@freedomscan/pdf";
 import type { Locale } from "@freedomscan/schema";
 import { useEffect, useRef, useState } from "react";
-import { fmt, formatSize, plural } from "../i18n/format.ts";
+import { counted, fmt, formatSize, plural } from "../i18n/format.ts";
 import type { JpgToPdfUi, SharedUi } from "../i18n/types.ts";
-import { decodeImage, encodeRgba, rotateRgba } from "../lib/browser/canvas.ts";
 import { MIME, downloadBytes, readBytes } from "../lib/browser/download.ts";
-import { UserFacingError } from "../lib/errors.ts";
+import type { AskOptions } from "../lib/jobs/client.ts";
 import { defaultPaper, jpegOrientation, outputName } from "../lib/files.ts";
 import { detectFileKind } from "../lib/presets.ts";
 import { imageDpiForPaper, moveItem } from "../lib/pure.ts";
-import { Banner, ChoiceChips, DownloadButton, FilePicker, KeepInLibrary, OrderedFiles, PrivacyInline, StatusLine } from "./shared/components.tsx";
-import { loadPdf, nextId } from "./shared/engine.ts";
+import { useReading } from "./shared/capture.ts";
+import { Banner, ChoiceChips, DownloadButton, FilePicker, KeepInLibrary, OrderedFiles, PrivacyInline, StatusLine, makeButton } from "./shared/components.tsx";
+import { nextId, pdfWork, work } from "./shared/engine.ts";
 import { Icon } from "./shared/Icon.tsx";
-import { useTask } from "./shared/useTask.ts";
+import { cantOpen, useTask } from "./shared/useTask.ts";
 
-/** Images → one PDF (§8.4 圖片轉 PDF). @freedomscan/pdf `imagesToPdf`. */
+/** Images → one PDF (§8.4 圖片轉 PDF). */
 export interface JpgToPdfProps {
   locale: Locale;
   ui: SharedUi;
   t: JpgToPdfUi;
-  appUrl: string;
+  appUrl: string | null;
 }
 
 type Paper = "A4" | "Letter" | "fit";
@@ -29,39 +29,24 @@ interface Item {
   id: string;
   file: File;
   url: string;
+  width: number;
+  height: number;
   rotation: Rotation;
 }
 
-async function imageDims(file: Blob): Promise<{ width: number; height: number }> {
-  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-  const dims = { width: bitmap.width, height: bitmap.height };
-  bitmap.close();
-  return dims;
-}
+/** Enough for a page of small print, and as much as a phone can hold: see `CANVAS_PIXELS`. */
+const MAX_SIDE = 6000;
 
 /** JPEG/PNG go in untouched when upright; everything else (HEIC, WebP, EXIF-rotated, user-rotated) is re-encoded. */
-async function toImageInput(item: Item, paper: Paper, notImage: string): Promise<ImageInput> {
+async function toImageInput(item: Item, paper: Paper, opts: AskOptions): Promise<ImageInput> {
   const bytes = await readBytes(item.file);
   const kind = detectFileKind(bytes.subarray(0, 16), item.file.name, item.file.type);
-  try {
-    if (item.rotation === 0 && (kind === "png" || (kind === "jpg" && jpegOrientation(bytes) === 1))) {
-      const { width, height } = await imageDims(item.file);
-      return { bytes, mimeType: kind === "png" ? "image/png" : "image/jpeg", width, height, dpi: imageDpiForPaper(width, height, paper) };
-    }
-    const { image } = await decodeImage(item.file, { maxSide: 6000 });
-    const upright = rotateRgba(image, item.rotation);
-    const jpeg = await encodeRgba(upright, "image/jpeg", 0.92);
-    return {
-      bytes: jpeg,
-      mimeType: "image/jpeg",
-      width: upright.width,
-      height: upright.height,
-      dpi: imageDpiForPaper(upright.width, upright.height, paper),
-    };
-  } catch (err) {
-    if (err instanceof Error && /not implemented/i.test(err.message)) throw err;
-    throw new UserFacingError(notImage);
+  if (item.rotation === 0 && (kind === "png" || (kind === "jpg" && jpegOrientation(bytes) === 1))) {
+    const { width, height } = item;
+    return { bytes, mimeType: kind === "png" ? "image/png" : "image/jpeg", width, height, dpi: imageDpiForPaper(width, height, paper) };
   }
+  const made = await work("jpeg", { file: item.file, rotation: item.rotation, maxSide: MAX_SIDE, quality: 0.92 }, opts);
+  return { ...made, mimeType: "image/jpeg", dpi: imageDpiForPaper(made.width, made.height, paper) };
 }
 
 export default function JpgToPdf(props: JpgToPdfProps) {
@@ -80,15 +65,22 @@ export default function JpgToPdf(props: JpgToPdfProps) {
     };
   }, []);
 
+  // Every picture is opened as it comes: what this browser can't read is said at once, not when the PDF is made.
+  const reading = useReading<Item>(ui, locale, {
+    async read(file, opts) {
+      const size = await work("size", { file }, opts);
+      return { id: nextId("img"), file, ...size, url: URL.createObjectURL(file), rotation: 0 };
+    },
+    add(item) {
+      urls.current.add(item.url);
+      setItems((prev) => [...prev, item]);
+    },
+  });
+
   function onFiles(files: File[]) {
     setResult(null);
     task.reset();
-    const added = files.map((file) => {
-      const url = URL.createObjectURL(file);
-      urls.current.add(url);
-      return { id: nextId("img"), file, url, rotation: 0 as Rotation };
-    });
-    setItems((prev) => [...prev, ...added]);
+    reading.take(files);
   }
 
   function remove(id: string) {
@@ -109,18 +101,22 @@ export default function JpgToPdf(props: JpgToPdfProps) {
   }
 
   async function create() {
-    if (items.length === 0) return;
     setResult(null);
-    const out = await task.run(async (progress) => {
-      progress(ui.loadingEngine);
-      const pdf = await loadPdf();
-      const pages = [];
+    const out = await task.run(async (progress, job) => {
+      const pages: PageSpec[] = [];
       for (const [i, item] of items.entries()) {
-        progress(`${ui.working} ${i + 1}/${items.length}`);
-        const image = await toImageInput(item, paper, fmt(ui.notImage, { name: item.file.name }));
-        pages.push({ image, size: paper === "fit" ? ("fit" as const) : paper });
+        progress(counted(`${ui.working} {n}/{total}`, i + 1, items.length, ui.working));
+        const onMark = job.part(i, items.length);
+        onMark({ step: "open", from: 0, to: 0.5 });
+        const image = await toImageInput(item, paper, { signal: job.signal, onMark, rank: 1 }).catch((e) => Promise.reject(cantOpen(e, item.file.name, ui)));
+        pages.push({ image, size: paper });
       }
-      return pdf.imagesToPdf(pages, { title: items[0]?.file.name.replace(/\.[^.]+$/, "") });
+      const title = items[0]?.file.name.replace(/\.[^.]+$/, "");
+      const { jpegsToPdf } = await import("@freedomscan/pdf/photos");
+      const small = jpegsToPdf(pages.map(({ image, size }) => ({ bytes: image.bytes, dpi: image.dpi, size })), { title });
+      if (small) return small;
+      // A PNG keeps every pixel, and that takes the PDF library.
+      return pdfWork("images", { pages, title }, { signal: job.signal, rank: 1 });
     });
     if (out) setResult(out);
   }
@@ -190,7 +186,7 @@ export default function JpgToPdf(props: JpgToPdfProps) {
             ]}
           />
           <div className="actions">
-            <button type="button" className="btn btn-primary" onClick={create} disabled={task.busy}>
+            <button type="button" className={makeButton(!!result)} onClick={create} disabled={task.busy || !!reading.now}>
               {t.create}
             </button>
             <button
@@ -198,6 +194,7 @@ export default function JpgToPdf(props: JpgToPdfProps) {
               className="btn btn-text"
               disabled={task.busy}
               onClick={() => {
+                reading.clear();
                 for (const it of items) URL.revokeObjectURL(it.url);
                 setItems([]);
                 setResult(null);
@@ -209,7 +206,7 @@ export default function JpgToPdf(props: JpgToPdfProps) {
           </div>
         </div>
       )}
-      <StatusLine status={task.status} ui={ui} />
+      <StatusLine status={task.status} ui={ui} onStop={task.stop} reading={reading} readingWords={`${ui.working} {n}/{total}`} />
       {result && items[0] && (
         <div className="result stack">
           <Banner tone="success">

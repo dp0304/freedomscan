@@ -29,8 +29,11 @@ export function dpiLabel(dpi: DestinationPreset["dpi"], copy: SiteCopy): string 
   return fmt(p.dpiMax, { max: dpi.max as number });
 }
 
-/** Spec table (§8.13 list: formats, sizes, pages, color, dpi, paper, combine, naming, notes). */
-export function presetTableRows(preset: DestinationPreset, locale: Locale, copy: SiteCopy): SpecRow[] {
+/**
+ * Spec table (§8.13 list: formats, sizes, pages, color, dpi, paper, combine, naming, notes). The note
+ * comes from the caller: islands import this file, and the translations must stay out of their code.
+ */
+export function presetTableRows(preset: DestinationPreset, locale: Locale, copy: SiteCopy, note: string | null): SpecRow[] {
   const p = copy.presets;
   const t = p.table;
   const size = (n: number | undefined) => (n ? formatSize(n, locale) : p.noLimit);
@@ -46,7 +49,7 @@ export function presetTableRows(preset: DestinationPreset, locale: Locale, copy:
   rows.push({ label: t.paper, value: p.papers[preset.paper ?? "any"] });
   rows.push({ label: t.combine, value: p.combine[preset.combine ?? "any"] });
   if (preset.fileNamePattern) rows.push({ label: t.naming, value: preset.fileNamePattern });
-  if (preset.notes) rows.push({ label: t.notes, value: preset.notes });
+  if (note) rows.push({ label: t.notes, value: note });
   return rows;
 }
 

@@ -60,6 +60,15 @@ export function hreflangLinks(site: SiteConfig, table: readonly RouteEntry[], ro
   return links;
 }
 
+/** The picture of a link in chats and posts: no words, so one file serves every language (public/share.jpg). */
+export function shareImage(site: SiteConfig): MetaTag[] {
+  return [
+    { property: "og:image", content: absoluteUrl(site, "/share.jpg") },
+    { property: "og:image:width", content: "1200" },
+    { property: "og:image:height", content: "630" },
+  ];
+}
+
 export interface MetaInput {
   site: SiteConfig;
   table: readonly RouteEntry[];
@@ -84,6 +93,7 @@ export function buildPageMeta(input: MetaInput): PageMeta {
     { property: "og:description", content: input.description },
     { property: "og:url", content: canonical },
     { property: "og:locale", content: info.ogLocale },
+    ...shareImage(site),
   ];
   for (const alt of alternatesOf(table, route.key)) {
     if (alt.locale !== route.locale && site.locales.includes(alt.locale)) {

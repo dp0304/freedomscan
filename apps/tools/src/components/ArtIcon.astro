@@ -1,0 +1,14 @@
+---
+/* The illustrated icon of a tool. Its name always stands next to it, so it is silent for screen readers. */
+import type { IconArt } from "@freedomscan/ui/art/native";
+import { iconArt } from "../lib/art.ts";
+
+interface Props {
+  name: IconArt;
+  size: number;
+}
+
+const { name, size } = Astro.props;
+---
+
+<img class="art-icon" src={iconArt(name).src} width={size} height={size} alt="" loading="lazy" decoding="async" />

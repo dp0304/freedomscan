@@ -3,16 +3,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "../src/i18n/en.ts";
 
-// The engine loader is mocked: the PDF library answers like an unfinished stub (architecture §3.5).
+// The PDF library fails on the file it is given.
 vi.mock("../src/islands/shared/engine.ts", () => ({
-  loadPdf: async () => ({
-    pdfToDocx: async () => {
-      throw new Error("@freedomscan/pdf: pdfToDocx is not implemented yet");
-    },
-    extractText: async () => [],
-  }),
-  loadImaging: async () => ({}),
-  loadRenderDeps: async () => ({}),
+  pdfWork: async () => {
+    throw new Error("xref table is broken");
+  },
   nextId: (p = "f") => `${p}-1`,
 }));
 
@@ -21,7 +16,7 @@ const { default: PdfToWord } = await import("../src/islands/PdfToWord.tsx");
 afterEach(cleanup);
 
 describe("islands degrade calmly", () => {
-  it("shows 'coming soon' instead of crashing when the library isn't ready", async () => {
+  it("says plainly that the file could not be read when the library fails on it", async () => {
     const { container } = render(<PdfToWord locale="en" ui={en.ui} t={en.tools.pdfToWord.ui} appUrl="https://app.example" />);
     const input = container.querySelector<HTMLInputElement>('input[type="file"]');
     expect(input).not.toBeNull();
@@ -29,8 +24,8 @@ describe("islands degrade calmly", () => {
     fireEvent.change(input!, { target: { files: [file] } });
     const convert = await screen.findByRole("button", { name: en.tools.pdfToWord.ui.convert });
     fireEvent.click(convert);
-    await waitFor(() => expect(screen.getByText(en.ui.comingSoonTitle)).toBeTruthy());
-    expect(screen.getByRole("status").textContent).toContain(en.ui.comingSoonTitle);
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain(en.ui.genericError));
+    expect(document.body.textContent).not.toContain("xref");
   });
 
   it("rejects non-PDF files with a specific message", async () => {

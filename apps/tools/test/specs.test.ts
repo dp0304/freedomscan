@@ -5,9 +5,9 @@ import { buildPageView } from "../src/lib/page-model.ts";
 import { checkFilesAgainstPreset, describeIssue, detectFileKind, presetPageText, presetTableRows } from "../src/lib/presets.ts";
 import { findRoute, pageKey } from "../src/lib/routes.ts";
 import { isHalfInchMultiple, sourceLine, specPageText, specSizeLabel, specTableRows } from "../src/lib/specs.ts";
-import { PRESETS, SPECS, mockRegions } from "./fixtures.ts";
+import { PLACED, PRESETS, SPECS, mockRegions } from "./fixtures.ts";
 
-const data = createBuildData({}, mockRegions());
+const data = createBuildData(PLACED, mockRegions());
 const en = getCopy("en");
 const [usPassport, cnId, schengen] = SPECS as [(typeof SPECS)[0], (typeof SPECS)[0], (typeof SPECS)[0]];
 const [uscis, twPortal] = PRESETS as [(typeof PRESETS)[0], (typeof PRESETS)[0]];
@@ -73,7 +73,8 @@ describe("institution upload presets", () => {
   it("page text and table", () => {
     const t = presetPageText(twPortal, "en", en);
     expect(t.title).toContain("Government portal & co");
-    const rows = presetTableRows(twPortal, "en", en);
+    const rows = presetTableRows(twPortal, "en", en, "One file only.");
+    expect(rows.at(-1)).toEqual({ label: en.presets.table.notes, value: "One file only." });
     expect(rows.find((r) => r.label === en.presets.table.dpi)?.value).toMatch(/200.*300/);
     expect(rows.find((r) => r.label === en.presets.table.combine)?.value).toBe(en.presets.combine.single_file);
   });
@@ -123,7 +124,7 @@ describe("institution upload presets", () => {
     const v = buildPageView(route!, { data });
     expect(v.island?.name).toBe("PresetChecker");
     expect(v.specTable?.rows.length).toBeGreaterThan(3);
-    expect(v.meta.canonical).toBe("https://freedomscan.app/fr/upload-requirements/us-uscis-online/");
+    expect(v.meta.canonical).toBe("https://tools.example.org/fr/upload-requirements/us-uscis-online/");
   });
 });
 

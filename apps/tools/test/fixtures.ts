@@ -79,26 +79,17 @@ export const PRESETS: DestinationPreset[] = [
   },
 ];
 
-const profile = (domain: string) =>
-  ({ domains: { marketing: domain, app: `app.${domain}`, tools: domain } }) as unknown as ReturnType<RegionsApi["getRegionProfile"]>;
+/** Where the pages of a test live. */
+export const PLACED = { SITE_URL: "https://tools.example.org", APP_URL: "https://scan.example.org/" };
 
-export function mockRegions(overrides: Partial<{ specs: unknown[]; presets: unknown[] }> = {}): RegionsApi {
+/** As in the regions package: no edition has an address yet, and what stands there must reach no page. */
+const profile = (domain: string | undefined) =>
+  ({ domains: { app: `app.${domain ?? "pending.invalid"}`, tools: domain ?? "pending.invalid" }, domainsArePlaceholders: !domain }) as unknown as ReturnType<RegionsApi["getRegionProfile"]>;
+
+export function mockRegions(overrides: Partial<{ specs: unknown[]; presets: unknown[]; domain: string }> = {}): RegionsApi {
   return {
-    // The CN profile has no domain yet (§4.1), so the CN build falls back to the placeholder origin.
-    getRegionProfile: (code) => (code === "cn" ? ({ domains: {} } as unknown as ReturnType<RegionsApi["getRegionProfile"]>) : profile("freedomscan.app")),
+    getRegionProfile: () => profile(overrides.domain),
     listIdPhotoSpecs: () => (overrides.specs ?? SPECS) as IdPhotoSpec[],
     listDestinationPresets: () => (overrides.presets ?? PRESETS) as DestinationPreset[],
   };
 }
-
-export const stubRegions: RegionsApi = {
-  getRegionProfile: () => {
-    throw new Error("@freedomscan/regions: getRegionProfile is not implemented yet");
-  },
-  listIdPhotoSpecs: () => {
-    throw new Error("@freedomscan/regions: listIdPhotoSpecs is not implemented yet");
-  },
-  listDestinationPresets: () => {
-    throw new Error("@freedomscan/regions: listDestinationPresets is not implemented yet");
-  },
-};

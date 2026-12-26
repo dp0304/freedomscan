@@ -1,3 +1,6 @@
+import type { IconArt, SceneArt } from "@freedomscan/ui/art/native";
+import type { HueName } from "@freedomscan/ui/tokens";
+
 /**
  * The tool registry (§8.19 "第一版的工具"). One entry per tool page. Slugs are English and stable
  * across locales (`/{locale}/{slug}/`); titles, descriptions and FAQs are localized in src/i18n.
@@ -6,6 +9,9 @@
 export const TOOL_IDS = [
   "photoToScan",
   "idCardCopy",
+  "passportCopy",
+  "examCleaner",
+  "carbonCopy",
   "signature",
   "compressPdf",
   "pdfToWord",
@@ -16,14 +22,20 @@ export type ToolId = (typeof TOOL_IDS)[number];
 
 export type ToolCategory = "scan" | "pdf";
 
+/** How a tool looks everywhere: its icon, the picture of what comes out, and the hue behind both. */
+export interface Face {
+  icon: IconArt;
+  scene: SceneArt;
+  hue: HueName;
+}
+
 export interface ToolDef {
   id: ToolId;
   slug: string;
   category: ToolCategory;
   /** Related tools shown at the bottom of the page (§8.19 page structure #6). */
   related: ToolId[];
-  /** Libraries the island needs at runtime (for the README / "coming soon" logic). */
-  needs: ("pdf" | "imaging" | "pdfjs")[];
+  face: Face;
 }
 
 export const TOOLS: Record<ToolId, ToolDef> = {
@@ -31,50 +43,71 @@ export const TOOLS: Record<ToolId, ToolDef> = {
     id: "photoToScan",
     slug: "photo-to-scan",
     category: "scan",
-    related: ["jpgToPdf", "idCardCopy", "compressPdf"],
-    needs: ["imaging", "pdf"],
+    related: ["idCardCopy", "examCleaner", "carbonCopy", "jpgToPdf"],
+    face: { icon: "scan", scene: "hero", hue: "cobalt" },
   },
   idCardCopy: {
     id: "idCardCopy",
     slug: "id-card-front-back",
     category: "scan",
-    related: ["photoToScan", "compressPdf", "jpgToPdf"],
-    needs: ["imaging", "pdf"],
+    related: ["passportCopy", "photoToScan", "compressPdf"],
+    face: { icon: "id_card", scene: "id_card", hue: "teal" },
+  },
+  passportCopy: {
+    id: "passportCopy",
+    slug: "passport-copy",
+    category: "scan",
+    related: ["idCardCopy", "photoToScan", "compressPdf"],
+    face: { icon: "customs", scene: "passport", hue: "sky" },
+  },
+  examCleaner: {
+    id: "examCleaner",
+    slug: "remove-handwriting",
+    category: "scan",
+    related: ["photoToScan", "jpgToPdf", "mergePdf"],
+    face: { icon: "no_handwriting", scene: "no_handwriting", hue: "pink" },
+  },
+  carbonCopy: {
+    id: "carbonCopy",
+    slug: "carbon-copy-scan",
+    category: "scan",
+    related: ["photoToScan", "compressPdf", "mergePdf"],
+    face: { icon: "copies", scene: "carbon", hue: "violet" },
   },
   signature: {
     id: "signature",
     slug: "remove-signature-background",
     category: "scan",
     related: ["photoToScan", "jpgToPdf", "pdfToWord"],
-    needs: ["imaging"],
+    face: { icon: "sign", scene: "sign", hue: "emerald" },
   },
   compressPdf: {
     id: "compressPdf",
     slug: "compress-pdf",
     category: "pdf",
     related: ["mergePdf", "jpgToPdf", "pdfToWord"],
-    needs: ["pdf", "pdfjs"],
+    face: { icon: "compress", scene: "compress", hue: "emerald" },
   },
   pdfToWord: {
     id: "pdfToWord",
     slug: "pdf-to-word",
     category: "pdf",
     related: ["compressPdf", "mergePdf", "photoToScan"],
-    needs: ["pdf"],
+    face: { icon: "word", scene: "word", hue: "cobalt" },
   },
   jpgToPdf: {
     id: "jpgToPdf",
     slug: "jpg-to-pdf",
     category: "pdf",
     related: ["mergePdf", "compressPdf", "photoToScan"],
-    needs: ["pdf"],
+    face: { icon: "pdf", scene: "to_pdf", hue: "coral" },
   },
   mergePdf: {
     id: "mergePdf",
     slug: "merge-pdf",
     category: "pdf",
     related: ["compressPdf", "jpgToPdf", "pdfToWord"],
-    needs: ["pdf"],
+    face: { icon: "merge", scene: "merge", hue: "violet" },
   },
 };
 
@@ -102,9 +135,11 @@ export function compressTargetSlug(id: CompressTargetId): string {
   return `${TOOLS.compressPdf.slug}-to-${id}`;
 }
 
-/** Path segments that hold families of generated spec pages. */
+/** Path segments that hold families of generated spec pages, and how those families look. */
 export const ID_PHOTO_SEGMENT = "id-photo";
 export const PRESET_SEGMENT = "upload-requirements";
+export const ID_PHOTO_FACE: Face = { icon: "id_photo", scene: "id_photo", hue: "sky" };
+export const PRESET_FACE: Face = { icon: "fill_form", scene: "packet", hue: "teal" };
 
 /** Every first-level slug must be unique (tools, compress variants, family indexes). */
 export function allTopLevelSlugs(): string[] {

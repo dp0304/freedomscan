@@ -1,5 +1,7 @@
 ---
+import Glyph from "../components/Glyph.astro";
 import Layout from "../components/Layout.astro";
+import Scene from "../components/Scene.astro";
 import { getBuildData } from "../lib/build-data.ts";
 import { buildRootView, rootRedirectScript } from "../lib/page-model.ts";
 
@@ -19,16 +21,20 @@ const r = view.heading ?? view.copy.root;
   headScript={rootRedirectScript(data.site.locales)}
 >
   <div class="container">
-    <div class="page-head">
-      <h1>{r.h1}</h1>
-      <p class="lead">{r.lead}</p>
+    <div class="welcome" data-hue="cobalt">
+      <div class="welcome-text">
+        <h1>{r.h1}</h1>
+        <p class="lead">{r.lead}</p>
+      </div>
+      <Scene name="hero" class="welcome-art" eager />
     </div>
-    <ul class="root-langs card-grid">
+    <ul class="root-langs">
       {
         view.languages.map((l) => (
           <li>
             <a href={l.href} hreflang={l.lang} lang={l.lang}>
-              <strong>{l.name}</strong>
+              {l.name}
+              <Glyph name="arrow" size={18} />
             </a>
           </li>
         ))

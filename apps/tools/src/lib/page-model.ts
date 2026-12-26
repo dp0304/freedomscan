@@ -1,10 +1,13 @@
-import type { BackgroundColor } from "@freedomscan/imaging";
+import { destinationName } from "@freedomscan/i18n";
+import { type BackgroundColor, DOCUMENT_SIZES_MM } from "@freedomscan/imaging";
 import type { DestinationPreset, IdPhotoSpec, Locale } from "@freedomscan/schema";
 import { fmt, formatSize, getCopy } from "../i18n/index.ts";
 import { LOCALE_INFO, brandName } from "../i18n/locales.ts";
-import type { FaqItem, SiteCopy } from "../i18n/types.ts";
+import { recordNote } from "../i18n/spec-notes.ts";
+import type { FaqItem, PagesUi, SiteCopy } from "../i18n/types.ts";
 import type { CompressPdfProps } from "../islands/CompressPdf.tsx";
-import type { IdCardCopyProps } from "../islands/IdCardCopy.tsx";
+import type { ExamCleanerProps } from "../islands/ExamCleaner.tsx";
+import type { CopyDocOption, IdCardCopyProps } from "../islands/IdCardCopy.tsx";
 import type { IdPhotoMakerProps } from "../islands/IdPhotoMaker.tsx";
 import type { JpgToPdfProps } from "../islands/JpgToPdf.tsx";
 import type { MergePdfProps } from "../islands/MergePdf.tsx";
@@ -13,9 +16,11 @@ import type { PhotoToScanProps } from "../islands/PhotoToScan.tsx";
 import type { PresetCheckerProps } from "../islands/PresetChecker.tsx";
 import type { SignatureCutoutProps } from "../islands/SignatureCutout.tsx";
 import type { BuildData } from "./build-data.ts";
-import { presetPageText, presetTableRows } from "./presets.ts";
+import { presetFormatsLabel, presetPageText, presetTableRows } from "./presets.ts";
+import { COPY_DOC_GROUP, COPY_DOC_IDS, type CopyDocChoice, type CopyDocId, copyGroupOrder, formatMm, regionDocOrder } from "./scan.ts";
 import { type PageRef, type RouteEntry, alternatesOf, findRoute, pageKey } from "./routes.ts";
-import { type PageMeta, absoluteUrl, fullTitle, breadcrumbLd, buildPageMeta, faqPageLd, howToLd, webApplicationLd, websiteLd } from "./seo.ts";
+import type { SiteConfig } from "./site.ts";
+import { type PageMeta, absoluteUrl, fullTitle, breadcrumbLd, buildPageMeta, faqPageLd, howToLd, shareImage, webApplicationLd, websiteLd } from "./seo.ts";
 import {
   type SourceLine,
   type SpecRow,
@@ -24,9 +29,10 @@ import {
   sourceLine,
   specDisplayNames,
   specPageText,
+  specSizeLabel,
   specTableRows,
 } from "./specs.ts";
-import { COMPRESS_TARGETS, TOOLS, TOOL_IDS, type ToolId, compressTargetBytes } from "./tools.ts";
+import { COMPRESS_TARGETS, type CompressTargetId, type Face, ID_PHOTO_FACE, PRESET_FACE, TOOLS, TOOL_IDS, type ToolId, compressTargetBytes } from "./tools.ts";
 
 /**
  * Everything one page renders, computed in TypeScript (typechecked, unit-tested) so the .astro
@@ -36,6 +42,7 @@ import { COMPRESS_TARGETS, TOOLS, TOOL_IDS, type ToolId, compressTargetBytes } f
 export type IslandRef =
   | { name: "PhotoToScan"; props: PhotoToScanProps }
   | { name: "IdCardCopy"; props: IdCardCopyProps }
+  | { name: "ExamCleaner"; props: ExamCleanerProps }
   | { name: "SignatureCutout"; props: SignatureCutoutProps }
   | { name: "CompressPdf"; props: CompressPdfProps }
   | { name: "PdfToWord"; props: PdfToWordProps }
@@ -48,6 +55,11 @@ export interface LinkCard {
   href: string;
   name: string;
   summary?: string;
+  /** A short fact at the end of a line: the size of a photo, the limit of an upload. */
+  detail?: string;
+  face?: Face;
+  /** The page the link stands on (compress sizes). */
+  current?: boolean;
 }
 
 export interface CardSection {
@@ -55,6 +67,9 @@ export interface CardSection {
   lead?: string;
   cards: LinkCard[];
   more?: LinkCard;
+  /** "pictures": a card per tool with the picture of what comes out. "lines": a list of links, under the section's own picture if it has a face. */
+  look: "pictures" | "lines";
+  face?: Face;
 }
 
 export interface LanguageLink {
@@ -74,41 +89,103 @@ export interface PageView {
   kind: PageRef["kind"];
   h1: string;
   lead: string;
+  /** How the page's tool or family looks; none on the home page, which has its own hero. */
+  face: Face | null;
   breadcrumbs: LinkCard[];
+  /** The two tools the home page starts with. */
+  start: LinkCard[];
   island: IslandRef | null;
+  /** The same tool set up for one job (compress sizes). */
+  variants: LinkCard[];
   steps: string[] | null;
   specTable: { rows: SpecRow[]; source: SourceLine } | null;
   sections: CardSection[];
   why: { title: string; body: string }[] | null;
   faq: FaqItem[];
   related: LinkCard[];
+  /** Top-level pages for the header. */
+  nav: LinkCard[];
   languages: LanguageLink[];
   homeHref: string;
-  appUrl: string;
+  /** What the end of the page leads to; empty = nothing to offer, then it isn't there. */
+  offers: { label: string; href: string }[];
   sourceUrl: string | null;
   icpLine: string | null;
 }
 
-const ISLAND_BY_TOOL: Record<ToolId, IslandRef["name"]> = {
-  photoToScan: "PhotoToScan",
-  idCardCopy: "IdCardCopy",
-  signature: "SignatureCutout",
-  compressPdf: "CompressPdf",
-  pdfToWord: "PdfToWord",
-  jpgToPdf: "JpgToPdf",
-  mergePdf: "MergePdf",
-};
+/** The home page lists at most this many photo formats and upload rules before "See all". */
+const HOME_LIST_LIMIT = 6;
 
-/** Index pages list at most this many entries per home-page section before "See all". */
-const HOME_LIST_LIMIT = 8;
+/**
+ * Document types for the copy tool, localized and ordered for the page language, with the sizes
+ * from @freedomscan/imaging `DOCUMENT_SIZES_MM` (resolved at build time: the island ships no registry).
+ */
+export function copyDocOptions(locale: Locale, copy: SiteCopy): CopyDocOption[] {
+  const t = copy.tools.idCardCopy.ui;
+  const lang = LOCALE_INFO[locale].htmlLang;
+  const regional = regionDocOrder(locale);
+  const out: CopyDocOption[] = [];
+  for (const group of copyGroupOrder(locale)) {
+    const ids = group === "region" ? regional : COPY_DOC_IDS.filter((id) => COPY_DOC_GROUP[id] === group);
+    for (const id of ids) {
+      const size = DOCUMENT_SIZES_MM[id];
+      out.push({
+        id,
+        name: t.docs[id],
+        group: t.groups[group],
+        widthMm: size.widthMm,
+        heightMm: size.heightMm,
+        sizeLabel: formatMm(size.widthMm, size.heightMm, lang),
+        verified: size.verified,
+      });
+    }
+  }
+  out.push({ id: "custom", name: t.custom, group: t.groups.other, widthMm: 0, heightMm: 0, sizeLabel: "", verified: true });
+  return out;
+}
 
-function toolIsland(tool: ToolId, locale: Locale, copy: SiteCopy, appUrl: string, initialTarget?: number): IslandRef {
+/** Just the page-list strings (islands get their props serialized into the page). */
+function pagesUi(u: PagesUi): PagesUi {
+  const { pageN, pageOf, showPage, moveEarlier, moveLater, edgesFound, reading, preparing, blurry, chooseAnother, corners } = u;
+  return { pageN, pageOf, showPage, moveEarlier, moveLater, edgesFound, reading, preparing, blurry, chooseAnother, corners };
+}
+
+/** Default document per page and language (mainland Chinese pages start with the resident ID card). */
+export function defaultCopyDoc(tool: "idCardCopy" | "passportCopy", locale: Locale): CopyDocId {
+  if (tool === "passportCopy") return "passport";
+  return locale === "zh-Hans" ? "cn_id_card" : "id1";
+}
+
+/** The web app; without one the place where the apps can be got. */
+function offersOf(site: SiteConfig, cta: SiteCopy["site"]["cta"]): PageView["offers"] {
+  if (site.appUrl) return [{ label: cta.save, href: site.appUrl }, { label: cta.app, href: site.appUrl }];
+  return site.sourceUrl ? [{ label: cta.app, href: site.sourceUrl }] : [];
+}
+
+function toolIsland(tool: ToolId, locale: Locale, copy: SiteCopy, appUrl: string | null, initialTarget?: number): IslandRef {
   const ui = copy.ui;
   switch (tool) {
     case "photoToScan":
       return { name: "PhotoToScan", props: { locale, ui, t: copy.tools.photoToScan.ui, appUrl } };
+    case "carbonCopy":
+      return { name: "PhotoToScan", props: { locale, ui, t: copy.tools.photoToScan.ui, appUrl, carbon: copy.tools.carbonCopy.ui } };
     case "idCardCopy":
-      return { name: "IdCardCopy", props: { locale, ui, t: copy.tools.idCardCopy.ui, appUrl } };
+    case "passportCopy": {
+      const docs = copyDocOptions(locale, copy);
+      const props: IdCardCopyProps = {
+        locale,
+        ui,
+        t: copy.tools.idCardCopy.ui,
+        pages: pagesUi(copy.tools.photoToScan.ui),
+        appUrl,
+        docs,
+        defaultDoc: defaultCopyDoc(tool, locale) satisfies CopyDocChoice,
+        note: tool === "passportCopy" ? copy.tools.passportCopy.ui.note : copy.tools.idCardCopy.ui.note,
+      };
+      return { name: "IdCardCopy", props };
+    }
+    case "examCleaner":
+      return { name: "ExamCleaner", props: { locale, ui, t: copy.tools.examCleaner.ui, pages: pagesUi(copy.tools.photoToScan.ui), appUrl } };
     case "signature":
       return { name: "SignatureCutout", props: { locale, ui, t: copy.tools.signature.ui, appUrl } };
     case "compressPdf": {
@@ -141,13 +218,28 @@ export function buildPageView(route: RouteEntry, ctx: ModelContext): PageView {
   const homeHref = href({ kind: "home" }) ?? `/${locale}/`;
   const toolCard = (id: ToolId): LinkCard | null => {
     const h = href({ kind: "tool", tool: id });
-    return h ? { href: h, name: copy.tools[id].name, summary: copy.tools[id].summary } : null;
+    return h ? { href: h, name: copy.tools[id].name, summary: copy.tools[id].summary, face: TOOLS[id].face } : null;
   };
   const cards = (ids: readonly ToolId[]) => ids.map(toolCard).filter((c): c is LinkCard => c !== null);
   const specById = new Map(data.specs.map((s) => [s.id, s]));
   const specNames = specDisplayNames(data.specs, locale, copy);
   const specName = (s: IdPhotoSpec) => specNames.get(s.id) ?? s.name;
   const presetById = new Map(data.presets.map((p) => [p.id, p]));
+  const specLine = (s: IdPhotoSpec): LinkCard | null => {
+    const h = href({ kind: "idPhoto", specId: s.id, slug: data.specSlugs.get(s.id) ?? "" });
+    return h ? { href: h, name: specName(s), detail: specSizeLabel(s, locale) } : null;
+  };
+  const presetLine = (p: DestinationPreset): LinkCard | null => {
+    const h = href({ kind: "preset", presetId: p.id, slug: data.presetSlugs.get(p.id) ?? "" });
+    const limit = p.maxFileBytes ?? p.maxTotalBytes;
+    return h ? { href: h, name: destinationName(p, locale), detail: limit ? `${presetFormatsLabel(p, locale)} · ${formatSize(limit, locale)}` : presetFormatsLabel(p, locale) } : null;
+  };
+  const lines = (list: (LinkCard | null)[]) => list.filter((c): c is LinkCard => c !== null);
+  const sizes = (current?: CompressTargetId): LinkCard[] =>
+    COMPRESS_TARGETS.flatMap((x) => {
+      const h = href({ kind: "compressTo", target: x.id });
+      return h ? [{ href: h, name: fmt(copy.compressTo.name, { size: formatSize(x.bytes, locale) }), current: x.id === current }] : [];
+    });
   const idPhotoIndexHref = href({ kind: "idPhotoIndex" });
   const presetIndexHref = href({ kind: "presetIndex" });
   const crumbHome: LinkCard = { href: homeHref, name: copy.site.breadcrumbHome };
@@ -156,7 +248,10 @@ export function buildPageView(route: RouteEntry, ctx: ModelContext): PageView {
   let description = "";
   let h1 = "";
   let lead = "";
+  let face: Face | null = null;
+  let start: LinkCard[] = [];
   let island: IslandRef | null = null;
+  let variants: LinkCard[] = [];
   let steps: string[] | null = null;
   let specTable: PageView["specTable"] = null;
   let sections: CardSection[] = [];
@@ -170,22 +265,19 @@ export function buildPageView(route: RouteEntry, ctx: ModelContext): PageView {
   switch (page.kind) {
     case "home": {
       ({ title, description, h1, lead } = copy.home);
-      const specCards = data.specs.slice(0, HOME_LIST_LIMIT).flatMap((s) => {
-        const h = href({ kind: "idPhoto", specId: s.id, slug: data.specSlugs.get(s.id) ?? "" });
-        return h ? [{ href: h, name: specName(s) }] : [];
-      });
-      const presetCards = data.presets.slice(0, HOME_LIST_LIMIT).flatMap((p) => {
-        const h = href({ kind: "preset", presetId: p.id, slug: data.presetSlugs.get(p.id) ?? "" });
-        return h ? [{ href: h, name: p.name }] : [];
-      });
+      start = cards(["photoToScan", "compressPdf"]);
+      const specCards = lines(data.specs.slice(0, HOME_LIST_LIMIT).map(specLine));
+      const presetCards = lines(data.presets.slice(0, HOME_LIST_LIMIT).map(presetLine));
       sections = [
-        { title: copy.home.scanTitle, cards: cards(TOOL_IDS.filter((id) => TOOLS[id].category === "scan")) },
-        { title: copy.home.pdfTitle, cards: cards(TOOL_IDS.filter((id) => TOOLS[id].category === "pdf")) },
+        { title: copy.home.scanTitle, look: "pictures", cards: cards(TOOL_IDS.filter((id) => TOOLS[id].category === "scan")) },
+        { title: copy.home.pdfTitle, look: "pictures", cards: cards(TOOL_IDS.filter((id) => TOOLS[id].category === "pdf")) },
       ];
       if (specCards.length > 0 && idPhotoIndexHref) {
         sections.push({
           title: copy.home.idPhotoTitle,
           lead: copy.home.idPhotoLead,
+          look: "lines",
+          face: ID_PHOTO_FACE,
           cards: specCards,
           more: { href: idPhotoIndexHref, name: copy.home.seeAll },
         });
@@ -194,6 +286,8 @@ export function buildPageView(route: RouteEntry, ctx: ModelContext): PageView {
         sections.push({
           title: copy.home.presetTitle,
           lead: copy.home.presetLead,
+          look: "lines",
+          face: PRESET_FACE,
           cards: presetCards,
           more: { href: presetIndexHref, name: copy.home.seeAll },
         });
@@ -205,20 +299,13 @@ export function buildPageView(route: RouteEntry, ctx: ModelContext): PageView {
       const t = copy.tools[page.tool];
       ({ title, description, h1, lead } = t);
       appName = t.name;
+      face = TOOLS[page.tool].face;
       steps = [...t.steps];
       faq = t.faq;
       island = toolIsland(page.tool, locale, copy, site.appUrl);
       related = cards(TOOLS[page.tool].related);
       breadcrumbs = [crumbHome, { href: route.path, name: t.name }];
-      if (page.tool === "compressPdf") {
-        related = [
-          ...COMPRESS_TARGETS.flatMap((x) => {
-            const h = href({ kind: "compressTo", target: x.id });
-            return h ? [{ href: h, name: fmt(copy.compressTo.name, { size: formatSize(x.bytes, locale) }) }] : [];
-          }),
-          ...related,
-        ];
-      }
+      if (page.tool === "compressPdf") variants = sizes();
       break;
     }
     case "compressTo": {
@@ -233,27 +320,18 @@ export function buildPageView(route: RouteEntry, ctx: ModelContext): PageView {
       steps = [...copy.tools.compressPdf.steps];
       faq = [{ q: fmt(c.faqQ, params), a: fmt(c.faqA, params) }, ...copy.tools.compressPdf.faq];
       island = toolIsland("compressPdf", locale, copy, site.appUrl, bytes);
+      face = TOOLS.compressPdf.face;
       const main = toolCard("compressPdf");
-      related = [
-        ...(main ? [main] : []),
-        ...COMPRESS_TARGETS.filter((x) => x.id !== page.target).flatMap((x) => {
-          const h = href({ kind: "compressTo", target: x.id });
-          return h ? [{ href: h, name: fmt(c.name, { size: formatSize(x.bytes, locale) }) }] : [];
-        }),
-      ];
+      variants = sizes(page.target);
+      related = [...(main ? [main] : []), ...cards(TOOLS.compressPdf.related)];
       breadcrumbs = [crumbHome, ...(main ? [{ href: main.href, name: main.name }] : []), { href: route.path, name: appName }];
       break;
     }
     case "idPhotoIndex": {
       const ix = copy.idPhoto.index;
       ({ title, description, h1, lead } = ix);
-      sections = groupSpecsByRegion(data.specs, locale, copy).map((g) => ({
-        title: g.region,
-        cards: g.specs.flatMap((s) => {
-          const h = href({ kind: "idPhoto", specId: s.id, slug: data.specSlugs.get(s.id) ?? "" });
-          return h ? [{ href: h, name: specName(s) }] : [];
-        }),
-      }));
+      face = ID_PHOTO_FACE;
+      sections = groupSpecsByRegion(data.specs, locale, copy).map((g) => ({ title: g.region, look: "lines", cards: lines(g.specs.map(specLine)) }));
       faq = copy.idPhoto.faq;
       related = cards(["idCardCopy", "photoToScan", "jpgToPdf"]);
       breadcrumbs = [crumbHome, { href: route.path, name: ix.name }];
@@ -264,6 +342,7 @@ export function buildPageView(route: RouteEntry, ctx: ModelContext): PageView {
       const text = specPageText(spec, locale, copy);
       ({ title, description, h1, lead } = text);
       appName = text.name;
+      face = ID_PHOTO_FACE;
       steps = [...copy.idPhoto.steps];
       faq = text.faq;
       specTable = { rows: specTableRows(spec, locale, copy), source: sourceLine(spec.source, locale, copy) };
@@ -284,13 +363,12 @@ export function buildPageView(route: RouteEntry, ctx: ModelContext): PageView {
           appUrl: site.appUrl,
         },
       };
-      const siblings = data.specs
-        .filter((s) => s.country === spec.country && s.id !== spec.id)
-        .slice(0, 6)
-        .flatMap((s) => {
-          const h = href({ kind: "idPhoto", specId: s.id, slug: data.specSlugs.get(s.id) ?? "" });
-          return h ? [{ href: h, name: specName(s) }] : [];
-        });
+      const siblings = lines(
+        data.specs
+          .filter((s) => s.country === spec.country && s.id !== spec.id)
+          .slice(0, 6)
+          .map(specLine),
+      ).map(({ detail, ...c }) => ({ ...c, summary: detail, face: ID_PHOTO_FACE }));
       related = [...siblings, ...cards(["idCardCopy", "photoToScan"])];
       breadcrumbs = [crumbHome, ...(idPhotoIndexHref ? [{ href: idPhotoIndexHref, name: copy.idPhoto.index.name }] : []), { href: route.path, name: specName(spec) }];
       break;
@@ -298,15 +376,8 @@ export function buildPageView(route: RouteEntry, ctx: ModelContext): PageView {
     case "presetIndex": {
       const ix = copy.presets.index;
       ({ title, description, h1, lead } = ix);
-      sections = [
-        {
-          title: ix.name,
-          cards: data.presets.flatMap((p) => {
-            const h = href({ kind: "preset", presetId: p.id, slug: data.presetSlugs.get(p.id) ?? "" });
-            return h ? [{ href: h, name: p.name }] : [];
-          }),
-        },
-      ];
+      face = PRESET_FACE;
+      sections = [{ title: ix.name, look: "lines", cards: lines(data.presets.map(presetLine)) }];
       faq = copy.presets.faq;
       related = cards(["compressPdf", "jpgToPdf", "mergePdf"]);
       breadcrumbs = [crumbHome, { href: route.path, name: ix.name }];
@@ -314,12 +385,13 @@ export function buildPageView(route: RouteEntry, ctx: ModelContext): PageView {
     }
     case "preset": {
       const preset = presetById.get(page.presetId) as DestinationPreset;
-      const text = presetPageText(preset, locale, copy);
+      const text = presetPageText({ ...preset, name: destinationName(preset, locale) }, locale, copy);
       ({ title, description, h1, lead } = text);
       appName = text.name;
+      face = PRESET_FACE;
       steps = [...copy.presets.steps];
       faq = copy.presets.faq;
-      specTable = { rows: presetTableRows(preset, locale, copy), source: sourceLine(preset.source, locale, copy) };
+      specTable = { rows: presetTableRows(preset, locale, copy, recordNote(preset, locale)), source: sourceLine(preset.source, locale, copy) };
       island = {
         name: "PresetChecker",
         props: {
@@ -354,6 +426,11 @@ export function buildPageView(route: RouteEntry, ctx: ModelContext): PageView {
     const alt = alternatesOf(table, route.key).find((r) => r.locale === loc);
     return { locale: loc, lang: LOCALE_INFO[loc].htmlLang, name: LOCALE_INFO[loc].name, href: alt?.path ?? `/${loc}/`, current: loc === locale };
   });
+  const nav: LinkCard[] = [
+    { href: homeHref, name: copy.site.allTools, current: page.kind === "home" },
+    ...(idPhotoIndexHref ? [{ href: idPhotoIndexHref, name: copy.idPhoto.index.name, current: page.kind === "idPhotoIndex" }] : []),
+    ...(presetIndexHref ? [{ href: presetIndexHref, name: copy.presets.index.name, current: page.kind === "presetIndex" }] : []),
+  ];
   return {
     locale,
     brand,
@@ -362,17 +439,21 @@ export function buildPageView(route: RouteEntry, ctx: ModelContext): PageView {
     kind: page.kind,
     h1,
     lead,
+    face,
     breadcrumbs,
+    start,
     island,
+    variants,
     steps,
     specTable,
     sections,
     why,
     faq,
     related,
+    nav,
     languages,
     homeHref,
-    appUrl: site.appUrl,
+    offers: offersOf(site, copy.site.cta),
     sourceUrl: site.sourceUrl,
     icpLine: site.showIcp ? (site.icpNumber ?? copy.site.footer.icpPending) : null,
   };
@@ -389,7 +470,6 @@ export interface ChromeView {
   meta: PageMeta;
   languages: LanguageLink[];
   homeHref: string;
-  appUrl: string;
   sourceUrl: string | null;
   icpLine: string | null;
   heading?: { h1: string; lead: string };
@@ -432,12 +512,12 @@ function chromeView(data: BuildData, path: string, title: string, description: s
         { property: "og:description", content: description },
         { property: "og:url", content: url },
         { property: "og:locale", content: LOCALE_INFO[locale].ogLocale },
+        ...shareImage(site),
       ],
       jsonLd: withAlternates ? [websiteLd({ site, brand, url, description, locale })] : [],
     },
     languages,
     homeHref: `/${locale}/`,
-    appUrl: site.appUrl,
     sourceUrl: site.sourceUrl,
     icpLine: site.showIcp ? (site.icpNumber ?? copy.site.footer.icpPending) : null,
   };

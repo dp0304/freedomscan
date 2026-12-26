@@ -1,11 +1,3 @@
-/**
- * Library functions still being written throw `Error("@freedomscan/<lib>: <fn> is not implemented yet")`.
- * Tools treat that as "coming soon", never as a crash (architecture §3.5).
- */
-export function isNotImplemented(err: unknown): boolean {
-  return err instanceof Error && /not implemented/i.test(err.message);
-}
-
 /** An error whose message is already user-facing copy. */
 export class UserFacingError extends Error {
   constructor(message: string) {

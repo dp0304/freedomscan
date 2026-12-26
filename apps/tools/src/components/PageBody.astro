@@ -1,5 +1,6 @@
 ---
 import CompressPdf from "../islands/CompressPdf.tsx";
+import ExamCleaner from "../islands/ExamCleaner.tsx";
 import IdCardCopy from "../islands/IdCardCopy.tsx";
 import IdPhotoMaker from "../islands/IdPhotoMaker.tsx";
 import JpgToPdf from "../islands/JpgToPdf.tsx";
@@ -8,22 +9,57 @@ import PdfToWord from "../islands/PdfToWord.tsx";
 import PhotoToScan from "../islands/PhotoToScan.tsx";
 import PresetChecker from "../islands/PresetChecker.tsx";
 import SignatureCutout from "../islands/SignatureCutout.tsx";
+import { sceneArt } from "../lib/art.ts";
 import type { PageView } from "../lib/page-model.ts";
+import ArtIcon from "./ArtIcon.astro";
+import Glyph from "./Glyph.astro";
+import Promises from "./Promises.astro";
+import Scene from "./Scene.astro";
+import Section from "./Section.astro";
 
 interface Props {
   view: PageView;
 }
 
 const { view } = Astro.props;
-const { copy, island } = view;
+const { copy, face, island } = view;
 const s = copy.site;
+const pictures = view.sections.filter((x) => x.look === "pictures");
+const panels = view.sections.filter((x) => x.look === "lines");
+/** "Private by design", "Free, without catches", "Open source" (src/i18n home.why, in this order). */
+const WHY_ICONS = ["encrypt", "greeting", "proofread"] as const;
 // One H1, tool above the fold, 3 steps, spec table, FAQ, related tools, CTA (§8.19).
 ---
 
 <div class="container">
-  <div class="page-head">
-    {
-      view.breadcrumbs.length > 1 && (
+  {
+    view.kind === "home" && (
+      <>
+        <section class="hero" aria-labelledby="title">
+          <div class="hero-text">
+            <h1 id="title">{view.h1}</h1>
+            <p>{view.lead}</p>
+            <div class="hero-actions">
+              {view.start.map((c, i) => (
+                <a class:list={["hero-btn", { "is-solid": i === 0 }]} href={c.href}>
+                  {c.name}
+                </a>
+              ))}
+            </div>
+          </div>
+          <Scene name="hero" class="hero-art" eager />
+        </section>
+        <div class="home-promises">
+          <Promises site={s} />
+          <p>{s.privacyBody}</p>
+        </div>
+      </>
+    )
+  }
+
+  {
+    view.kind !== "home" && (
+      <div class="page-head">
         <nav class="crumbs" aria-label={s.breadcrumbHome}>
           <ol>
             {view.breadcrumbs.map((b, i) => (
@@ -31,36 +67,50 @@ const s = copy.site;
             ))}
           </ol>
         </nav>
-      )
-    }
-    <h1>{view.h1}</h1>
-    <p class="lead">{view.lead}</p>
-    <p class="privacy">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-        <path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z" /><path d="M8.5 12l2.5 2.5 4.5-5" />
-      </svg>
-      <span><strong>{s.privacyTitle}</strong> {s.privacyBody}</span>
-    </p>
-    <ul class="badges">
-      <li>{s.badges.free}</li>
-      <li>{s.badges.noSignup}</li>
-      <li>{s.badges.noWatermark}</li>
-    </ul>
-  </div>
+        <div class="page-title">
+          {face && <ArtIcon name={face.icon} size={72} />}
+          <h1>{view.h1}</h1>
+          <p class="lead">{view.lead}</p>
+        </div>
+        <Promises site={s} />
+      </div>
+    )
+  }
 
-  {island?.name === "PhotoToScan" && <PhotoToScan client:load {...island.props} />}
-  {island?.name === "IdCardCopy" && <IdCardCopy client:load {...island.props} />}
-  {island?.name === "SignatureCutout" && <SignatureCutout client:load {...island.props} />}
-  {island?.name === "CompressPdf" && <CompressPdf client:load {...island.props} />}
-  {island?.name === "PdfToWord" && <PdfToWord client:load {...island.props} />}
-  {island?.name === "JpgToPdf" && <JpgToPdf client:load {...island.props} />}
-  {island?.name === "MergePdf" && <MergePdf client:load {...island.props} />}
-  {island?.name === "IdPhotoMaker" && <IdPhotoMaker client:load {...island.props} />}
-  {island?.name === "PresetChecker" && <PresetChecker client:load {...island.props} />}
+  {
+    island && (
+      <div class="tool" data-hue={face?.hue} style={face ? `--tool-scene: url("${sceneArt(face.scene).src}")` : undefined}>
+        {island.name === "PhotoToScan" && <PhotoToScan client:load {...island.props} />}
+        {island.name === "IdCardCopy" && <IdCardCopy client:load {...island.props} />}
+        {island.name === "ExamCleaner" && <ExamCleaner client:load {...island.props} />}
+        {island.name === "SignatureCutout" && <SignatureCutout client:load {...island.props} />}
+        {island.name === "CompressPdf" && <CompressPdf client:load {...island.props} />}
+        {island.name === "PdfToWord" && <PdfToWord client:load {...island.props} />}
+        {island.name === "JpgToPdf" && <JpgToPdf client:load {...island.props} />}
+        {island.name === "MergePdf" && <MergePdf client:load {...island.props} />}
+        {island.name === "IdPhotoMaker" && <IdPhotoMaker client:load {...island.props} />}
+        {island.name === "PresetChecker" && <PresetChecker client:load {...island.props} />}
+      </div>
+    )
+  }
+
+  {
+    view.variants.length > 0 && (
+      <ul class="pills" data-hue={face?.hue}>
+        {view.variants.map((v) => (
+          <li>
+            <a class="pill" href={v.href} aria-current={v.current ? "page" : undefined}>
+              {v.name}
+            </a>
+          </li>
+        ))}
+      </ul>
+    )
+  }
 
   {
     view.steps && (
-      <section class="section" aria-labelledby="how">
+      <section class="section" aria-labelledby="how" data-hue={face?.hue}>
         <h2 id="how">{s.howItWorks}</h2>
         <ol class="steps">
           {view.steps.map((step, i) => (
@@ -103,42 +153,30 @@ const s = copy.site;
     )
   }
 
+  {pictures.map((section, i) => <Section section={section} id={`sec-${i}`} />)}
   {
-    view.sections.map((sec, i) => (
-      <section class="section" aria-labelledby={`sec-${i}`}>
-        <h2 id={`sec-${i}`}>{sec.title}</h2>
-        {sec.lead && <p class="lead">{sec.lead}</p>}
-        <ul class="card-grid">
-          {sec.cards.map((c) => (
-            <li>
-              <a href={c.href}>
-                <strong>{c.name}</strong>
-                {c.summary && <span>{c.summary}</span>}
-              </a>
-            </li>
-          ))}
-        </ul>
-        {sec.more && (
-          <p>
-            <a href={sec.more.href}>{sec.more.name}</a>
-          </p>
-        )}
-      </section>
-    ))
+    panels.length > 0 && (
+      <div class:list={["panels", { "is-index": view.kind !== "home", "is-single": panels.length === 1 }]}>
+        {panels.map((section, i) => (
+          <Section section={section} id={`sec-${pictures.length + i}`} />
+        ))}
+      </div>
+    )
   }
 
   {
     view.why && (
       <section class="section" aria-labelledby="why">
         <h2 id="why">{copy.home.whyTitle}</h2>
-        <div class="why">
-          {view.why.map((w) => (
-            <div>
+        <ul class="why">
+          {view.why.map((w, i) => (
+            <li>
+              <ArtIcon name={WHY_ICONS[i] ?? "all"} size={48} />
               <h3>{w.title}</h3>
-              <p class="muted">{w.body}</p>
-            </div>
+              <p>{w.body}</p>
+            </li>
           ))}
-        </div>
+        </ul>
       </section>
     )
   }
@@ -163,10 +201,11 @@ const s = copy.site;
     view.related.length > 0 && (
       <section class="section" aria-labelledby="related">
         <h2 id="related">{s.relatedTitle}</h2>
-        <ul class="card-grid">
+        <ul class="related">
           {view.related.map((c) => (
             <li>
-              <a href={c.href}>
+              <a class="related-link" href={c.href}>
+                {c.face && <ArtIcon name={c.face.icon} size={44} />}
                 <strong>{c.name}</strong>
                 {c.summary && <span>{c.summary}</span>}
               </a>
@@ -177,12 +216,20 @@ const s = copy.site;
     )
   }
 
-  <aside class="cta" aria-labelledby="cta">
-    <h2 id="cta">{s.cta.title}</h2>
-    <p>{s.cta.body}</p>
-    <div class="actions">
-      <a class="btn btn-primary" href={view.appUrl}>{s.cta.save}</a>
-      <a class="btn btn-secondary" href={view.appUrl}>{s.cta.app}</a>
-    </div>
-  </aside>
+  {
+    view.offers.length > 0 && (
+      <aside class="cta" aria-labelledby="cta" data-hue="cobalt">
+        <div class="cta-text">
+          <h2 id="cta">{s.cta.title}</h2>
+          <p>{s.cta.body}</p>
+          <div class="actions">
+            {view.offers.map((o, i) => (
+              <a class={`btn ${i === 0 ? "btn-primary" : "btn-secondary"}`} href={o.href}>{o.label}</a>
+            ))}
+          </div>
+        </div>
+        <Scene name="device" class="cta-art" />
+      </aside>
+    )
+  }
 </div>

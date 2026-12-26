@@ -18,6 +18,8 @@ export function downloadBytes(bytes: Uint8Array, fileName: string, mimeType: str
 export async function readBytes(file: Blob): Promise<Uint8Array> {
   return new Uint8Array(await file.arrayBuffer());
 }
+/** Enough to tell what kind of file it is. */
+export const fileHead = (file: Blob): Promise<Uint8Array> => readBytes(file.slice(0, 16));
 
 export const MIME = {
   pdf: "application/pdf",

@@ -1,0 +1,38 @@
+{
+  "name": "@freedomscan/ocr",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "license": "AGPL-3.0-only",
+  "description": "On-device text recognition: PP-OCRv6 detection and recognition, reading order, paragraphs, tables.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./blanks": "./src/blanks/index.ts",
+    "./documents": "./src/documents.ts",
+    "./finance": "./src/finance/index.ts",
+    "./formula": "./src/formula/index.ts",
+    "./metrics": "./src/metrics.ts",
+    "./pieces": "./src/pieces.ts",
+    "./scripts": "./src/scripts/models.ts",
+    "./node": "./src/node.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && tsc -p bench/tsconfig.json",
+    "test": "vitest run --maxWorkers=2 --passWithNoTests",
+    "models": "node scripts/fetch-models.ts",
+    "bench": "node bench/run.ts"
+  },
+  "dependencies": {
+    "@freedomscan/core": "workspace:*",
+    "@freedomscan/imaging": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "fast-png": "8.0.0",
+    "fflate": "0.8.4",
+    "jpeg-js": "0.4.4",
+    "onnxruntime-node": "1.31.1",
+    "playwright-core": "1.66.1"
+  }
+}

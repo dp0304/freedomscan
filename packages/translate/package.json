@@ -1,0 +1,26 @@
+{
+  "name": "@freedomscan/translate",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "license": "AGPL-3.0-only",
+  "description": "Translation on the device: small Marian networks from Mozilla run by our own WebAssembly kernels, numbers that stay right, Taiwan and mainland wording.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./models": "./src/models.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --maxWorkers=2 --passWithNoTests",
+    "models": "node scripts/fetch-models.ts",
+    "bench": "node bench/run.ts"
+  },
+  "dependencies": {
+    "fzstd": "0.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "wabt": "1.0.39"
+  }
+}

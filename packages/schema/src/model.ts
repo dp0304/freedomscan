@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Box, Edition, Id, IsoDate, IsoDateTime, Locale, Platform, RegionCode, UseCase } from "./common.ts";
-import { CaptureMode, DocumentType, Field, LeadTime, ReminderKind, Sensitivity, VersionInfo } from "./document.ts";
+import { CaptureMode, DOCUMENT_SCHEMA_VERSION, DocumentSource, DocumentType, Field, LeadTime, ReminderKind, ReminderSpec, Sensitivity, VersionInfo } from "./document.ts";
 
 /**
  * Object model (§7.1). These are the shapes exchanged between clients, the server,
@@ -24,6 +24,11 @@ export const Account = z.object({
   email: z.string().email().optional(),
   phone: z.string().optional(),
   locale: Locale,
+  /**
+   * Where they live ("Asia/Taipei"): reminders come at nine in the morning there. null: nobody has told the server yet, so
+   * the app that is open does (`PATCH /v1/me`). Missing: the server is older and doesn't ask.
+   */
+  timeZone: z.string().nullable().optional(),
   plan: PlanId,
   /** Plus trial end (14 days, no payment method needed, §10.3). */
   trialEndsAt: IsoDateTime.nullable().optional(),
@@ -196,6 +201,8 @@ export const Folder = z.object({
   systemKey: DefaultFolderKey.optional(),
   /** Shared with family (lives in the family library). */
   shared: z.boolean().optional(),
+  /** The caller can look, but change nothing in it: somebody else's folder, shared with "can view". */
+  readOnly: z.boolean().optional(),
 });
 export type Folder = z.infer<typeof Folder>;
 
@@ -213,9 +220,18 @@ export const DocumentSummary = z.object({
   sensitivity: Sensitivity,
   tags: z.array(z.string()),
   needsReview: z.boolean(),
+  /**
+   * It came by link and has pages that are only a picture, which no app has read yet; the server can't. An app with a
+   * reader reads them and sends a version with their text. Finds it none: `PATCH` with `needsReading: false`.
+   */
+  needsReading: z.boolean().optional(),
   syncState: SyncState,
   versionNumber: z.int().min(1),
   sizeBytes: z.number().min(0).optional(),
+  /**
+   * The first page as a small picture (`GET /v1/documents/:id/picture`), under the address of the server. It changes
+   * when the page does, and only then.
+   */
   thumbnailUrl: z.string().optional(),
   trashedAt: IsoDateTime.nullable().optional(),
 });
@@ -235,8 +251,38 @@ export const DocumentDetail = DocumentSummary.extend({
   aiAccess: z.array(AiAccessStatus),
   language: z.string().optional(),
   typeConfidence: z.number().optional(),
+  source: DocumentSource.optional(),
 });
 export type DocumentDetail = z.infer<typeof DocumentDetail>;
+
+/**
+ * The `meta` part of an upload: what a client knows about a file. With `schema` it is all there is to know, whatever
+ * the PDF says of itself (the web app, which has read the file). Without, it goes before what the PDF says (sync
+ * clients: `title`, `folderId`). A complete document.json, with `id`, is taken as it is.
+ */
+export const UploadDraft = z.object({
+  schema: z.literal(DOCUMENT_SCHEMA_VERSION).optional(),
+  /** A document of its own, although the PDF names one that is there already. */
+  copy: z.boolean().optional(),
+  title: z.string().optional(),
+  folderId: Id.optional(),
+  type: DocumentType.optional(),
+  language: z.string().optional(),
+  documentDate: IsoDate.nullable().optional(),
+  capturedAt: IsoDateTime.optional(),
+  source: DocumentSource.optional(),
+  tags: z.array(z.string()).optional(),
+  sensitivity: Sensitivity.optional(),
+  fields: z.array(Field).optional(),
+  reminders: z.array(ReminderSpec).optional(),
+  typeConfidence: z.number().min(0).max(1).optional(),
+  /** Name of the first version, e.g. "Original". */
+  versionLabel: z.string().optional(),
+  /** When the file was made, if it lay somewhere else until now. */
+  versionCreatedAt: IsoDateTime.optional(),
+  needsReview: z.boolean().optional(),
+});
+export type UploadDraft = z.infer<typeof UploadDraft>;
 
 export const Tag = z.object({ name: z.string(), count: z.int().min(0).optional() });
 export type Tag = z.infer<typeof Tag>;
@@ -308,14 +354,20 @@ export const ProfileValueKey = z.enum([
   "fullName",
   "givenName",
   "familyName",
+  /** In Latin letters, as in the passport, when `fullName` is written in another script. */
+  "latinName",
   "birthDate",
+  "birthPlace",
   "sex",
   "nationality",
   "address",
   "previousAddresses",
   "phone",
+  /** The telephone at home, where a form asks for it beside the mobile one. */
+  "homePhone",
   "email",
   "passportNumber",
+  "passportIssueDate",
   "passportExpiry",
   "driversLicenseNumber",
   "driversLicenseExpiry",
@@ -503,6 +555,8 @@ export const ShareLink = z.object({
   token: z.string(),
   url: z.string(),
   documentIds: z.array(Id).min(1),
+  /** What the documents that are still there are called, for the list of whoever shares them. */
+  titles: z.array(z.string()).optional(),
   /** Optional page subset per document (1-based). */
   pages: z.record(z.string(), z.array(z.int().min(1))).optional(),
   expiresAt: IsoDateTime,
@@ -616,6 +670,8 @@ export type EmergencyAccess = z.infer<typeof EmergencyAccess>;
 export const Family = z.object({
   id: Id,
   libraryId: Id,
+  /** Whose family it is: this member can't leave, and is always a manager. */
+  ownerAccountId: Id.optional(),
   members: z.array(Member).max(6),
   sharedFolderIds: z.array(Id),
   emergencyAccess: z.array(EmergencyAccess),
@@ -713,6 +769,8 @@ export const Proposal = z.object({
   createdAt: IsoDateTime,
   decidedAt: IsoDateTime.nullable(),
   resultVersion: z.int().optional(),
+  /** Set when a new document came out of it: something saved, a redacted copy. */
+  resultDocumentId: Id.optional(),
 });
 export type Proposal = z.infer<typeof Proposal>;
 
@@ -738,6 +796,8 @@ export const NotificationKind = z.enum([
   "auto_renew_notice",
   "cold_storage_warning",
   "weekly_digest",
+  /** A mail or a text message that did not go out, after several attempts. */
+  "mail_failed",
 ]);
 export type NotificationKind = z.infer<typeof NotificationKind>;
 
@@ -752,6 +812,7 @@ export const AppNotification = z.object({
   channels: z.array(NotificationChannel),
   createdAt: IsoDateTime,
   readAt: IsoDateTime.nullable(),
+  /** The page in the web app that it is about: one of `appLink`. */
   link: z.string().optional(),
 });
 export type AppNotification = z.infer<typeof AppNotification>;

@@ -1,5 +1,5 @@
 import type { Edition, Locale, Page, Platform, RegionCode, UseCase } from "./common.ts";
-import type { CaptureMode, DocumentMeta, DocumentType, Field } from "./document.ts";
+import type { CaptureMode, DocumentMeta, DocumentType, Field, ReminderSpec, Sensitivity } from "./document.ts";
 import type { FieldFilter } from "./mcp.ts";
 import type {
   Account,
@@ -7,6 +7,7 @@ import type {
   AiGrant,
   AppNotification,
   AuditEvent,
+  DefaultFolderKey,
   Device,
   DocumentDetail,
   DocumentSummary,
@@ -83,11 +84,15 @@ export interface Session {
 
 export interface MeResponse {
   account: Account;
+  /** Their own library. Folders of others (family) have another `libraryId`. */
+  libraryId: string;
   usage: Usage;
   useProfile: UseProfile | null;
   region: RegionCode;
   edition: Edition;
   selfHosted: boolean;
+  /** false: mail only gets into the server's log, so nobody can be asked to confirm an address. */
+  sendsMail?: boolean;
 }
 
 /** Search syntax (§8.8.4): free text + `key:value`, `key>n`, `type:receipt`, `expires:2027`, quoted phrases. */
@@ -98,6 +103,8 @@ export interface SearchRequest {
   filters?: FieldFilter[];
   /** Natural-language query (semantic). Does not consume AI quota (§8.8.4). */
   semantic?: boolean;
+  /** false: which documents it finds is enough; then as many as `LIMITS.documentsInList` come in one answer. */
+  snippets?: boolean;
   limit?: number;
   cursor?: string;
 }
@@ -106,6 +113,29 @@ export interface SearchHit {
   document: DocumentSummary;
   snippets: { page: number; text: string; highlights: [number, number][] }[];
   score: number;
+}
+
+/** A reminder in a list of them all: with what is needed to say which document it belongs to. */
+export interface ListedReminder extends Reminder {
+  documentTitle?: string;
+  documentType?: DocumentType;
+}
+
+/** What somebody wrote to be reminded of. A reminder without words of its own carries the name of its document. */
+export const ownWords = (r: Pick<Reminder, "kind" | "title">, documentTitle: string | undefined): string | null => (r.kind === "custom" && r.title.trim() && r.title !== documentTitle ? r.title : null);
+
+/** A reminder as document.json has it. */
+export function reminderSpec(r: Omit<Reminder, "id" | "documentId">, documentTitle: string): ReminderSpec {
+  const words = ownWords(r, documentTitle);
+  return {
+    kind: r.kind,
+    ...(r.fieldKey ? { fieldKey: r.fieldKey } : {}),
+    dueDate: r.dueDate,
+    leadTimes: r.leadTimes,
+    enabled: r.enabled,
+    ...(words ? { title: words } : {}),
+    ...(r.assigneeAccountIds ? { assignees: r.assigneeAccountIds } : {}),
+  };
 }
 
 export interface PlanPrice {
@@ -145,7 +175,10 @@ export interface PublicShareView {
   ownerDisplayName: string;
   expiresAt: string;
   locked: boolean;
+  /** The first lock that is still closed; a link may have several (code, password, e-mail). */
   lockKind?: "password" | "extraction_code" | "email";
+  /** Also said while the link is locked: then the title tells nothing. */
+  documentCount?: number;
   allowDownload: boolean;
   documents?: { id: string; title: string; pages: number; fileUrl: string }[];
   watermarkText?: string;
@@ -161,6 +194,8 @@ export interface PublicInboxView {
   verification: "none" | "email" | "phone";
   closed: boolean;
   closedReason?: "expired" | "full" | "revoked";
+  /** false: this server sends no mail, so nobody is offered a copy by mail. */
+  canSendCopy?: boolean;
 }
 
 export interface HandoffSession {
@@ -256,15 +291,20 @@ export interface ApiRoutes {
       edition: Edition;
       selfHosted: boolean;
       loginMethods: LoginMethod[];
+      /** Of these, the ones whose code nobody sends: it stands in the server's log (no mail or text message service is set up). */
+      codesInLog?: LoginMethod[];
       storageKinds: StorageKind[];
       plans: PlanPrice[];
+      /** What the people behind this server say about personal data, and their terms. null or missing: nothing to show. */
+      privacyUrl?: string | null;
+      termsUrl?: string | null;
     };
   };
 
   // --- Auth & account (§8.20) ---------------------------------------------------
   "POST /v1/auth/email/start": { body: { email: string; locale?: Locale }; res: { ok: true } };
   "POST /v1/auth/email/verify": { body: { email: string; code: string; deviceName: string; platform?: Platform }; res: Session };
-  "POST /v1/auth/sms/start": { body: { phone: string }; res: { ok: true } };
+  "POST /v1/auth/sms/start": { body: { phone: string; locale?: Locale }; res: { ok: true } };
   "POST /v1/auth/sms/verify": { body: { phone: string; code: string; deviceName: string; platform?: Platform }; res: Session };
   "POST /v1/auth/oauth/:provider": {
     params: { provider: "apple" | "google" | "wechat" };
@@ -275,8 +315,12 @@ export interface ApiRoutes {
   "POST /v1/auth/passkey/verify": { body: { challengeId: string; response: unknown; deviceName: string; platform?: Platform }; res: Session };
   "POST /v1/auth/logout": { res: { ok: true } };
   "GET /v1/me": { res: MeResponse };
-  "PATCH /v1/me": { body: { displayName?: string; locale?: Locale; useProfile?: { uses: UseCase[] } }; res: MeResponse };
+  /** `timeZone`: a name of the IANA list, as `Intl.DateTimeFormat().resolvedOptions().timeZone` gives it. */
+  "PATCH /v1/me": { body: { displayName?: string; locale?: Locale; timeZone?: string; useProfile?: { uses: UseCase[] } }; res: MeResponse };
+  /** The account and everything in it goes in 30 days. Until then it can be used as before. */
   "DELETE /v1/me": { res: { deletionScheduledAt: string } };
+  /** Changed their mind: the account stays. */
+  "POST /v1/me/keep": { res: MeResponse };
   "GET /v1/devices": { res: Device[] };
   "DELETE /v1/devices/:id": { params: { id: string }; res: { ok: true } };
   "GET /v1/plans": { res: PlanPrice[] };
@@ -305,36 +349,71 @@ export interface ApiRoutes {
     body: { name?: string; parentId?: string | null; sensitive?: boolean };
     res: Folder;
   };
+  /**
+   * With the folders in it. The documents move to the inbox (`moved`: how many). 409 `conflict` with
+   * `details.reason: "folder_in_use"` when one of them has a `systemKey`: documents are filed there automatically.
+   */
+  "DELETE /v1/folders/:id": { params: { id: string }; res: { moved: number } };
   "POST /v1/folders/defaults": { body: { uses: UseCase[]; locale: Locale; year: number }; res: Folder[] };
+  /** The folder for one kind of document (tax papers have one for each year), made now when there is none yet. */
+  "POST /v1/folders/defaults/:key": { params: { key: DefaultFolderKey }; body: { locale: Locale; year: number }; res: Folder };
   "GET /v1/documents": {
     query: {
       folderId?: string;
+      /** With what lies in the folders below `folderId`. */
+      includeSubfolders?: boolean;
       tag?: string;
       type?: DocumentType;
       needsReview?: boolean;
+      sensitivity?: Sensitivity;
       sort?: "document_date" | "captured_at" | "title";
       cursor?: string;
       limit?: number;
     };
-    res: Page<DocumentSummary>;
+    /** `total`: how many there are, with the first page. */
+    res: Page<DocumentSummary> & { total?: number };
   };
-  /** (multipart) parts: `file` = PDF with embedded document.json; optional `meta` = document.json override. */
   /**
-   * Multipart parts: `file` (the PDF, required); `meta` (JSON `{ title?, folderId? }`, sent by the sync
-   * provider); optional server hints `text` (OCR text), `folderId`, `applyRules` ("true"/"false"), `label`.
+   * For whoever keeps the whole list (the web app): what changed in it since `cursor`, which comes with every one of
+   * these answers; without one there is only the cursor for next time. `total` documents, the numbers of whose versions
+   * add up to `versions`: a list with other sums has missed something. `startOver`: too much changed, or other
+   * folders are in reach now; read the list again.
+   */
+  "GET /v1/documents/changes": {
+    query: { cursor?: string };
+    res: { changed: DocumentSummary[]; gone: string[]; cursor: string; total: number; versions: number; startOver?: boolean };
+  };
+  /**
+   * (multipart) `file`, the PDF. Optional: `meta` (`UploadDraft`, or a complete document.json), `text`
+   * (`[{ page, text }]` that was read on the pages), `folderId`, `applyRules`. A document stays in the folder that is
+   * named here, in `meta` or in the PDF; the filing rules are asked about one without. With "true" the folder is only a
+   * suggestion and the rules go before it, with "false" they are left out.
+   * A PDF whose document.json names a document of this account gets 409 `conflict` with `details: { id, trashed }`,
+   * unless `meta` has `copy` or `schema`.
    */
   "POST /v1/documents": { body: MultipartBody; res: DocumentDetail };
   "GET /v1/documents/:id": { params: { id: string }; res: DocumentDetail };
+  /**
+   * The first page as a small picture, 400 pixels wide. 404: the server can't draw it. The file opens only with a
+   * password, or uses fonts that it doesn't bring along.
+   */
+  "GET /v1/documents/:id/picture": { params: { id: string }; query: { v?: number }; res: ArrayBuffer };
   "GET /v1/documents/:id/meta": { params: { id: string }; res: DocumentMeta };
+  /**
+   * `reminders`: the whole list as it is in document.json. The user's own (kind "custom") are taken as they are; which
+   * others there are comes from the dates in `fields`, the list says whether and how early they ring.
+   */
   "PATCH /v1/documents/:id": {
     params: { id: string };
-    body: { title?: string; folderId?: string; tags?: string[]; fields?: Field[]; type?: DocumentType; reason?: string };
+    body: { title?: string; folderId?: string; tags?: string[]; fields?: Field[]; reminders?: ReminderSpec[]; type?: DocumentType; documentDate?: string | null; sensitivity?: Sensitivity; needsReview?: boolean; needsReading?: false; reason?: string };
     res: DocumentDetail;
   };
-  /** (multipart) new immutable version: `file`, `reason`. */
   /**
-   * Send `If-Match: "<versionNumber>"` (the version the client edited). A stale version gets 409 `conflict`;
-   * the response carries `ETag: "<new versionNumber>"`.
+   * (multipart) a new version, the old ones stay: `file`; optional `reason`, `label`, `text`, `meta` (a complete
+   * document.json), `createdAt` (when it was made, if it lay somewhere else until now) and `basedOn`, the version
+   * whose pages the file was made from: when they were changed since, the answer is 409 `conflict`. `reason` "sync":
+   * the document was changed elsewhere, and what the PDF says of itself counts. Send `If-Match: "<versionNumber>"` to
+   * get 409 as soon as anything changed; the answer carries `ETag: "<new versionNumber>"`.
    */
   "POST /v1/documents/:id/versions": { params: { id: string }; body: MultipartBody; res: DocumentDetail };
   "POST /v1/documents/:id/versions/:number/restore": { params: { id: string; number: string }; res: DocumentDetail };
@@ -343,10 +422,14 @@ export interface ApiRoutes {
   "GET /v1/documents/:id/text": { params: { id: string }; res: { pages: { page: number; text: string }[] } };
   "DELETE /v1/documents/:id": { params: { id: string }; res: { trashedAt: string } };
   "POST /v1/documents/:id/restore": { params: { id: string }; res: DocumentSummary };
+  /**
+   * The same is done to many documents. "restore" and "purge" (for good) are for those in the trash; a server from
+   * before 25 December 2026 knows neither and says 400. `failed`: what stayed as it was.
+   */
   "POST /v1/documents/batch": {
     body: {
       ids: string[];
-      action: "move" | "tag" | "delete" | "reprocess";
+      action: "move" | "tag" | "delete" | "restore" | "purge" | "reprocess";
       folderId?: string;
       addTags?: string[];
       removeTags?: string[];
@@ -356,20 +439,30 @@ export interface ApiRoutes {
   /** Change feed for clients that sync with Freedomscan Cloud / a self-hosted server (§8.9.3). */
   "GET /v1/sync/changes": {
     query: { cursor?: string; limit?: number };
-    res: { changes: SyncChange[]; cursor: string; hasMore: boolean };
+    /**
+     * `full`: this and the pages after it list everything the device should have; what it knows and does not find in
+     * them is gone for it (somebody ended or gave access to a folder).
+     */
+    res: { changes: SyncChange[]; cursor: string; hasMore: boolean; full?: boolean };
   };
   "GET /v1/trash": { res: DocumentSummary[] };
   /** Permanently delete one trashed document now (instead of waiting 30 days). */
   "DELETE /v1/trash/:id": { params: { id: string }; res: { ok: true } };
   "GET /v1/tags": { res: { name: string; count: number }[] };
-  "GET /v1/search": { query: SearchRequest; res: { hits: SearchHit[]; nextCursor: string | null } };
+  /** `total`: how many there are in all. */
+  "GET /v1/search": { query: SearchRequest; res: { hits: SearchHit[]; nextCursor: string | null; total?: number } };
   "GET /v1/smart-folders": { res: SmartFolder[] };
   "POST /v1/smart-folders": { body: { name: string; query: string }; res: SmartFolder };
   "DELETE /v1/smart-folders/:id": { params: { id: string }; res: { ok: true } };
   "GET /v1/rules": { res: FilingRule[] };
   "PUT /v1/rules": { body: FilingRule[]; res: FilingRule[] };
+  /** The documents that each of these rules fits (their ids), the newest first, switched on or not and whatever the others say. */
+  "POST /v1/rules/matches": { body: { rules: FilingRule[] }; res: { matches: string[][] } };
   "POST /v1/rules/dry-run": { body: { rule: FilingRule }; res: { matches: DocumentSummary[] } };
-  /** (multipart) ZIP or PDFs from another app (§8.21): `files[]`, `source`, `keepOriginalNames`. */
+  /**
+   * (multipart) ZIP or PDFs from another app (§8.21): `files[]`, `source`, `keepOriginalNames`. The folders of a ZIP
+   * become folders of the library (one around everything doesn't); what lies in none is filed by the rules.
+   */
   "POST /v1/import": { body: MultipartBody; res: ImportReport };
   "POST /v1/export": { res: { jobId: string } };
   "GET /v1/export/:jobId": {
@@ -378,24 +471,39 @@ export interface ApiRoutes {
   };
 
   // --- Study (§8.6) --------------------------------------------------------------
+  /**
+   * Questions that are a frame on a page of an exam paper. A new one is a document of the type `mistake` instead, with
+   * the fields of `mistakeFields` in `@freedomscan/core`: every device sees it, and it lies in the trash when it is
+   * thrown away. These stay for those that were framed before that.
+   */
   "GET /v1/mistakes": { query: { subject?: string; due?: boolean }; res: Mistake[] };
-  "POST /v1/mistakes": { body: Omit<Mistake, "id" | "createdAt" | "status" | "step" | "nextReviewDate">; res: Mistake };
+  /** How far somebody has got with it is told only by whoever brings it along from elsewhere; otherwise it is new. */
+  "POST /v1/mistakes": {
+    body: Omit<Mistake, "id" | "createdAt" | "status" | "step" | "nextReviewDate"> & Partial<Pick<Mistake, "createdAt" | "status" | "step" | "nextReviewDate">>;
+    res: Mistake;
+  };
   "POST /v1/mistakes/:id/review": {
     params: { id: string };
     body: { outcome: "again" | "good" | "mastered" };
     res: Mistake;
   };
+  /** For good. The paper it stands on stays. */
+  "DELETE /v1/mistakes/:id": { params: { id: string }; res: { ok: true } };
 
   // --- Reminders (§8.15) ----------------------------------------------------------
-  "GET /v1/reminders": { query: { withinDays?: number }; res: Reminder[] };
+  /** `withinDays`: what is due from today until then, and the questions of the mistake book that were missed, which wait still. Without it all there are, those whose day has passed as well. */
+  "GET /v1/reminders": { query: { withinDays?: number }; res: ListedReminder[] };
   "PATCH /v1/reminders/:id": {
     params: { id: string };
     body: Partial<Pick<Reminder, "enabled" | "leadTimes" | "assigneeAccountIds" | "dueDate">>;
     res: Reminder;
   };
-  /** iCalendar feed. Response is text/calendar. */
+  /** iCalendar feed. Response is text/calendar; `X-Feed-Url` has the address for calendars, which works without signing in. */
   "GET /v1/reminders.ics": { res: string };
-  "GET /v1/notifications": { res: AppNotification[] };
+  /** The latest hundred, the newest first. `unread`: of those that nobody has looked at yet. */
+  "GET /v1/notifications": { query: { unread?: boolean }; res: AppNotification[] };
+  /** Somebody has looked at these. */
+  "POST /v1/notifications/read": { body: { ids: string[] }; res: { ok: true } };
   "POST /v1/notifications/:id/read": { params: { id: string }; res: { ok: true } };
   "POST /v1/push-tokens": { body: { token: string; platform: "ios" | "android" | "web" }; res: { ok: true } };
 
@@ -485,6 +593,8 @@ export interface ApiRoutes {
   "DELETE /v1/ai/clients": { res: { revoked: number } };
   "GET /v1/audit": { query: { clientId?: string; cursor?: string }; res: Page<AuditEvent> };
   "GET /v1/proposals": { query: { status?: Proposal["status"] }; res: Proposal[] };
+  /** The pages as they would be after a yes, as a PDF. 404: this request changes no pages. */
+  "GET /v1/proposals/:id/preview": { params: { id: string }; res: ArrayBuffer };
   "POST /v1/proposals/:id/approve": { params: { id: string }; res: Proposal };
   "POST /v1/proposals/:id/reject": { params: { id: string }; res: Proposal };
 

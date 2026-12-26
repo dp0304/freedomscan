@@ -5,6 +5,8 @@
  */
 export const EDITIONS = ["intl", "cn"] as const;
 export const REGION_CODES = ["intl-us", "intl-eu", "cn"] as const;
+/** What somebody uses the app for (§3.1). */
+export const USE_CASES = ["study", "work", "household", "applications"] as const;
 export const LOCALES = ["en", "zh-Hans", "zh-Hant", "ja", "ko", "es", "pt", "fr", "de", "it"] as const;
 
 export function editionOf(region: (typeof REGION_CODES)[number]): (typeof EDITIONS)[number] {

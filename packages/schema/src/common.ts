@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { EDITIONS, LOCALES, REGION_CODES } from "./values.ts";
+import { EDITIONS, LOCALES, REGION_CODES, USE_CASES } from "./values.ts";
 
-export { EDITIONS, LOCALES, REGION_CODES, editionOf } from "./values.ts";
+export { EDITIONS, LOCALES, REGION_CODES, USE_CASES, editionOf } from "./values.ts";
 
 /**
  * Common primitives shared by every Freedomscan package.
@@ -30,13 +30,12 @@ export type Edition = z.infer<typeof Edition>;
 export const RegionCode = z.enum(REGION_CODES);
 export type RegionCode = z.infer<typeof RegionCode>;
 
-
 /** The 10 UI languages of the international edition (§4.3, decision #21). CN edition: zh-Hans (+ en). */
 export const Locale = z.enum(LOCALES);
 export type Locale = z.infer<typeof Locale>;
 
 /** First-run "what do you use it for" choices (§3.1). */
-export const UseCase = z.enum(["study", "work", "household", "applications"]);
+export const UseCase = z.enum(USE_CASES);
 export type UseCase = z.infer<typeof UseCase>;
 
 /**

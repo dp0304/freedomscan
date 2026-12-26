@@ -3,6 +3,7 @@ import {
   buildPath,
   confidenceLevel,
   DOCUMENT_FIELDS,
+  DOCUMENT_SCHEMA_VERSION,
   DocumentType,
   EditAction,
   MCP_TOOL_INPUTS,
@@ -48,6 +49,19 @@ describe("document.json (App. C)", () => {
 
   it("rejects an unknown schema version", () => {
     expect(safeParseDocumentMeta({ ...appendixC, schema: "freedomscan.document/2.0" }).success).toBe(false);
+  });
+
+  it("reads what a newer 1.x added, without the parts it does not know", () => {
+    const due = { dueDate: "2027-01-01", leadTimes: [{ days: 1 }] };
+    const meta = parseDocumentMeta({ ...appendixC, type: "boarding_pass", source: { kind: "camera", mode: "hologram", device: "Pixel" }, reminders: [{ kind: "gate_closes", ...due }, { kind: "return_by", ...due }] });
+    expect(meta).toMatchObject({ type: "other", source: { kind: "camera", device: "Pixel" }, reminders: [{ kind: "return_by", enabled: true }] });
+    expect(meta.source.mode).toBeUndefined();
+    // The number of the version alone changes nothing.
+    expect(parseDocumentMeta({ ...appendixC, schema: "freedomscan.document/1.12" }).schema).toBe(DOCUMENT_SCHEMA_VERSION);
+    // Something broken is not something new.
+    expect(safeParseDocumentMeta({ ...appendixC, type: 7 }).success).toBe(false);
+    expect(safeParseDocumentMeta({ ...appendixC, reminders: [{ kind: "return_by" }] }).success).toBe(false);
+    expect(safeParseDocumentMeta(null).success).toBe(false);
   });
 });
 

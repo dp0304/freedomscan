@@ -1,5 +1,5 @@
 import type { UseCase } from "./common.ts";
-import type { CaptureMode, DocumentType, LeadTime, ReminderKind } from "./document.ts";
+import type { CaptureMode, DocumentType, Field, LeadTime, ReminderKind } from "./document.ts";
 import type { DefaultFolderKey, PlanId, Shortcut } from "./model.ts";
 
 /**
@@ -16,6 +16,17 @@ export function confidenceLevel(c: number): ConfidenceLevel {
   if (c >= CONFIDENCE.high) return "high";
   if (c >= CONFIDENCE.low) return "medium";
   return "low";
+}
+
+/** Below this the kind of a document is a guess. */
+const SURE_OF_TYPE = 0.6;
+
+/**
+ * Whether a document belongs in "to review" when nobody has said so yet: its kind was guessed, or a value that was
+ * read is uncertain and nobody has looked at it. One that nobody could name ("other") asks nothing.
+ */
+export function needsReviewOf(d: { type: DocumentType; typeConfidence?: number | undefined; fields: readonly Pick<Field, "needsReview" | "confirmed">[] }): boolean {
+  return (d.type !== "other" && (d.typeConfidence ?? 1) < SURE_OF_TYPE) || d.fields.some((f) => f.needsReview && !f.confirmed);
 }
 
 // ---------------------------------------------------------------------------
@@ -77,6 +88,35 @@ export const PLAN_LIMITS: Record<PlanId, PlanLimits> = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// What a server takes. The clients keep to it (a box takes no more, a long list goes in parts), so that nobody is
+// refused something for its length.
+// ---------------------------------------------------------------------------
+export const LIMITS = {
+  title: 300,
+  tag: 64,
+  tags: 100,
+  folderName: 120,
+  searchName: 100,
+  /** Documents and hits in one answer, and documents in one request that changes many. */
+  documentsAtOnce: 200,
+  /** Whoever reads all of a long list may ask for more in one answer. */
+  documentsInList: 1000,
+  hitsAtOnce: 100,
+  batch: 500,
+  /** The text of a PDF that was read elsewhere, in bytes. Without it a server reads what the PDF says itself. */
+  uploadText: 20 * 1024 * 1024,
+  sharePassword: { min: 4, max: 128 },
+  shareNote: 120,
+  shareDocuments: 50,
+  requestName: 200,
+  requestItems: 30,
+  requestItemName: 200,
+  requestDays: 365,
+  senderName: 100,
+  purpose: { min: 2, max: 500 },
+} as const;
+
 export const AI_TOP_UP_PAGES = 500;
 export const PLUS_TRIAL_DAYS = 14;
 export const TRASH_RETENTION_DAYS = 30;
@@ -106,6 +146,7 @@ export const DEFAULT_REMINDER_LEAD_TIMES: Record<ReminderKind, LeadTime[]> = {
   warranty_expiry: [{ days: 30 }],
   payment_due: [{ days: 7 }, { days: 1 }],
   contract_notice: [{ days: 14 }],
+  contract_expiry: [{ days: 30 }, { days: 7 }],
   return_by: [{ days: 3 }],
   mistake_review: [{ days: 0 }],
   custom: [{ days: 1 }],
@@ -185,6 +226,7 @@ export const MODE_DEFAULT_TYPE: Record<CaptureMode, DocumentType | null> = {
   document: null,
   id_card: "id_card",
   passport: "passport",
+  customs: "form",
   id_photo: "id_photo",
   receipt: "receipt",
   invoice: "invoice",

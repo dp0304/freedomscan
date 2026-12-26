@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import type { Keyring } from "../util/crypto.ts";
 
@@ -15,7 +15,8 @@ export interface BlobStore {
   exists(key: string): Promise<boolean>;
 }
 
-const KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*(\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
+/** Parts may begin with "-" or "_": one random token in 32 does. Never with a dot. */
+const KEY_RE = /^[\w-][\w.-]*(\/[\w-][\w.-]*)*$/;
 
 export function assertBlobKey(key: string): void {
   if (!KEY_RE.test(key) || key.includes("..") || key.length > 512) throw new Error("invalid blob key");
@@ -38,7 +39,14 @@ export class LocalDiskBlobStore implements BlobStore {
     const p = this.path(key);
     await mkdir(dirname(p), { recursive: true });
     const tmp = `${p}.${randomBytes(6).toString("hex")}.tmp`;
-    await writeFile(tmp, bytes, { mode: 0o600 });
+    const file = await open(tmp, "w", 0o600);
+    try {
+      await file.writeFile(bytes);
+      // On the disk before it gets its name: after a power cut there is the old file or the new one, never half of one.
+      await file.sync();
+    } finally {
+      await file.close();
+    }
     await rename(tmp, p);
   }
 

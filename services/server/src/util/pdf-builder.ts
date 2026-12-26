@@ -1,7 +1,6 @@
 /**
- * Tiny, dependency-free writer for valid single-font text PDFs (Helvetica, ASCII). Used to probe
- * whether @freedomscan/pdf functions are implemented and as a test fixture generator. Real PDFs come
- * from clients; the real toolbox lives in @freedomscan/pdf.
+ * Tiny, dependency-free writer for valid single-font text PDFs (Helvetica, ASCII), for tests and the smoke
+ * check. Real PDFs come from clients; the real toolbox lives in @freedomscan/pdf.
  */
 export function buildTextPdf(pages: string[][], opts: { title?: string } = {}): Uint8Array {
   const objects: string[] = [];

@@ -28,7 +28,7 @@ export function createLogger(level: LogLevel, sink: (line: string) => void = (l)
 
 export const silentLogger: Logger = createLogger("silent", () => {});
 
-/** "dp@example.com" → "d***@example.com" — for dev transports only. */
+/** "anna@example.com" → "a***@example.com" — for dev transports only. */
 export function maskEmail(email: string): string {
   const at = email.indexOf("@");
   if (at < 1) return "***";

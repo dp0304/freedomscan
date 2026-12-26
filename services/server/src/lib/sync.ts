@@ -1,58 +1,54 @@
 import * as sync from "@freedomscan/sync";
 import type { StorageKind } from "@freedomscan/schema";
-import { isNotImplemented, LibraryUnavailable, probe, requireLib } from "./adapt.ts";
+import { publicFetch } from "../util/public-net.ts";
 
 export interface SyncLib {
-  /** PDF file name of a document inside its folder — same rule as the sync clients (`cloudDocPath`). */
+  /** PDF file name of a document inside its folder: the same rule as the sync clients (`cloudDocPath`). */
   documentFileName(title: string): string;
+  /** Whether two names can be one title: a phone's file has a number when another one has its name, and is cut when it is too long. */
+  sameTitle(a: string, b: string): boolean;
   createZip(files: { path: string; bytes: Uint8Array }[]): Promise<Uint8Array>;
-  readZip(zip: Uint8Array): Promise<{ path: string; bytes: Uint8Array }[]>;
-  available(feature: "createZip" | "readZip"): Promise<boolean>;
-  /** Connectivity check for a drive the user connects for remote access (§8.9.5). */
-  testConnection(
-    kind: StorageKind,
-    rootPath: string,
-    credentials: Record<string, string>,
-  ): Promise<{ ok: true } | { ok: false; reason: "unavailable" | "failed"; message: string }>;
+  /** Refuses archives that unpack to more than `maxTotalBytes` or hold more than `maxFiles`. */
+  readZip(zip: Uint8Array, limits: { maxTotalBytes: number; maxFiles: number }): Promise<{ path: string; bytes: Uint8Array }[]>;
+  /** Does a drive the user connects for remote access answer (§8.9.5)? */
+  testConnection(kind: StorageKind, rootPath: string, credentials: Record<string, string>): Promise<boolean>;
 }
 
-/** Fallback naming if the sync library is unavailable: strip characters drives reject, cap at 200 code points. */
-function fallbackFileName(title: string): string {
-  const base = title.normalize("NFC").replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().replace(/^\.+$/, "") || "untitled";
-  return `${Array.from(base).slice(0, 196).join("").trimEnd()}.pdf`;
-}
+/** What a drive says about a folder, or why it won't let anybody in. */
+const MOST_SAID = 4 * 1024 * 1024;
+const LONGEST_MS = 15_000;
 
-export function createSyncLib(): SyncLib {
-  const cache = new Map<string, Promise<boolean>>();
+/** Somebody else's program answers: it may neither talk for ever nor fill the memory. */
+const brief =
+  (ask: typeof fetch): typeof fetch =>
+  async (input, init) => {
+    const res = await ask(input, { ...init, signal: AbortSignal.timeout(LONGEST_MS) });
+    const said: Uint8Array[] = [];
+    let size = 0;
+    for await (const piece of res.body ?? []) {
+      size += piece.byteLength;
+      if (size > MOST_SAID) throw new TypeError("The answer is too long.");
+      said.push(piece);
+    }
+    return new Response(size ? Buffer.concat(said) : null, { status: res.status, statusText: res.statusText, headers: res.headers });
+  };
+
+/** `ownNetwork`: whether drives in the network of the server may be reached. At home that is the point; on a server for many it is a hole. */
+export function createSyncLib({ ownNetwork }: { ownNetwork: boolean }): SyncLib {
   return {
     documentFileName(title) {
-      try {
-        const path = sync.cloudDocPath("", title);
-        return path.slice(path.lastIndexOf("/") + 1) || fallbackFileName(title);
-      } catch (err) {
-        if (!isNotImplemented(err)) throw err;
-        return fallbackFileName(title);
-      }
+      const path = sync.cloudDocPath("", title);
+      return path.slice(path.lastIndexOf("/") + 1);
     },
-    createZip: (files) => requireLib("sync.createZip", () => sync.createZip(files)),
-    readZip: (zip) => requireLib("sync.readZip", () => sync.readZip(zip)),
-    available(feature) {
-      let p = cache.get(feature);
-      if (!p) {
-        p = feature === "createZip" ? probe(() => sync.createZip([])) : probe(() => sync.readZip(new Uint8Array(0)));
-        cache.set(feature, p);
-      }
-      return p;
-    },
+    sameTitle: sync.sameTitle,
+    createZip: sync.createZip,
+    readZip: sync.readZip,
     async testConnection(kind, rootPath, credentials) {
       try {
-        const provider = sync.createProvider({ kind, rootPath }, credentials);
-        await provider.stat(rootPath);
-        return { ok: true };
-      } catch (err) {
-        if (isNotImplemented(err)) return { ok: false, reason: "unavailable", message: "Storage providers are not available on this server yet." };
-        if (err instanceof LibraryUnavailable) return { ok: false, reason: "unavailable", message: err.message };
-        return { ok: false, reason: "failed", message: "Could not connect with these credentials." };
+        await sync.createProvider({ kind, rootPath }, credentials, { fetch: brief(ownNetwork ? fetch : publicFetch), retries: 1, maxRetryAfterMs: 2000 }).stat(rootPath);
+        return true;
+      } catch {
+        return false;
       }
     },
   };

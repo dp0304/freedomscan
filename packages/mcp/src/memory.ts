@@ -21,6 +21,7 @@ import {
   type SearchDocumentsInput,
 } from "@freedomscan/schema";
 import { ToolError } from "./handlers.ts";
+import { maskOf, sensitiveValues } from "./wrap.ts";
 import { executeProposal, type ProposalResult } from "./proposals.ts";
 import type {
   AuditSink,
@@ -297,11 +298,15 @@ export class InMemoryDataSource implements McpDataSource {
       if (input.dateFrom && (!s.documentDate || s.documentDate < input.dateFrom)) continue;
       if (input.dateTo && (!s.documentDate || s.documentDate > input.dateTo)) continue;
       const titlesOnly = titleOnly.has(s.folderId);
-      if (input.fields?.length && (titlesOnly || !input.fields.every((f) => matchField(rec.fields, f)))) continue;
+      const mask = sensitiveOk && !sensitiveOk.has(s.folderId) ? maskOf(s.type, rec.fields, rec.earlier) : null;
+      const fields = mask?.fields(rec.fields) ?? rec.fields;
+      if (input.fields?.length && (titlesOnly || !input.fields.every((f) => matchField(fields, f)))) continue;
 
-      const title = normalize(s.title);
-      const meta = titlesOnly ? "" : normalize([...s.tags, ...rec.fields.map((f) => fieldText(f.value))].join(" "));
-      const pages = titlesOnly ? [] : rec.pages;
+      const shown = mask?.text(s.title) ?? s.title;
+      const title = normalize(shown);
+      const tags = mask ? s.tags.map(mask.text) : s.tags;
+      const meta = titlesOnly ? "" : normalize([...tags, ...fields.map((f) => fieldText(f.value))].join(" "));
+      const pages = titlesOnly ? [] : rec.pages.map((p) => (mask ? { page: p.page, text: mask.text(p.text) } : p));
       let score = 0;
       let page: number | undefined;
       let snippet: string | undefined;
@@ -328,7 +333,7 @@ export class InMemoryDataSource implements McpDataSource {
       }
       const hit: DataSearchHit = {
         id: s.id,
-        title: s.title,
+        title: shown,
         type: s.type,
         documentDate: s.documentDate,
         folderId: s.folderId,
@@ -435,6 +440,7 @@ export class InMemoryDataSource implements McpDataSource {
         s.tags = [...new Set([...s.tags.filter((t) => !action.remove.includes(t)), ...action.add])];
         break;
       case "set_fields":
+        rec.earlier = [...new Set([...(rec.earlier ?? []), ...sensitiveValues(s.type, rec.fields)])];
         for (const [key, value] of Object.entries(action.fields)) {
           const i = rec.fields.findIndex((f) => f.key === key);
           if (value === null) {
@@ -514,6 +520,8 @@ export class InMemoryDataSource implements McpDataSource {
       if (i >= 0) rec.fields[i] = { ...rec.fields[i]!, value, confidence: 1, confirmed: true };
       else rec.fields.push({ key, value, confidence: 1, confirmed: true });
     }
+    // What stands on the card stands in the form now.
+    rec.summary.sensitivity = "sensitive";
     return Promise.resolve({ versionNumber: this.bump(rec, `filled with profile card ${card.id}`, ctx.now) });
   }
 

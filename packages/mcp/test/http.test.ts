@@ -49,12 +49,12 @@ describe("createMcpHttpHandler: auth and HTTP", () => {
   });
 
   it("401 invalid_token for a bad token, with a configured metadata URL", async () => {
-    const { handler } = makeHandler({ resourceMetadataUrl: "https://freedomscan.app/.well-known/oauth-protected-resource/mcp" });
+    const { handler } = makeHandler({ resourceMetadataUrl: "https://scan.example.org/.well-known/oauth-protected-resource/mcp" });
     const res = await handler(rpc(INIT, { authorization: "Bearer nope" }));
     expect(res.status).toBe(401);
     const h = res.headers.get("www-authenticate")!;
     expect(h).toContain('error="invalid_token"');
-    expect(h).toContain('resource_metadata="https://freedomscan.app/.well-known/oauth-protected-resource/mcp"');
+    expect(h).toContain('resource_metadata="https://scan.example.org/.well-known/oauth-protected-resource/mcp"');
     expect((await res.json()).error).toBe("invalid_token");
   });
 

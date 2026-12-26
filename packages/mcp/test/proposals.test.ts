@@ -163,7 +163,7 @@ describe("fill_form and share links", () => {
     const r = S(await callTool(ctx(grant({ f_home: "write" }, { profileCards: true })), opts, "fill_form", args));
     expect(r.status).toBe("pending_confirmation");
     const p = dataSource.proposals.get(r.proposalId)!;
-    expect(p.summary).toContain("Anna's profile card");
+    expect(p.summary).toContain("Anna’s profile card");
   });
 
   it("create_share_link needs the grant and read on every document; it activates only after approval", async () => {

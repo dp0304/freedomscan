@@ -8,7 +8,7 @@ import {
   toolDefinitions,
   wrapDocumentText,
 } from "../src/index.ts";
-import { BILL_TEXT, ctx, grant, INJECTION, NOW, RECEIPT_TEXT, setup, text, W2_TEXT } from "./fixtures.ts";
+import { BILL_TEXT, ctx, grant, NOW, RECEIPT_TEXT, setup, text, W2_TEXT } from "./fixtures.ts";
 
 const S = (r: { structuredContent?: unknown }) => r.structuredContent as Record<string, any>;
 

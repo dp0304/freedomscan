@@ -1,0 +1,70 @@
+/**
+ * What the person who decides gets to read about the request of an AI: the names of its rows, and the sentence itself.
+ * `{who}` is the AI app, `{pages}` a list of page numbers. This file defines the set of keys.
+ */
+export const en = {
+  // Rows
+  title: "Title",
+  folder: "Folder",
+  type: "Type",
+  content: "Content",
+  fields: "Fields",
+  fromUrl: "From URL",
+  tags: "Tags",
+  redact: "Redact",
+  /** Words to black out, as the AI gave them. */
+  words: "“{what}”",
+  area: "an area on page {page}",
+  areas: "{n} areas on page {page}",
+  saveAs: "Save as",
+  newCopy: "a new redacted copy (original kept)",
+  newVersion: "a new version of this document",
+  pageOrder: "Page order",
+  pages: "Pages",
+  newPage: "New page",
+  reason: "Reason given by the AI",
+  valuesFrom: "Values from",
+  cardOf: "{name}’s profile card",
+  someCard: "a profile card",
+  override: "Written by the AI: {key}",
+  filled: "Filled in",
+  check: "Please check",
+  empty: "Left empty",
+  more: "{names} and {n} more",
+  placeOnce: "“{what}”: 1 place on page {pages}",
+  placeMany: "“{what}”: {n} places on page {pages}",
+  placeNone: "“{what}”: not found on the pages",
+  placeByHand: "{found}; also on page {pages}, where the file does not say where it stands: black it out there by hand",
+  documents: "Documents",
+  expires: "Expires",
+  inOneDay: "in 1 day",
+  inDays: "in {n} days",
+  planLimit: "{when} (plan maximum)",
+  password: "Password",
+  set: "set",
+  none: "none",
+  download: "Download",
+  allowed: "allowed",
+  viewOnly: "view only",
+  warning: "Warning",
+  oneSensitive: "1 sensitive document (IDs, tax, medical…)",
+  manySensitive: "{n} sensitive documents (IDs, tax, medical…)",
+  extractionCode: "Extraction code",
+  onByDefault: "on (default)",
+
+  // The sentence itself
+  wantsAdd: "{who} wants to add 1 document to {folder}",
+  wantsRename: "{who} wants to rename “{title}”",
+  wantsMove: "{who} wants to move “{title}” to {folder}",
+  wantsTags: "{who} wants to change the tags of “{title}”",
+  wantsFields: "{who} wants to change fields of “{title}”",
+  wantsRedact: "{who} wants to redact “{title}”",
+  wantsReorder: "{who} wants to reorder the pages of “{title}”",
+  wantsPage: "{who} wants to add a page to “{title}”",
+  wantsFill: "{who} wants to fill “{title}” with {card}",
+  wantsShareOne: "{who} wants to share 1 document with a link",
+  wantsShare: "{who} wants to share {n} documents with a link",
+} as const;
+
+export type Said = keyof typeof en;
+export type Words = Record<Said, string>;

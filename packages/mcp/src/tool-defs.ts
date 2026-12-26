@@ -53,7 +53,7 @@ const META: Record<McpToolName, { title: string; description: string; readOnly: 
     title: "Save a new document",
     description:
       "Save a new document to a folder from text or Markdown (content), structured fields, or a public https URL; Freedomscan turns it into a PDF. Files cannot be uploaded. " +
-      "Needs 'propose' or 'write' access to the folder. With 'propose' the user must approve it in the Freedomscan app first (status pending_confirmation); with 'write' it is saved immediately.",
+      "Needs 'propose' or 'write' access to the folder. With 'write' it is saved immediately; with 'propose', and always when there is a sourceUrl, the user must approve it in the Freedomscan app first (status pending_confirmation).",
     readOnly: false,
     openWorld: true,
   },
@@ -68,7 +68,7 @@ const META: Record<McpToolName, { title: string; description: string; readOnly: 
     title: "Apply an edit",
     description:
       "Apply an edit directly — either a pending proposal (proposalId) or an action on a document (documentId + action). " +
-      "Needs 'write' access (moves need 'write' on both folders). Redaction always needs the user's confirmation in the app. " +
+      "Needs 'write' access (moves need 'write' on both folders). Redactions, changes of values that are masked for you (•••• 1234) and moves into or out of a sensitive folder always need the user's confirmation in the app. " +
       "Every edit creates a new version; nothing is deleted.",
     readOnly: false,
   },
@@ -76,7 +76,7 @@ const META: Record<McpToolName, { title: string; description: string; readOnly: 
     title: "Fill a form",
     description:
       "Fill a form document with values from one of the user's profile cards (plus optional overrides). " +
-      "Needs 'propose' access to the form's folder and the separate profile-card permission. Always creates a proposal the user approves in the app; profile values are not returned to you.",
+      "Needs 'propose' access to the form's folder and the separate profile-card permission. Always creates a proposal the user approves in the app; profile values are not returned to you, and once it is filled in you can open the form only in a sensitive folder the user shared with you.",
     readOnly: false,
   },
   create_share_link: {

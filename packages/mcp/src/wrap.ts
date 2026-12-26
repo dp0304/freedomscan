@@ -64,27 +64,65 @@ export function maskValue(value: string): string {
   return compact.length > 4 ? `•••• ${compact.slice(-4)}` : "••••";
 }
 
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** The values that stand under a sensitive key. */
+export function sensitiveValues(type: DocumentType, fields: readonly Field[]): string[] {
+  return fields.flatMap((f) => (!isSensitiveField(type, f.key) || f.value === null || f.value === undefined ? [] : Array.isArray(f.value) ? f.value : [String(f.value)]));
 }
 
-/** Mask sensitive field values in `fields` and every occurrence of those values in `text`. */
-export function maskSensitive(type: DocumentType, fields: Field[], texts: string[]): { fields: Field[]; texts: string[] } {
-  const secrets: string[] = [];
-  const masked = fields.map((f) => {
-    if (!isSensitiveField(type, f.key) || f.value === null || f.value === undefined) return f;
-    const values = Array.isArray(f.value) ? f.value : [String(f.value)];
-    for (const v of values) if (v.replace(/[\s-]/g, "").length >= 4) secrets.push(v);
-    return { ...f, value: Array.isArray(f.value) ? f.value.map((v) => maskValue(v)) : maskValue(String(f.value)) };
+const FOREIGN = /[\uff21-\uff3a\uff41-\uff5a]|(?![0-9])\p{Nd}/gu;
+
+/** The letters and digits of a keyboard for full-width ones and the digits of other scripts, in a text as long as before. */
+function plain(text: string): string {
+  return text.replace(FOREIGN, (c) => {
+    const known = c.normalize("NFKC");
+    if (/^[0-9a-z]$/i.test(known)) return known.padEnd(c.length, "\0");
+    // The digits of a script begin at a multiple of sixteen, or six after it.
+    const cp = c.codePointAt(0)!;
+    return String((cp & 15) - (/\p{Nd}/u.test(String.fromCodePoint(cp & ~15)) ? 0 : 6)).padEnd(c.length, "\0");
   });
-  if (secrets.length === 0) return { fields: masked, texts };
-  // Match the value with or without spaces/hyphens between characters ("1234 5678" ≈ "1234-5678").
-  const patterns = secrets.map((v) => {
-    const chars = Array.from(v.replace(/[\s-]/g, ""));
-    return { re: new RegExp(chars.map(escapeRegExp).join("[\\s-]?"), "gi"), masked: maskValue(v) };
-  });
-  return {
-    fields: masked,
-    texts: texts.map((t) => patterns.reduce((acc, p) => acc.replace(p.re, p.masked), t)),
+}
+
+/** Finds a value however it is set: 4417382905 is "4417-3829-05" and "٤٤١٧٣٨٢٩٠٥", too. */
+function finders(value: string): RegExp[] {
+  const chars = plain(value).match(/[\p{L}\p{N}]/gu) ?? [];
+  if (chars.length < 4) return [];
+  // Four or five digits with a dot between them are more likely an amount or a day.
+  const gap = chars.length < 6 ? "[\\s-]?" : "[^\\p{L}\\p{N}]{0,3}";
+  const all = [chars.join(gap)];
+  // The letters around a long number may have been read as others: a Latin C and a Cyrillic С look the same.
+  const digits = /[0-9]{6,}/.exec(chars.join(""))?.[0];
+  if (digits && digits.length < chars.length) all.push([...digits].join(gap));
+  return all.map((x) => new RegExp(x, "giu"));
+}
+
+/** What an AI without a sensitive grant gets to see of a document. */
+export interface Mask {
+  text(s: string): string;
+  fields(fields: Field[]): Field[];
+}
+
+/**
+ * Hides the sensitive values of a document: under their keys, and wherever else they stand, in a page or in another field.
+ * `earlier`: values that stood under such a key once. Null if there is nothing to hide.
+ */
+export function maskOf(type: DocumentType, fields: readonly Field[], earlier: readonly string[] = []): Mask | null {
+  const values = [...new Set([...sensitiveValues(type, fields), ...earlier])];
+  if (!values.length) return null;
+  // Longest first: a number may be a part of another one.
+  const hidden = values.sort((a, b) => b.length - a.length).flatMap((v) => finders(v).map((re) => ({ re, masked: maskValue(plain(v).replace(/\0/g, "")) })));
+  const text = (s: string) => {
+    for (const { re, masked } of hidden) {
+      const flat = plain(s);
+      let out = "";
+      let at = 0;
+      for (const m of flat.matchAll(re)) {
+        out += s.slice(at, m.index) + masked;
+        at = m.index + m[0].length;
+      }
+      if (at) s = out + s.slice(at);
+    }
+    return s;
   };
+  const value = (v: Field["value"], whole: boolean): Field["value"] => (Array.isArray(v) ? v.map((x) => (whole ? maskValue(x) : text(x))) : whole ? maskValue(String(v)) : typeof v === "string" ? text(v) : v);
+  return { text, fields: (list) => list.map((f) => (f.value === null || f.value === undefined ? f : { ...f, value: value(f.value, isSensitiveField(type, f.key)) })) };
 }

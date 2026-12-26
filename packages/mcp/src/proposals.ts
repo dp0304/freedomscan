@@ -56,8 +56,8 @@ export async function executeProposal(dataSource: McpDataSource, ctx: McpContext
   }
 }
 
-/** Short human text for a value in a diff. Never contains more than a preview of content. */
+/** Short human text for a value in a diff, with its line breaks. Never contains more than a preview of content. */
 export function preview(text: string, max = 300): string {
-  const t = text.replace(/\s+/g, " ").trim();
+  const t = text.replace(/[^\S\n]+/g, " ").replace(/ ?\n\s*/g, "\n").trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }

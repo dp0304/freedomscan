@@ -1,10 +1,9 @@
 import {
-  PLAN_LIMITS,
-  SIGNED_URL_TTL_SECONDS,
   type ApplyEditInput,
   type CreatePacketInput,
   type CreatePacketOutput,
   type CreateShareLinkInput,
+  DOCUMENT_FIELDS,
   type DocumentSummary,
   type EditAction,
   type Field,
@@ -12,23 +11,28 @@ import {
   type Folder,
   type FolderOutput,
   type GetDocumentInput,
+  type GetDocumentOutput,
   type ListRemindersInput,
+  type Locale,
+  MCP_TOOL_MIN_LEVEL,
   type McpToolName,
   type PermissionLevel,
+  PLAN_LIMITS,
   type Proposal,
   type ReminderOutput,
   type SaveDocumentInput,
   type SearchDocumentsInput,
   type SearchHitOutput,
+  SIGNED_URL_TTL_SECONDS,
   type WriteResultOutput,
-  DOCUMENT_FIELDS,
-  type GetDocumentOutput,
 } from "@freedomscan/schema";
+import { docTypeLabel, fieldLabel } from "@freedomscan/i18n";
 import { AccessResolver, levelAtLeast } from "./permissions.ts";
 import { preview, ProposalPayload } from "./proposals.ts";
+import { areasOf, listed, say } from "./say.ts";
 import type { DocumentRecord, FreedomscanMcpOptions, McpContext } from "./types.ts";
 import { publicHttpsUrlProblem } from "./url.ts";
-import { isSensitiveField, maskSensitive, maskValue, wrapDocumentText } from "./wrap.ts";
+import { isSensitiveField, maskOf, maskValue, wrapDocumentText } from "./wrap.ts";
 
 export const SETTINGS_HINT = "The user can change this in Freedomscan → Settings → AI connections.";
 export const DATA_NOTICE =
@@ -99,8 +103,9 @@ function folderNotFound(ref: string, folderId?: string, outcome: "denied" | "err
   return new ToolError(outcome, `Folder not found: ${ref}`, { folderIds: folderId ? [folderId] : [], detail: "folder not found or hidden" });
 }
 
-/** Load a document the AI may access at `min`; hidden ⇒ "not found". */
-async function loadDoc(env: Env, id: string, min: PermissionLevel, what: string) {
+/** Load a document the AI may use this tool on; hidden ⇒ "not found". */
+async function loadDoc(env: Env, id: string, what: string) {
+  const min = MCP_TOOL_MIN_LEVEL[env.tool];
   const rec = await env.opts.dataSource.getDocument(env.ctx, id);
   if (!rec || rec.summary.trashedAt) throw docNotFound(id, "error");
   const acc = env.access.documentAccess(rec.summary);
@@ -128,8 +133,8 @@ async function summaries(env: Env, ids: string[]): Promise<Map<string, DocumentS
   return m;
 }
 
-function readable(env: Env, s: DocumentSummary | undefined, min: PermissionLevel = "read"): boolean {
-  return !!s && !s.trashedAt && levelAtLeast(env.access.documentAccess(s).level, min);
+function readable(env: Env, s: DocumentSummary | undefined): boolean {
+  return !!s && !s.trashedAt && levelAtLeast(env.access.documentAccess(s).level, "read");
 }
 
 function normalizePath(p: string): string {
@@ -155,6 +160,14 @@ function resolveTargetFolder(env: Env, input: { folderId?: string; folderPath?: 
   if (!folder) throw folderNotFound(ref);
   if (env.access.access(folder).level === "hidden") throw folderNotFound(ref, folder.id, "denied");
   return folder;
+}
+
+/** Words about a document as this AI may read them: a number that is masked for it could stand in its title, too. */
+async function seen(env: Env, s: DocumentSummary, words: string[]): Promise<string[]> {
+  if (!env.access.documentAccess(s).maskSensitiveFields || !words.some((w) => /\p{N}[\s\p{P}]{0,3}\p{N}[\s\p{P}]{0,3}\p{N}/u.test(w))) return words;
+  const rec = await env.opts.dataSource.getDocument(env.ctx, s.id);
+  const mask = rec && maskOf(s.type, rec.fields, rec.earlier);
+  return mask ? words.map(mask.text) : words;
 }
 
 async function propose(
@@ -185,13 +198,9 @@ function pending(proposal: Proposal, message: string, documentIds: string[], fol
   return write(r, documentIds, folderIds, `${detail} proposal=${proposal.id}`);
 }
 
-function fieldPreview(type: SaveDocumentInput["type"], fields: Record<string, string | number | boolean>): string {
-  return clip(
-    Object.entries(fields)
-      .map(([k, v]) => `${k}: ${isSensitiveField(type ?? "other", k) ? maskValue(String(v)) : String(v)}`)
-      .join(", "),
-    300,
-  );
+function fieldPreview(type: SaveDocumentInput["type"], fields: Record<string, string | number | boolean>, locale: Locale | undefined): string {
+  const rows = Object.entries(fields).map(([k, v]) => `${fieldLabel(k, locale ?? "en", type)}: ${isSensitiveField(type ?? "other", k) ? maskValue(String(v)) : String(v)}`);
+  return clip(listed(locale, rows), 300);
 }
 
 // ---------------------------------------------------------------------------
@@ -199,7 +208,7 @@ function fieldPreview(type: SaveDocumentInput["type"], fields: Record<string, st
 // ---------------------------------------------------------------------------
 
 export async function searchDocuments(env: Env, input: SearchDocumentsInput): Promise<Outcome> {
-  const visible = env.access.foldersAtLeast("titles");
+  const visible = env.access.foldersAtLeast(MCP_TOOL_MIN_LEVEL.search_documents);
   const wanted = input.folderIds?.length ? new Set(input.folderIds) : undefined;
   // Folders the AI may not see are silently ignored (never "access denied": that would reveal them).
   let scope = wanted ? visible.filter((v) => wanted.has(v.folder.id)) : visible;
@@ -267,24 +276,28 @@ export async function getDocument(env: Env, input: GetDocumentInput): Promise<Ou
   if (input.pageFrom !== undefined && input.pageTo !== undefined && input.pageFrom > input.pageTo) {
     throw new ToolError("error", "pageFrom must not be greater than pageTo", { documentIds: [input.id] });
   }
-  const { rec, acc } = await loadDoc(env, input.id, "read", "reading a document");
+  const { rec, acc } = await loadDoc(env, input.id, "reading a document");
   const s = rec.summary;
   const include = new Set(input.include);
   const from = input.pageFrom ?? 1;
   const to = input.pageTo ?? Number.POSITIVE_INFINITY;
   let pages = [...rec.pages].filter((p) => p.page >= from && p.page <= to).sort((a, b) => a.page - b.page);
   let fields: Field[] = rec.fields;
+  let { title, tags } = s;
   let masked = false;
-  if (acc.maskSensitiveFields) {
-    const m = maskSensitive(s.type, fields, pages.map((p) => p.text));
-    masked = m.fields.some((f, i) => f !== fields[i]);
-    fields = m.fields;
-    pages = pages.map((p, i) => ({ page: p.page, text: m.texts[i]! }));
+  const mask = acc.maskSensitiveFields ? maskOf(s.type, fields, rec.earlier) : null;
+  if (mask) {
+    // What was taken out of the data and blacked out on the page, too, hides nothing any more.
+    masked = maskOf(s.type, fields) !== null || rec.pages.some((p) => mask.text(p.text) !== p.text);
+    title = mask.text(title);
+    tags = tags.map(mask.text);
+    fields = mask.fields(fields);
+    pages = pages.map((p) => ({ page: p.page, text: mask.text(p.text) }));
   }
 
   const out: GetDocumentResult = {
     id: s.id,
-    title: s.title,
+    title,
     type: s.type,
     folder: s.folderPath,
     documentDate: s.documentDate,
@@ -314,7 +327,7 @@ export async function getDocument(env: Env, input: GetDocumentInput): Promise<Ou
       parts.push(chunk);
       size += chunk.length + 1;
     }
-    out.text = wrapDocumentText({ id: s.id, title: s.title }, parts.join("\n"));
+    out.text = wrapDocumentText({ id: s.id, title }, parts.join("\n"));
     if (truncated) {
       out.truncated = true;
       if (next !== undefined) out.nextPageFrom = next;
@@ -322,7 +335,7 @@ export async function getDocument(env: Env, input: GetDocumentInput): Promise<Ou
   }
   if (include.has("fields")) out.fields = fields;
   if (include.has("metadata")) {
-    out.tags = s.tags;
+    out.tags = tags;
     out.capturedAt = s.capturedAt;
     out.versionNumber = s.versionNumber;
     out.sensitivity = s.sensitivity;
@@ -349,7 +362,7 @@ export async function getDocument(env: Env, input: GetDocumentInput): Promise<Ou
 }
 
 export async function listFolders(env: Env): Promise<Outcome> {
-  const visible = env.access.foldersAtLeast("titles");
+  const visible = env.access.foldersAtLeast(MCP_TOOL_MIN_LEVEL.list_folders);
   const folders: FolderOutput[] = visible.map((v) => ({ id: v.folder.id, path: v.folder.path, level: v.level, sensitive: v.folder.sensitive }));
   return {
     structured: {
@@ -373,7 +386,7 @@ function addDays(isoDate: string, days: number): string {
 }
 
 export async function listReminders(env: Env, input: ListRemindersInput): Promise<Outcome> {
-  const scope = env.access.foldersAtLeast("read").map((v) => v.folder.id);
+  const scope = env.access.foldersAtLeast(MCP_TOOL_MIN_LEVEL.list_reminders).map((v) => v.folder.id);
   const detail = `withinDays=${input.withinDays}`;
   if (scope.length === 0) return { structured: { reminders: [] }, notice: DATA_NOTICE, documentIds: [], folderIds: [], detail: `${detail} results=0` };
   const all = await env.opts.dataSource.listReminders(env.ctx, input, scope);
@@ -388,7 +401,8 @@ export async function listReminders(env: Env, input: ListRemindersInput): Promis
     if (!readable(env, s)) continue;
     if (kinds && !kinds.has(r.kind)) continue;
     if (r.dueDate > horizon) continue;
-    reminders.push({ kind: r.kind, title: r.title, dueDate: r.dueDate, documentId: r.documentId, documentTitle: s!.title });
+    const [title, documentTitle] = await seen(env, s!, [r.title, s!.title]);
+    reminders.push({ kind: r.kind, title: title!, dueDate: r.dueDate, documentId: r.documentId, documentTitle: documentTitle! });
   }
   reminders.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   return {
@@ -411,9 +425,11 @@ export async function saveDocument(env: Env, input: SaveDocumentInput): Promise<
   }
   const folder = resolveTargetFolder(env, input);
   const level = env.access.access(folder).level;
-  if (!levelAtLeast(level, "propose")) throw deniedLevel(folder, level, "saving documents", "propose");
+  const min = MCP_TOOL_MIN_LEVEL.save_document;
+  if (!levelAtLeast(level, min)) throw deniedLevel(folder, level, "saving documents", min);
 
-  if (level === "write") {
+  // An address can carry something out ("…/?q=<what stands in a document>"): nobody is asked for one without a yes.
+  if (level === "write" && !input.sourceUrl) {
     const r = await env.opts.dataSource.saveDocument(env.ctx, input, folder.id);
     return write(
       { status: "applied", documentId: r.documentId, versionNumber: r.versionNumber, path: r.path, message: `Saved to ${r.path}` },
@@ -423,18 +439,19 @@ export async function saveDocument(env: Env, input: SaveDocumentInput): Promise<
     );
   }
 
+  const { locale } = env.ctx;
   const diff: Proposal["diff"] = [
-    { label: "Title", before: null, after: input.title },
-    { label: "Folder", before: null, after: folder.path },
+    { label: say(locale, "title"), before: null, after: input.title },
+    { label: say(locale, "folder"), before: null, after: folder.path },
   ];
-  if (input.type) diff.push({ label: "Type", before: null, after: input.type });
-  if (input.content) diff.push({ label: "Content", before: null, after: preview(input.content) });
-  if (input.fields) diff.push({ label: "Fields", before: null, after: fieldPreview(input.type, input.fields) });
-  if (input.sourceUrl) diff.push({ label: "From URL", before: null, after: input.sourceUrl });
-  if (input.tags?.length) diff.push({ label: "Tags", before: null, after: input.tags.join(", ") });
+  if (input.type) diff.push({ label: say(locale, "type"), before: null, after: docTypeLabel(input.type, locale ?? "en") });
+  if (input.content) diff.push({ label: say(locale, "content"), before: null, after: preview(input.content) });
+  if (input.fields) diff.push({ label: say(locale, "fields"), before: null, after: fieldPreview(input.type, input.fields, locale) });
+  if (input.sourceUrl) diff.push({ label: say(locale, "fromUrl"), before: null, after: input.sourceUrl });
+  if (input.tags?.length) diff.push({ label: say(locale, "tags"), before: null, after: listed(locale, input.tags) });
   const proposal = await propose(env, {
     kind: "save_document",
-    summary: `${env.ctx.client.name} wants to add 1 document to ${folder.path}`,
+    summary: say(locale, "wantsAdd", { who: env.ctx.client.name, folder: folder.path }),
     targetFolderId: folder.id,
     diff,
     payload: { tool: "save_document", folderId: folder.id, input } satisfies ProposalPayload,
@@ -448,40 +465,41 @@ export async function saveDocument(env: Env, input: SaveDocumentInput): Promise<
   );
 }
 
-function describeEdit(rec: DocumentRecord, action: EditAction, folderPath?: (id: string) => string): Proposal["diff"] {
+function describeEdit(rec: DocumentRecord, action: EditAction, locale: Locale | undefined, folderPath?: (id: string) => string): Proposal["diff"] {
   const s = rec.summary;
   switch (action.kind) {
     case "rename":
-      return [{ label: "Title", before: s.title, after: action.title }];
+      return [{ label: say(locale, "title"), before: s.title, after: action.title }];
     case "move":
-      return [{ label: "Folder", before: s.folderPath, after: folderPath?.(action.folderId) ?? action.folderId }];
+      return [{ label: say(locale, "folder"), before: s.folderPath, after: folderPath?.(action.folderId) ?? action.folderId }];
     case "tag": {
       const after = [...new Set([...s.tags.filter((t) => !action.remove.includes(t)), ...action.add])];
-      return [{ label: "Tags", before: s.tags.join(", ") || null, after: after.join(", ") || null }];
+      return [{ label: say(locale, "tags"), before: listed(locale, s.tags) || null, after: listed(locale, after) || null }];
     }
     case "set_fields":
       return Object.entries(action.fields).map(([key, value]) => {
         const old = rec.fields.find((f) => f.key === key)?.value;
-        const show = (v: unknown) =>
-          v === undefined || v === null ? null : isSensitiveField(s.type, key) ? maskValue(String(v)) : Array.isArray(v) ? v.join(", ") : String(v);
-        return { label: `Field: ${key}`, before: show(old), after: show(value) };
+        const show = (v: unknown) => (v === undefined || v === null ? null : Array.isArray(v) ? v.join(", ") : String(v));
+        const before = show(old);
+        // The new value in full: whoever says yes to a number must be able to read it.
+        return { label: fieldLabel(key, locale ?? "en", s.type), before: before && isSensitiveField(s.type, key) ? maskValue(before) : before, after: show(value) };
       });
     case "redact": {
       const what = [
-        ...(action.targets ?? []).map((t) => `"${t}"`),
-        ...(action.regions ?? []).map((r) => `an area on page ${r.page}`),
-      ].join(", ");
+        ...(action.targets ?? []).map((t) => say(locale, "words", { what: t })),
+        ...areasOf(locale, action.regions ?? []),
+      ];
       return [
-        { label: "Redact", before: null, after: what },
-        { label: "Save as", before: null, after: action.saveAsNewDocument ? "a new redacted copy (original kept)" : "a new version of this document" },
+        { label: say(locale, "redact"), before: null, after: listed(locale, what) },
+        { label: say(locale, "saveAs"), before: null, after: say(locale, action.saveAsNewDocument ? "newCopy" : "newVersion") },
       ];
     }
     case "reorder_pages":
-      return [{ label: "Page order", before: Array.from({ length: s.pages }, (_, i) => i + 1).join(", "), after: action.order.join(", ") }];
+      return [{ label: say(locale, "pageOrder"), before: Array.from({ length: s.pages }, (_, i) => i + 1).join(", "), after: action.order.join(", ") }];
     case "append_text_page":
       return [
-        { label: "Pages", before: String(s.pages), after: String(s.pages + 1) },
-        { label: "New page", before: null, after: preview(action.text) },
+        { label: say(locale, "pages"), before: String(s.pages), after: String(s.pages + 1) },
+        { label: say(locale, "newPage"), before: null, after: preview(action.text) },
       ];
   }
 }
@@ -533,29 +551,49 @@ function checkEdit(env: Env, rec: DocumentRecord, action: EditAction, min: Permi
 }
 
 function editSummary(env: Env, rec: DocumentRecord, action: EditAction): string {
-  const who = env.ctx.client.name;
-  const title = `"${clip(rec.summary.title, 80)}"`;
+  const { locale } = env.ctx;
+  const values = { who: env.ctx.client.name, title: clip(rec.summary.title, 80) };
   switch (action.kind) {
     case "rename":
-      return `${who} wants to rename ${title}`;
+      return say(locale, "wantsRename", values);
     case "move":
-      return `${who} wants to move ${title} to ${env.access.folder(action.folderId)?.path ?? "another folder"}`;
+      return say(locale, "wantsMove", { ...values, folder: env.access.folder(action.folderId)?.path ?? "…" });
     case "tag":
-      return `${who} wants to change the tags of ${title}`;
+      return say(locale, "wantsTags", values);
     case "set_fields":
-      return `${who} wants to change fields of ${title}`;
+      return say(locale, "wantsFields", values);
     case "redact":
-      return `${who} wants to redact ${title}`;
+      return say(locale, "wantsRedact", values);
     case "reorder_pages":
-      return `${who} wants to reorder the pages of ${title}`;
+      return say(locale, "wantsReorder", values);
     case "append_text_page":
-      return `${who} wants to add a page to ${title}`;
+      return say(locale, "wantsPage", values);
+  }
+}
+
+/** What an AI doesn't do without the user's yes, whatever its level is: as the beginning of a sentence. */
+function needsYes(env: Env, rec: DocumentRecord, action: EditAction): string | null {
+  const open = (folderId: string) => env.access.access(folderId).sensitiveGrant;
+  const here = open(rec.summary.folderId);
+  switch (action.kind) {
+    // §8.18.3, §9.5
+    case "redact":
+      return "Redaction";
+    // It can't see what it would replace; and a number nobody knows as one any more can't be hidden from it.
+    case "set_fields":
+      return !here && Object.keys(action.fields).some((key) => isSensitiveField(rec.summary.type, key)) ? "Changing a value that is masked for this AI" : null;
+    // The folder decides what this AI, and every other one, gets to see of a document.
+    case "move":
+      return open(action.folderId) !== here ? "Moving a document into or out of a sensitive folder" : null;
+    default:
+      return null;
   }
 }
 
 async function proposeEditFor(env: Env, rec: DocumentRecord, action: EditAction, reason: string | undefined, extraFolders: string[]): Promise<Outcome> {
-  const diff = describeEdit(rec, action, (id) => env.access.folder(id)?.path ?? id);
-  if (reason) diff.push({ label: "Reason given by the AI", before: null, after: preview(reason, 500) });
+  const found = action.kind === "redact" ? await env.opts.dataSource.describeRedaction?.(env.ctx, rec.summary.id, action) : undefined;
+  const diff = found ?? describeEdit(rec, action, env.ctx.locale, (id) => env.access.folder(id)?.path ?? id);
+  if (reason) diff.push({ label: say(env.ctx.locale, "reason"), before: null, after: preview(reason, 500) });
   const proposal = await propose(env, {
     kind: action.kind === "redact" ? "redact" : "edit",
     summary: editSummary(env, rec, action),
@@ -564,16 +602,14 @@ async function proposeEditFor(env: Env, rec: DocumentRecord, action: EditAction,
     diff,
     payload: { tool: "edit", documentId: rec.summary.id, action, ...(reason ? { reason } : {}) } satisfies ProposalPayload,
   });
-  const message =
-    action.kind === "redact"
-      ? "Redaction always needs the user's confirmation. Waiting for approval in the Freedomscan app."
-      : "Waiting for the user to approve this change in the Freedomscan app.";
+  const what = needsYes(env, rec, action);
+  const message = what ? `${what} always needs the user's confirmation. Waiting for approval in the Freedomscan app.` : "Waiting for the user to approve this change in the Freedomscan app.";
   return pending(proposal, message, [rec.summary.id], uniq([rec.summary.folderId, ...extraFolders]), `action=${action.kind} status=pending`);
 }
 
 export async function proposeEdit(env: Env, input: { documentId: string; action: EditAction; reason?: string }): Promise<Outcome> {
-  const { rec } = await loadDoc(env, input.documentId, "propose", "proposing changes");
-  const extra = checkEdit(env, rec, input.action, "propose");
+  const { rec } = await loadDoc(env, input.documentId, "proposing changes");
+  const extra = checkEdit(env, rec, input.action, MCP_TOOL_MIN_LEVEL.propose_edit);
   return proposeEditFor(env, rec, input.action, input.reason, extra);
 }
 
@@ -622,14 +658,12 @@ export async function applyEdit(env: Env, input: ApplyEditInput): Promise<Outcom
     reason = input.reason;
   }
 
-  const { rec } = await loadDoc(env, documentId, "write", "changing documents directly");
-  const extra = checkEdit(env, rec, action, "write");
-  if (action.kind === "redact") {
-    // Redaction always needs a human (§8.18.3, §9.5), even with write access.
-    if (existing) {
-      return pending(existing, "Redaction always needs the user's confirmation. Still waiting for approval in the Freedomscan app.", [documentId], [rec.summary.folderId], "action=redact status=pending");
-    }
-    return proposeEditFor(env, rec, action, reason, extra);
+  const { rec } = await loadDoc(env, documentId, "changing documents directly");
+  const extra = checkEdit(env, rec, action, MCP_TOOL_MIN_LEVEL.apply_edit);
+  const what = needsYes(env, rec, action);
+  if (what) {
+    if (!existing) return proposeEditFor(env, rec, action, reason, extra);
+    return pending(existing, `${what} always needs the user's confirmation. Still waiting for approval in the Freedomscan app.`, [documentId], [rec.summary.folderId], `action=${action.kind} status=pending`);
   }
   if (existing) {
     // Claim the proposal before applying so the user cannot approve it a second time in the app.
@@ -666,32 +700,41 @@ export async function fillForm(env: Env, input: FillFormInput): Promise<Outcome>
       detail: "no profile card grant",
     });
   }
-  const { rec } = await loadDoc(env, input.documentId, "propose", "filling forms");
-  let cardName = "a profile card";
+  const { rec, acc } = await loadDoc(env, input.documentId, "filling forms");
+  const { locale } = env.ctx;
+  const title = rec.summary.title;
+  let card = say(locale, "someCard");
   if (env.opts.dataSource.getProfileCard) {
-    const card = await env.opts.dataSource.getProfileCard(env.ctx, input.profileCardId);
-    if (!card) throw new ToolError("error", `Profile card not found: ${input.profileCardId}`, { documentIds: [input.documentId] });
-    cardName = `${card.displayName}'s profile card`;
+    const found = await env.opts.dataSource.getProfileCard(env.ctx, input.profileCardId);
+    if (!found) throw new ToolError("error", `Profile card not found: ${input.profileCardId}`, { documentIds: [input.documentId] });
+    card = say(locale, "cardOf", { name: found.displayName });
   }
+  const filling = await env.opts.dataSource.describeFilling?.(env.ctx, input);
   const diff: Proposal["diff"] = [
-    { label: "Form", before: rec.summary.title, after: `${rec.summary.title} (filled, new version)` },
-    { label: "Values from", before: null, after: cardName },
+    { label: say(locale, "valuesFrom"), before: null, after: card },
     ...Object.entries(input.overrides ?? {}).map(([k, v]) => ({
-      label: `Override: ${k}`,
+      label: say(locale, "override", { key: k }),
       before: null,
       after: isSensitiveField(rec.summary.type, k) ? maskValue(v) : v,
     })),
+    ...(filling?.diff ?? []),
+    { label: say(locale, "saveAs"), before: null, after: say(locale, "newVersion") },
   ];
   const proposal = await propose(env, {
     kind: "fill_form",
-    summary: `${env.ctx.client.name} wants to fill "${clip(rec.summary.title, 80)}" with ${cardName}`,
+    summary: say(locale, "wantsFill", { who: env.ctx.client.name, title: clip(title, 80), card }),
     documentId: rec.summary.id,
     diff,
     payload: { tool: "fill_form", input } satisfies ProposalPayload,
   });
   return pending(
     proposal,
-    "Filling a form always needs the user's confirmation. Waiting for approval in the Freedomscan app.",
+    "Filling a form always needs the user's confirmation. Waiting for approval in the Freedomscan app." +
+      (filling?.empty.length
+        ? ` Still empty: ${filling.empty.slice(0, 30).map((x) => `"${clip(x, 60)}"`).join(", ")}. If these matter, ask the user and call fill_form again with overrides (blank → value); that replaces this request.`
+        : "") +
+      // (or it would read there what is on the card)
+      (acc.sensitiveGrant ? "" : " Filled in, the form is a sensitive document: this AI can then no longer open it in this folder."),
     [rec.summary.id],
     [rec.summary.folderId],
     `profileCard=${input.profileCardId} status=pending`,
@@ -707,23 +750,26 @@ export async function createShareLink(env: Env, input: CreateShareLinkInput): Pr
     });
   }
   const recs: DocumentRecord[] = [];
-  for (const id of ids) recs.push((await loadDoc(env, id, "read", "sharing a document")).rec);
+  for (const id of ids) recs.push((await loadDoc(env, id, "sharing a document")).rec);
 
   const maxDays = PLAN_LIMITS[env.ctx.plan].shareLinkMaxDays;
   const days = maxDays === null ? input.expiresInDays : Math.min(input.expiresInDays, maxDays);
   const finalInput: CreateShareLinkInput = { ...input, documentIds: ids, expiresInDays: days };
   const sensitive = recs.filter((r) => r.summary.sensitivity === "sensitive").length;
+  const { locale } = env.ctx;
+  const when = say(locale, days === 1 ? "inOneDay" : "inDays", { n: days });
   const diff: Proposal["diff"] = [
-    { label: "Documents", before: null, after: clip(recs.map((r) => r.summary.title).join(", "), 300) },
-    { label: "Expires", before: null, after: `in ${days} day${days === 1 ? "" : "s"}${days < input.expiresInDays ? " (plan maximum)" : ""}` },
-    { label: "Password", before: null, after: input.password ? "set" : "none" },
-    { label: "Download", before: null, after: input.allowDownload ? "allowed" : "view only" },
+    // All of them, with what they are and where: a name alone may be one the AI has given.
+    { label: say(locale, "documents"), before: null, after: recs.map(({ summary: s }) => [s.title.replace(/\s+/g, " "), docTypeLabel(s.type, locale ?? "en"), s.folderPath].join(" · ")).join("\n") },
+    { label: say(locale, "expires"), before: null, after: days < input.expiresInDays ? say(locale, "planLimit", { when }) : when },
+    { label: say(locale, "password"), before: null, after: say(locale, input.password ? "set" : "none") },
+    { label: say(locale, "download"), before: null, after: say(locale, input.allowDownload ? "allowed" : "viewOnly") },
   ];
-  if (sensitive > 0) diff.push({ label: "Warning", before: null, after: `${sensitive} sensitive document${sensitive === 1 ? "" : "s"} (IDs, tax, medical…)` });
-  if (env.ctx.region === "cn") diff.push({ label: "Extraction code", before: null, after: "on (default)" });
+  if (sensitive > 0) diff.push({ label: say(locale, "warning"), before: null, after: say(locale, sensitive === 1 ? "oneSensitive" : "manySensitive", { n: sensitive }) });
+  if (env.ctx.region === "cn") diff.push({ label: say(locale, "extractionCode"), before: null, after: say(locale, "onByDefault") });
   const proposal = await propose(env, {
     kind: "share_link",
-    summary: `${env.ctx.client.name} wants to share ${ids.length} document${ids.length === 1 ? "" : "s"} with a link`,
+    summary: say(locale, ids.length === 1 ? "wantsShareOne" : "wantsShare", { who: env.ctx.client.name, n: ids.length }),
     ...(ids.length === 1 ? { documentId: ids[0] } : {}),
     diff,
     payload: { tool: "create_share_link", input: finalInput } satisfies ProposalPayload,
@@ -739,7 +785,7 @@ export async function createShareLink(env: Env, input: CreateShareLinkInput): Pr
 }
 
 export async function createPacket(env: Env, input: CreatePacketInput): Promise<Outcome> {
-  const scope = env.access.foldersAtLeast("read");
+  const scope = env.access.foldersAtLeast(MCP_TOOL_MIN_LEVEL.create_packet);
   if (scope.length === 0) {
     throw new ToolError("denied", `Creating a packet needs "read" access to at least one folder. ${SETTINGS_HINT}`, { detail: "no readable folder" });
   }

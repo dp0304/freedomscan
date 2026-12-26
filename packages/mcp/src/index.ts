@@ -8,7 +8,7 @@
  * proposals require confirmation in the app (push); document text wrapped as untrusted data;
  * free plan 100 calls/day; 10-minute signed PDF URLs.
  *
- * CONTRACT: the exported names and signatures below are relied on by other workstreams.
+ * The names exported here are what the other packages and the apps rely on: change one together with its users.
  * Public spec: docs/specs/mcp-tools.md.
  */
 
@@ -30,7 +30,8 @@ export { AccessResolver, folderLevel, grantExpired, levelAtLeast, visibleFolders
 export type { AccessSource, FolderAccess } from "./permissions.ts";
 
 // Injection labeling + sensitive value masking (§8.18.6, §9.1, §9.5)
-export { escapeDocumentText, isSensitiveField, maskSensitive, maskValue, UNTRUSTED_NOTE, wrapDocumentText } from "./wrap.ts";
+export { escapeDocumentText, isSensitiveField, maskOf, maskValue, sensitiveValues, UNTRUSTED_NOTE, wrapDocumentText } from "./wrap.ts";
+export type { Mask } from "./wrap.ts";
 
 // Tools — transport-independent core
 export { callTool } from "./tools.ts";
@@ -40,6 +41,7 @@ export { ToolError } from "./handlers.ts";
 
 // Proposals (confirmation flow)
 export { executeProposal, ProposalPayload } from "./proposals.ts";
+export { areasOf, listed, say, type Said } from "./say.ts";
 export type { ProposalResult } from "./proposals.ts";
 
 // Transports

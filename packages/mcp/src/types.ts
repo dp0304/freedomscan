@@ -11,6 +11,7 @@ import type {
   FillFormInput,
   Folder,
   ListRemindersInput,
+  Locale,
   McpToolName,
   PlanId,
   ProfileCard,
@@ -30,6 +31,8 @@ export interface McpContext {
   plan: PlanId;
   region: RegionCode;
   now: Date;
+  /** Language of the person who decides about requests. */
+  locale?: Locale;
 }
 
 export interface DataSearchHit {
@@ -52,6 +55,8 @@ export interface DocumentRecord {
   summary: DocumentSummary;
   fields: Field[];
   pages: { page: number; text: string }[];
+  /** What stood under a sensitive key in earlier versions: it may be on the page still, and is hidden there as well. */
+  earlier?: string[];
 }
 
 /** Implemented by services/server (DB + storage); InMemoryDataSource for tests and demos. */
@@ -62,7 +67,9 @@ export interface McpDataSource {
    * trashed documents. `options.sensitiveFolderIds` lists the folders where SENSITIVE documents may
    * be returned (the user granted that sensitive subtree); filtering on it lets a database return
    * `limit` useful hits. In `options.titleOnlyFolderIds` (AI has "titles" access) match the query
-   * against titles only, never text or fields. Results are re-checked here anyway (defense in depth).
+   * against titles only, never text or fields. In all folders but the sensitive ones match it against what `maskOf`
+   * leaves of a document: a number the AI sees as "•••• 1234" could otherwise be guessed digit by digit. The rest is
+   * re-checked here anyway (defense in depth).
    */
   search(
     ctx: McpContext,
@@ -99,6 +106,17 @@ export interface McpDataSource {
     id: string,
     update: { status: "approved" | "rejected" | "expired"; resultVersion?: number },
   ): Promise<Proposal | null>;
+  /**
+   * What a redaction will black out ("“ssn”: 2 places on page 1"), as rows of the confirmation screen. Only the
+   * user gets to see them: the AI could otherwise guess masked numbers one try at a time.
+   */
+  describeRedaction?(ctx: McpContext, documentId: string, action: Extract<EditAction, { kind: "redact" }>): Promise<Proposal["diff"]>;
+  /**
+   * What `fill_form` would fill in, by the names of the blanks: `diff` for the user's confirmation, `empty` (the
+   * blanks the card has nothing for) also for the AI, which can ask and call again with `overrides`. Fails when
+   * the form can't be filled in. No values of the card in either.
+   */
+  describeFilling?(ctx: McpContext, input: FillFormInput): Promise<{ diff: Proposal["diff"]; empty: string[] }>;
   /** For a nicer fill_form confirmation ("…with Anna's profile card"). Values are never sent to the AI. */
   getProfileCard?(ctx: McpContext, id: string): Promise<ProfileCard | null>;
 }

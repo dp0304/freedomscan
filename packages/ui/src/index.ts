@@ -12,7 +12,7 @@ export * from "./tokens.ts";
 
 export { cx } from "./components/cx.ts";
 export { Icon, ICON_NAMES, type IconName, type IconProps } from "./components/Icon.tsx";
-export { Button, LinkButton, Spinner, VisuallyHidden, type ButtonProps, type ButtonVariant, type ButtonSize, type LinkButtonProps } from "./components/Button.tsx";
+export { Button, Kbd, LinkButton, Spinner, VisuallyHidden, type ButtonProps, type ButtonVariant, type ButtonSize, type LinkButtonProps } from "./components/Button.tsx";
 export {
   FilterChip,
   Badge,
@@ -20,6 +20,7 @@ export {
   DEFAULT_SYNC_LABELS,
   ProgressBar,
   Banner,
+  EmptyArt,
   EmptyState,
   type FilterChipProps,
   type BadgeProps,
@@ -33,12 +34,8 @@ export {
 export {
   DocumentCard,
   ListRow,
-  FieldRow,
-  DEFAULT_FIELD_ROW_LABELS,
   type DocumentCardProps,
   type ListRowProps,
-  type FieldRowProps,
-  type FieldRowLabels,
   type RenderLink,
 } from "./components/Cards.tsx";
 export { Dialog, BottomSheet, ConsentDialog, type DialogProps, type ConsentDialogProps } from "./components/Dialog.tsx";
@@ -72,6 +69,7 @@ export {
   Checkbox,
   RadioGroup,
   SegmentedControl,
+  Slider,
   MenuButton,
   type TextFieldProps,
   type TextAreaFieldProps,
@@ -80,6 +78,7 @@ export {
   type CheckboxProps,
   type RadioGroupProps,
   type SegmentedControlProps,
+  type SliderProps,
   type MenuButtonProps,
   type MenuItem,
 } from "./components/Form.tsx";

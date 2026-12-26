@@ -4,12 +4,18 @@
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",
-  "description": "Design system: tokens (§12) for every client + React web components.",
+  "description": "Design system: tokens (\u00a712) for every client + React web components.",
   "exports": {
     ".": "./src/index.ts",
     "./tokens": "./src/tokens.ts",
+    "./hues": "./src/hues.ts",
+    "./brand": "./src/brand.ts",
+    "./progress": "./src/progress.ts",
     "./tokens.css": "./src/tokens.css",
-    "./components.css": "./src/components.css"
+    "./components.css": "./src/components.css",
+    "./brand/*": "./src/brand/*",
+    "./art/native": "./art/native.ts",
+    "./art/*": "./art/*"
   },
   "sideEffects": [
     "*.css"

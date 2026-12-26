@@ -15,6 +15,7 @@ import {
   ToastProvider,
   useToast,
 } from "../src/index.ts";
+import { hang } from "../src/components/hang.ts";
 
 describe("Dialog", () => {
   function Harness({ dismissible = true }: { dismissible?: boolean }) {
@@ -44,6 +45,68 @@ describe("Dialog", () => {
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Folder" }), { key: "Escape" });
     expect(screen.queryByRole("textbox", { name: "Folder" })).toBeNull();
     expect(document.activeElement).toBe(opener);
+  });
+
+  it("stays when a choice of files in it was closed without one, and goes when the dialog itself is cancelled", () => {
+    const onClose = vi.fn();
+    render(<Dialog open onClose={onClose} title="Add documents" children={<input type="file" aria-label="Files" />} />);
+    // Browsers let this event of the field come up to the dialog, whose own has the same name.
+    fireEvent(screen.getByLabelText("Files"), new Event("cancel", { bubbles: true }));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("returns focus as well when it is not closed but taken away", async () => {
+    function Short() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>Open</button>
+          {open ? <Dialog open onClose={() => setOpen(false)} title="Search" children={<input aria-label="Find" />} /> : null}
+        </>
+      );
+    }
+    render(<Short />);
+    const opener = screen.getByRole("button", { name: "Open" });
+    await userEvent.click(opener);
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Find" }));
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Find" }), { key: "Escape" });
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("rings the first control only for the keyboard: after a tap Safari would do it too, and the control looks chosen", async () => {
+    function Filters({ field = false }: { field?: boolean }) {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>Open</button>
+          <Dialog open={open} onClose={() => setOpen(false)} title="Differences">
+            {field ? <input aria-label="Name" /> : <button>Dates</button>}
+          </Dialog>
+        </>
+      );
+    }
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    const { unmount } = render(<Filters />);
+    const opener = screen.getByRole("button", { name: "Open" });
+    await userEvent.click(opener);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Dates" }));
+    expect(focus.mock.lastCall).toEqual([{ focusVisible: false }]);
+
+    await userEvent.keyboard("{Escape}");
+    opener.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Dates" }));
+    expect(focus.mock.lastCall?.[0]).toBeUndefined();
+    unmount();
+
+    // A field shows in every case that it waits for letters.
+    render(<Filters field />);
+    await userEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Name" }));
+    expect(focus.mock.lastCall?.[0]).toBeUndefined();
+    focus.mockRestore();
   });
 
   it("ignores Escape when not dismissible", async () => {
@@ -127,6 +190,27 @@ describe("Toast", () => {
     expect(screen.queryByText("Moved to Trash")).toBeNull();
   });
 
+  it("takes one of two answers and is gone after either", () => {
+    const [yes, no] = [vi.fn(), vi.fn()];
+    function Offer() {
+      const toast = useToast();
+      return <button onClick={() => toast.show({ message: "From now on?", action: { label: "Yes", onClick: yes }, other: { label: "No thanks", onClick: no } })}>Ask</button>;
+    }
+    render(
+      <ToastProvider>
+        <Offer />
+      </ToastProvider>,
+    );
+    for (const answer of ["No thanks", "Yes"]) {
+      act(() => void fireEvent.click(screen.getByRole("button", { name: "Ask" })));
+      // (closing it without an answer would look like a third one)
+      expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+      act(() => void fireEvent.click(screen.getByRole("button", { name: answer })));
+      expect(screen.queryByText("From now on?")).toBeNull();
+    }
+    expect([no.mock.calls.length, yes.mock.calls.length]).toEqual([1, 1]);
+  });
+
   it("lives in a labelled region with a polite status", () => {
     render(
       <ToastProvider label="Notifications">
@@ -187,12 +271,12 @@ describe("StorageOptionCard", () => {
     );
   }
 
-  it("starts with nothing selected and shows ✓/✕ with words", async () => {
+  it("starts with nothing selected, says ✓/✕ in words, too, and what a remote AI takes", async () => {
     render(<Harness />);
     const radios = screen.getAllByRole("radio") as HTMLInputElement[];
     expect(radios.every((r) => !r.checked)).toBe(true);
-    expect(screen.getAllByText("No").length).toBe(2);
-    expect(screen.getByText("After you turn on remote access")).toBeTruthy();
+    expect(screen.getAllByText(/: no$/)).toHaveLength(2);
+    expect(screen.getByText("Remote AI works after you turn on remote access.")).toBeTruthy();
     await userEvent.click(screen.getByText("Google Drive"));
     expect((screen.getByRole("radio", { name: /Google Drive/ }) as HTMLInputElement).checked).toBe(true);
   });
@@ -248,6 +332,38 @@ describe("MenuButton", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
+  it("keeps its list in sight: towards the middle at the side, upwards at the bottom, and no higher than there is room", () => {
+    const room = { top: 0, right: 390, bottom: 800, left: 0 };
+    const button = (left: number, top: number) => ({ left, top, right: left + 32, bottom: top + 32 });
+    // In the middle nothing changes.
+    expect(hang(button(340, 100), { width: 208, height: 300 }, room, "end")).toEqual({ up: false, shift: 0, most: 654 });
+    // The first card of a row: its right edge is nearer to the window's than the list is wide.
+    expect(hang(button(100, 100), { width: 208, height: 300 }, room, "end").shift).toBe(8 - (132 - 208));
+    expect(hang(button(300, 100), { width: 208, height: 300 }, room, "start").shift).toBe(382 - 508);
+    expect(hang(button(340, 700), { width: 208, height: 300 }, room, "end")).toMatchObject({ up: true, most: 686 });
+    // Little room on both sides: the larger one, and the list scrolls.
+    expect(hang(button(340, 260), { width: 208, height: 420 }, { ...room, bottom: 500 }, "end")).toMatchObject({ up: true, most: 246 });
+  });
+
+  it("goes by the box that cuts it off, not only by the window", async () => {
+    const rect = (r: Partial<DOMRect>) => () => ({ x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON: () => ({}), ...r }) as DOMRect;
+    render(
+      <div data-testid="panel" style={{ overflowX: "auto", overflowY: "auto" }}>
+        <MenuButton label="More" items={[{ id: "a", label: "A", onSelect: () => undefined }]} />
+      </div>,
+    );
+    screen.getByTestId("panel").getBoundingClientRect = rect({ left: 248, right: 900, top: 8, bottom: 400 });
+    const trigger = screen.getByRole("button", { name: "More" });
+    trigger.parentElement!.getBoundingClientRect = rect({ left: 300, right: 332, top: 350, bottom: 382 });
+    const size = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(208);
+    const high = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(200);
+    await userEvent.click(trigger);
+    const { style } = screen.getByRole("menu");
+    expect([style.right, style.bottom, style.top]).toEqual([`${332 - 208 - 256}px`, "calc(100% + 6px)", "auto"]);
+    size.mockRestore();
+    high.mockRestore();
+  });
+
   it("closes on Escape", async () => {
     render(<MenuButton label="More" items={[{ id: "a", label: "A", onSelect: () => undefined }]} />);
     const trigger = screen.getByRole("button", { name: "More" });
@@ -259,7 +375,7 @@ describe("MenuButton", () => {
 });
 
 describe("Switch", () => {
-  it("is a labelled switch whose state is also written as text", async () => {
+  it("is a labelled switch; its state is said once, not in a word beside it as well", async () => {
     function Harness() {
       const [on, setOn] = useState(false);
       return <Switch checked={on} onChange={setOn} label="Remote access" description="For the web app and remote AI" />;
@@ -267,9 +383,8 @@ describe("Switch", () => {
     render(<Harness />);
     const sw = screen.getByRole("switch", { name: "Remote access" });
     expect(sw.getAttribute("aria-checked")).toBe("false");
-    expect(sw.textContent).toContain("Off");
     await userEvent.click(sw);
     expect(sw.getAttribute("aria-checked")).toBe("true");
-    expect(sw.textContent).toContain("On");
+    expect(sw.textContent).toBe("");
   });
 });

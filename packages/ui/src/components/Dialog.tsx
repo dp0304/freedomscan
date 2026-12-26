@@ -1,7 +1,19 @@
-import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { cx } from "./cx.ts";
 import { Icon } from "./Icon.tsx";
 import { Button } from "./Button.tsx";
+
+/**
+ * Whether the last thing the person did was a tap or a click. Safari takes every focus set while a dialog opens for the
+ * keyboard's and rings the first control, which then looks chosen already; other browsers keep this in mind by themselves.
+ */
+let tapped = false;
+if (typeof document !== "undefined") {
+  document.addEventListener("pointerdown", () => void (tapped = true), true);
+  document.addEventListener("keydown", () => void (tapped = false), true);
+}
+/** What waits for letters: shown as such however the dialog was opened. */
+const TYPED = 'textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="range"])';
 
 export interface DialogProps {
   open: boolean;
@@ -13,18 +25,21 @@ export interface DialogProps {
   footer?: ReactNode;
   /** "dialog" = centered on web, bottom sheet on narrow screens; "sheet" = always a bottom sheet. */
   variant?: "dialog" | "sheet";
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "lg" | "xl";
   /** Escape / backdrop click / × close the dialog. Default true. Consent screens set false. */
   dismissible?: boolean;
   closeLabel?: string;
   initialFocus?: RefObject<HTMLElement | null>;
   className?: string;
+  /** Keep the title for screen readers but draw no header (command palette, custom layouts). */
+  hideHeader?: boolean;
 }
 
 /**
- * Dialog (web) / bottom sheet (narrow screens) per §12.6: handle, title, content, actions;
- * at most 90% of the viewport; radius 16. Uses the native <dialog> element so focus is
- * contained (inert background), Escape works, and focus returns to the opener on close.
+ * Dialog (web) / bottom sheet (narrow screens): `elevated`, `lg` radius, `lg` shadow over a
+ * blurred scrim; widths 440 / 560 / 720 (1160 for full editors); `headline` title + close; actions right, primary last.
+ * Uses the native <dialog> element so focus is contained (inert background), Escape works,
+ * and focus returns to the opener on close.
  */
 export function Dialog({
   open,
@@ -39,6 +54,7 @@ export function Dialog({
   closeLabel = "Close",
   initialFocus,
   className,
+  hideHeader = false,
 }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const opener = useRef<Element | null>(null);
@@ -67,7 +83,7 @@ export function Dialog({
         dialog.querySelector<HTMLElement>(
           'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]):not(.fs-dialog__close), [href], [tabindex]:not([tabindex="-1"])',
         );
-      (target ?? dialog).focus?.();
+      (target ?? dialog).focus?.(tapped && !target?.matches(TYPED) ? { focusVisible: false } : undefined);
     } else if (!open && dialog.open) {
       if (typeof dialog.close === "function") dialog.close();
       else dialog.removeAttribute("open");
@@ -76,11 +92,14 @@ export function Dialog({
     }
   }, [open, initialFocus]);
 
-  // Unmounting while open: restore focus.
-  useEffect(
+  // Taken away while it is open: closed first, while it is still there. Nothing behind an open dialog takes the focus.
+  useLayoutEffect(
     () => () => {
+      const dialog = ref.current;
+      if (!dialog?.open) return;
+      if (typeof dialog.close === "function") dialog.close();
       const back = opener.current as HTMLElement | null;
-      if (ref.current?.open && back?.isConnected) back.focus?.();
+      if (back?.isConnected) back.focus?.();
     },
     [],
   );
@@ -92,6 +111,8 @@ export function Dialog({
       aria-labelledby={titleId}
       aria-describedby={description ? descId : undefined}
       onCancel={(e) => {
+        // A file field in here that was closed without a choice says "cancel", too, and that comes up to the dialog: it stays.
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         if (dismissible) onCloseRef.current();
       }}
@@ -112,13 +133,13 @@ export function Dialog({
       {open ? (
         <div className="fs-dialog__panel">
           {variant === "sheet" ? <div className="fs-dialog__handle" aria-hidden="true" /> : <div className="fs-dialog__handle fs-dialog__handle--narrow" aria-hidden="true" />}
-          <header className="fs-dialog__header">
+          <header className={cx("fs-dialog__header", hideHeader && "fs-visually-hidden")}>
             <h2 id={titleId} className="fs-dialog__title">
               {title}
             </h2>
-            {dismissible ? (
+            {dismissible && !hideHeader ? (
               <button type="button" className="fs-dialog__close" aria-label={closeLabel} onClick={() => onCloseRef.current()}>
-                <Icon name="close" size={20} />
+                <Icon name="close" size={18} />
               </button>
             ) : null}
           </header>

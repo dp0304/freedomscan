@@ -10,12 +10,12 @@ import {
   Button,
   DocumentCard,
   EmptyState,
-  FieldRow,
   FilterChip,
   Icon,
   ListRow,
   ProgressBar,
   SyncStatus,
+  TextField,
 } from "../src/index.ts";
 
 describe("Button", () => {
@@ -92,49 +92,6 @@ describe("FilterChip", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: /Remove filter/ }));
     expect(onRemove).toHaveBeenCalled();
-  });
-});
-
-describe("FieldRow", () => {
-  it("marks medium confidence with a yellow 'Please confirm' badge", () => {
-    render(<FieldRow label="Tax" value="6.10 USD" confidence={0.71} />);
-    expect(screen.getByText("Please confirm")).toBeTruthy();
-    expect(screen.getByText("Please confirm").closest(".fs-badge")?.className).toContain("fs-badge--warning");
-  });
-
-  it("shows no confidence badge for high confidence and asks for low", () => {
-    const { rerender } = render(<FieldRow label="Vendor" value="Costco" confidence={0.98} />);
-    expect(screen.queryByText("Please confirm")).toBeNull();
-    rerender(<FieldRow label="Vendor" value="Costco" confidence={0.3} />);
-    expect(screen.getByText(/Not sure/)).toBeTruthy();
-  });
-
-  it("highlights the source when clicked", async () => {
-    const onSelect = vi.fn();
-    render(<FieldRow label="Total" value="83.20" confidence={0.96} onSelect={onSelect} active />);
-    const main = screen.getByRole("button", { name: /Total/ });
-    expect(main.getAttribute("aria-pressed")).toBe("true");
-    await userEvent.click(main);
-    expect(onSelect).toHaveBeenCalledTimes(1);
-  });
-
-  it("masks sensitive values until revealed", async () => {
-    function Harness() {
-      const [revealed, setRevealed] = useState(false);
-      return <FieldRow label="Passport number" value="X12345678" masked={{ masked: "•••• 5678", revealed, onToggle: () => setRevealed((r) => !r) }} />;
-    }
-    render(<Harness />);
-    expect(screen.getByText("•••• 5678")).toBeTruthy();
-    expect(screen.queryByText("X12345678")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Show: Passport number" }));
-    expect(screen.getByText("X12345678")).toBeTruthy();
-  });
-
-  it("offers a confirm action for uncertain values", async () => {
-    const onConfirm = vi.fn();
-    render(<FieldRow label="Tax" value="6.10" confidence={0.6} onConfirm={onConfirm} />);
-    await userEvent.click(screen.getByRole("button", { name: "Looks right" }));
-    expect(onConfirm).toHaveBeenCalled();
   });
 });
 
@@ -305,5 +262,19 @@ describe("fireEvent smoke", () => {
       fireEvent.click(screen.getByRole("button", { name: "Tax" }));
     });
     expect(onChange).toHaveBeenCalledWith(true);
+  });
+});
+
+describe("TextField", () => {
+  it("shows what is typed into a password field, and hides it again", async () => {
+    render(<TextField label="Password" type="password" reveal={{ show: "Show password", hide: "Hide password" }} />);
+    const field = screen.getByLabelText("Password") as HTMLInputElement;
+    await userEvent.type(field, "s3cret");
+    expect(field.type).toBe("password");
+    await userEvent.click(screen.getByRole("button", { name: "Show password" }));
+    expect(field.type).toBe("text");
+    expect(field.value).toBe("s3cret");
+    await userEvent.click(screen.getByRole("button", { name: "Hide password" }));
+    expect(field.type).toBe("password");
   });
 });

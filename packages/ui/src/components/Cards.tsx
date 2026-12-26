@@ -1,8 +1,6 @@
 import type { MouseEvent, ReactElement, ReactNode } from "react";
-import { confidenceLevel, type ConfidenceLevel } from "@freedomscan/schema";
 import { cx } from "./cx.ts";
 import { Icon, type IconName } from "./Icon.tsx";
-import { Badge } from "./Status.tsx";
 
 /** Lets apps render their router link (e.g. react-router `<Link>`) for the primary action. */
 export type RenderLink = (props: { className: string; children: ReactNode; "aria-current"?: "page" }) => ReactElement;
@@ -30,39 +28,47 @@ function PrimaryAction({ href, renderLink, onOpen, active, className, children }
   );
 }
 
-function SelectBox({ selected, onChange, label }: { selected: boolean; onChange?: (v: boolean) => void; label: string }) {
+function SelectBox({ selected, onChange, label, className }: { selected: boolean; onChange?: (v: boolean) => void; label: string; className?: string }) {
   return (
-    <label className="fs-select-box">
+    <label className={cx("fs-select-box", className)}>
       <input type="checkbox" checked={selected} onChange={(e) => onChange?.(e.currentTarget.checked)} aria-label={label} />
       <span className="fs-select-box__mark" aria-hidden="true">
-        <Icon name="check" size={14} />
+        <Icon name="check" size={14} strokeWidth={2.5} />
       </span>
     </label>
   );
 }
 
-function ThumbPlaceholder({ icon = "document", size }: { icon?: IconName; size: number }) {
+/** A sheet of paper with skeleton text lines — never a blank rectangle. */
+function ThumbPlaceholder() {
   return (
-    <span className="fs-thumb-placeholder">
-      <Icon name={icon} size={size} />
+    <span className="fs-thumb-placeholder" aria-hidden="true">
+      <span className="fs-thumb-placeholder__lines" />
     </span>
   );
 }
 
 // ---------------------------------------------------------------------------
-// DocumentCard (grid) §12.6: 3:4 thumbnail, radius 10, gray-200 border, title ≤ 2 lines
-// 15 semibold, metadata 13 gray-700, status badge top-right, checkbox top-left when selecting.
-// Thumbnails keep paper color in dark mode (§12.2).
+// DocumentCard (grid): the paper sits in a well (aspect 4:5); below it the title (2 lines,
+// full title in the tooltip) and footnote metadata; status pills only when there is something
+// to say. Hover shows the select circle and quick actions; selected rings the well.
 // ---------------------------------------------------------------------------
 export interface DocumentCardProps extends PrimaryActionProps {
   title: string;
+  /** What is written on the card when a part of the title stands elsewhere on it; the tooltip has it all. */
+  name?: string;
   meta?: ReactNode;
   thumbnail?: ReactNode;
+  /** @deprecated The fallback is always a sketched page now. */
   thumbnailIcon?: IconName;
-  /** Status badges (top-right), e.g. <Badge tone="warning">Please confirm</Badge>. */
+  /** Status pills, e.g. <Badge tone="warning">Please confirm</Badge>. */
   badges?: ReactNode;
+  /** Quick actions shown on hover / focus at the top-right of the well (small ghost buttons). */
+  actions?: ReactNode;
+  /** Selection mode is on: the select circle stays visible. */
   selectable?: boolean;
   selected?: boolean;
+  /** When set, the select circle is available on hover even outside selection mode. */
   onSelectedChange?: (selected: boolean) => void;
   selectLabel?: string;
   className?: string;
@@ -70,10 +76,12 @@ export interface DocumentCardProps extends PrimaryActionProps {
 
 export function DocumentCard({
   title,
+  name = title,
   meta,
   thumbnail,
-  thumbnailIcon,
+  thumbnailIcon: _thumbnailIcon,
   badges,
+  actions,
   selectable = false,
   selected = false,
   onSelectedChange,
@@ -82,26 +90,35 @@ export function DocumentCard({
   ...action
 }: DocumentCardProps) {
   return (
-    <article className={cx("fs-doc-card", selectable && "fs-doc-card--selecting", selected && "fs-doc-card--selected", action.active && "fs-doc-card--active", className)}>
-      <div className="fs-doc-card__thumb">{thumbnail ?? <ThumbPlaceholder icon={thumbnailIcon} size={32} />}</div>
-      {badges ? <div className="fs-doc-card__badges">{badges}</div> : null}
+    <article
+      className={cx(
+        "fs-doc-card",
+        selectable && "fs-doc-card--selecting",
+        selected && "fs-doc-card--selected",
+        action.active && "fs-doc-card--active",
+        className,
+      )}
+    >
+      <div className="fs-doc-card__well">{thumbnail ?? <ThumbPlaceholder />}</div>
       <div className="fs-doc-card__text">
-        <PrimaryAction {...action} className="fs-doc-card__title fs-stretched">
-          {title}
-        </PrimaryAction>
+        <span className="fs-doc-card__title-wrap" title={title}>
+          <PrimaryAction {...action} className="fs-doc-card__title fs-stretched">
+            {name}
+          </PrimaryAction>
+        </span>
         {meta ? <div className="fs-doc-card__meta">{meta}</div> : null}
+        {badges ? <div className="fs-doc-card__badges">{badges}</div> : null}
       </div>
-      {selectable || selected ? (
-        <div className="fs-doc-card__select">
-          <SelectBox selected={selected} onChange={onSelectedChange} label={selectLabel ?? `Select ${title}`} />
-        </div>
+      {actions ? <div className="fs-doc-card__actions">{actions}</div> : null}
+      {selectable || selected || onSelectedChange ? (
+        <SelectBox className="fs-doc-card__select" selected={selected} onChange={onSelectedChange} label={selectLabel ?? `Select ${title}`} />
       ) : null}
     </article>
   );
 }
 
 // ---------------------------------------------------------------------------
-// ListRow §12.6: height 64, 40×52 thumbnail, title + metadata, trailing chevron or "more".
+// ListRow: 64 tall, 36×48 paper thumbnail, title + footnote metadata, trailing chevron or "more".
 // ---------------------------------------------------------------------------
 export interface ListRowProps extends PrimaryActionProps {
   title: ReactNode;
@@ -124,7 +141,7 @@ export function ListRow({
   title,
   meta,
   thumbnail,
-  thumbnailIcon,
+  thumbnailIcon: _thumbnailIcon,
   trailing,
   badges,
   selectable = false,
@@ -146,7 +163,7 @@ export function ListRow({
           <Icon name={leadingIcon} size={20} />
         </span>
       ) : (
-        <div className="fs-row__thumb">{thumbnail ?? <ThumbPlaceholder icon={thumbnailIcon} size={20} />}</div>
+        <div className="fs-row__thumb">{thumbnail ?? <ThumbPlaceholder />}</div>
       )}
       <div className="fs-row__text">
         {interactive ? (
@@ -160,91 +177,6 @@ export function ListRow({
       </div>
       {badges ? <div className="fs-row__badges">{badges}</div> : null}
       <div className="fs-row__trailing">{trailing ?? (interactive ? <Icon name="chevronRight" size={20} /> : null)}</div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// FieldRow §12.6: label 13 gray-700, value 17; medium confidence → yellow "Please confirm";
-// clicking highlights the source box on the page (primary-500 2px frame + 10% fill).
-// Sensitive values are masked (•••• 1234) with an explicit Show toggle.
-// ---------------------------------------------------------------------------
-export interface FieldRowLabels {
-  pleaseConfirm: string;
-  notSure: string;
-  confirmed: string;
-  show: string;
-  hide: string;
-  confirm: string;
-  showSource: string;
-}
-
-export const DEFAULT_FIELD_ROW_LABELS: FieldRowLabels = {
-  pleaseConfirm: "Please confirm",
-  notSure: "Not sure — please check",
-  confirmed: "Confirmed",
-  show: "Show",
-  hide: "Hide",
-  confirm: "Looks right",
-  showSource: "Show where this was found",
-};
-
-export interface FieldRowProps {
-  label: string;
-  value: ReactNode;
-  confidence?: number;
-  confirmed?: boolean;
-  /** When set, the value is shown masked until revealed. */
-  masked?: { masked: string; revealed: boolean; onToggle: () => void };
-  onSelect?: () => void;
-  active?: boolean;
-  onConfirm?: () => void;
-  labels?: Partial<FieldRowLabels>;
-  className?: string;
-}
-
-export function FieldRow({ label, value, confidence, confirmed, masked, onSelect, active, onConfirm, labels, className }: FieldRowProps) {
-  const L = { ...DEFAULT_FIELD_ROW_LABELS, ...labels };
-  const level: ConfidenceLevel | null = confidence == null || confirmed ? null : confidenceLevel(confidence);
-  const shown = masked ? (masked.revealed ? value : masked.masked) : value;
-  const body = (
-    <>
-      <span className="fs-field__label">{label}</span>
-      <span className={cx("fs-field__value", masked && !masked.revealed && "fs-field__value--masked")}>{shown}</span>
-    </>
-  );
-  return (
-    <div className={cx("fs-field", active && "fs-field--active", level && `fs-field--${level}`, className)} data-confidence={level ?? undefined}>
-      {onSelect ? (
-        <button type="button" className="fs-field__main" onClick={onSelect} aria-pressed={active ?? false} title={L.showSource}>
-          {body}
-        </button>
-      ) : (
-        <div className="fs-field__main">{body}</div>
-      )}
-      <div className="fs-field__aside">
-        {level === "medium" ? <Badge tone="warning">{L.pleaseConfirm}</Badge> : null}
-        {level === "low" ? (
-          <Badge tone="warning" icon="help">
-            {L.notSure}
-          </Badge>
-        ) : null}
-        {confirmed ? (
-          <Badge tone="success" icon="check">
-            {L.confirmed}
-          </Badge>
-        ) : null}
-        {level && level !== "high" && onConfirm ? (
-          <button type="button" className="fs-field__confirm" onClick={onConfirm}>
-            {L.confirm}
-          </button>
-        ) : null}
-        {masked ? (
-          <button type="button" className="fs-field__reveal" onClick={masked.onToggle} aria-pressed={masked.revealed} aria-label={`${masked.revealed ? L.hide : L.show}: ${label}`}>
-            <Icon name={masked.revealed ? "eyeOff" : "eye"} size={18} />
-          </button>
-        ) : null}
-      </div>
     </div>
   );
 }

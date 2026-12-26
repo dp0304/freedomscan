@@ -18,7 +18,8 @@ export interface PlanChoice {
 
 export interface PlanCardProps {
   name: string;
-  price: ReactNode;
+  /** Left out while it is not known. */
+  price?: ReactNode;
   /** e.g. "or $2.99 / month". Plain text — never a strike-through or "save X%". */
   priceNote?: ReactNode;
   /** Up to three points (§12.6). */
@@ -56,7 +57,7 @@ export function PlanCard({
           </span>
         ) : null}
       </header>
-      <p className="fs-plan__price">{price}</p>
+      {price ? <p className="fs-plan__price">{price}</p> : null}
       {priceNote ? <p className="fs-plan__note">{priceNote}</p> : null}
       <ul className="fs-plan__features">
         {features.slice(0, 3).map((f) => (
@@ -103,32 +104,29 @@ export function PlanGrid({ header = PLAN_GRID_HEADER, children, footer }: { head
 }
 
 // ---------------------------------------------------------------------------
-// StorageOptionCard (§12.6, §8.1, §13.2): brand mark, name, three attribute rows
-// (who can see / web / remote AI) as ✓ or ✕ with text, and one "good for" line.
+// StorageOptionCard (§12.6, §8.1, §13.2): mark, name, whom it suits, and three facts in one
+// line: who can see, other devices, remote AI (✓ or ✕, in words for screen readers).
 // Native radio input: no option is preselected (decision #3).
 // ---------------------------------------------------------------------------
 export type Availability = "yes" | "no" | "needs_remote_access" | "self_host_only";
 
 export interface StorageOptionLabels {
-  whoCanSee: string;
   web: string;
   remoteAi: string;
   yes: string;
   no: string;
+  /** What it takes, a sentence under the facts. */
   needsRemoteAccess: string;
   selfHostOnly: string;
-  goodFor: string;
 }
 
 export const DEFAULT_STORAGE_OPTION_LABELS: StorageOptionLabels = {
-  whoCanSee: "Who can see",
-  web: "Web",
+  web: "Other devices",
   remoteAi: "Remote AI",
-  yes: "Yes",
-  no: "No",
-  needsRemoteAccess: "After you turn on remote access",
-  selfHostOnly: "With a self-hosted server",
-  goodFor: "Good for",
+  yes: "yes",
+  no: "no",
+  needsRemoteAccess: "Remote AI works after you turn on remote access.",
+  selfHostOnly: "Remote AI works if the server can be reached from the internet.",
 };
 
 export interface StorageOptionCardProps {
@@ -149,14 +147,13 @@ export interface StorageOptionCardProps {
   className?: string;
 }
 
-function AvailabilityValue({ value, labels }: { value: Availability; labels: StorageOptionLabels }) {
-  const ok = value === "yes";
-  const partial = value === "needs_remote_access" || value === "self_host_only";
-  const text = value === "yes" ? labels.yes : value === "no" ? labels.no : value === "needs_remote_access" ? labels.needsRemoteAccess : labels.selfHostOnly;
+function AvailabilityFact({ name, value, labels }: { name: string; value: Availability; labels: StorageOptionLabels }) {
+  const ok = value !== "no";
   return (
-    <span className={cx("fs-avail", ok ? "fs-avail--yes" : partial ? "fs-avail--partial" : "fs-avail--no")}>
-      <Icon name={ok ? "check" : partial ? "info" : "close"} size={16} />
-      <span>{text}</span>
+    <span className={cx("fs-storage__fact", ok && "fs-storage__fact--yes")}>
+      <Icon name={ok ? "check" : "close"} size={16} strokeWidth={2} />
+      {name}
+      <span className="fs-visually-hidden">: {ok ? labels.yes : labels.no}</span>
     </span>
   );
 }
@@ -179,6 +176,7 @@ export function StorageOptionCard({
   className,
 }: StorageOptionCardProps) {
   const L = { ...DEFAULT_STORAGE_OPTION_LABELS, ...labels };
+  const condition = [web, remoteAi].includes("needs_remote_access") ? L.needsRemoteAccess : [web, remoteAi].includes("self_host_only") ? L.selfHostOnly : null;
   return (
     <label className={cx("fs-storage", selected && "fs-storage--selected", disabled && "fs-storage--disabled", className)}>
       <input
@@ -190,33 +188,33 @@ export function StorageOptionCard({
         disabled={disabled}
         onChange={() => onSelect(value)}
       />
-      <span className="fs-storage__head">
-        <span className="fs-storage__mark" aria-hidden="true">
-          <Icon name={icon} size={24} />
-        </span>
-        <span className="fs-storage__name">{name}</span>
-        {badge ? <span className="fs-storage__badge">{badge}</span> : null}
+      <span className="fs-storage__mark" aria-hidden="true">
+        <Icon name={icon} size={24} />
       </span>
-      <span className="fs-storage__attrs">
-        <span className="fs-storage__attr">
-          <span className="fs-storage__key">{L.whoCanSee}</span>
-          <span>{visibility}</span>
+      <span className="fs-storage__text">
+        <span className="fs-storage__name">
+          {name}
+          {badge ? <span className="fs-storage__badge">{badge}</span> : null}
         </span>
-        <span className="fs-storage__attr">
-          <span className="fs-storage__key">{L.web}</span>
-          <AvailabilityValue value={web} labels={L} />
-        </span>
-        <span className="fs-storage__attr">
-          <span className="fs-storage__key">{L.remoteAi}</span>
-          <AvailabilityValue value={remoteAi} labels={L} />
-        </span>
+        {goodFor ? <span className="fs-storage__good">{goodFor}</span> : null}
       </span>
-      {goodFor ? (
-        <span className="fs-storage__good">
-          {L.goodFor}: {goodFor}
+      <span className="fs-storage__tick" aria-hidden="true">
+        {selected ? <Icon name="check" size={14} strokeWidth={2.75} /> : null}
+      </span>
+      <span className="fs-storage__facts">
+        <span className="fs-storage__fact">
+          <Icon name="eye" size={16} />
+          {visibility}
         </span>
-      ) : null}
-      {note ? <span className="fs-storage__note">{note}</span> : null}
+        <AvailabilityFact name={L.web} value={web} labels={L} />
+        <AvailabilityFact name={L.remoteAi} value={remoteAi} labels={L} />
+        {condition || note ? (
+          <span className="fs-storage__note">
+            {note}
+            {condition}
+          </span>
+        ) : null}
+      </span>
     </label>
   );
 }

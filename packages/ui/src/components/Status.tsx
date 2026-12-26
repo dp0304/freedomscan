@@ -65,17 +65,21 @@ const TONE_ICON: Record<Tone, IconName | null> = {
 export interface BadgeProps {
   tone?: Tone;
   icon?: IconName | null;
+  /** A 6 px leading dot instead of an icon. */
+  dot?: boolean;
   children: ReactNode;
   className?: string;
   title?: string;
 }
 
-export function Badge({ tone = "neutral", icon, children, className, title }: BadgeProps) {
-  const iconName = icon === undefined ? TONE_ICON[tone] : icon;
+/** Status pill: 22 tall, `label` text, a leading 12 px icon or 6 px dot, tonal fill. */
+export function Badge({ tone = "neutral", icon, dot = false, children, className, title }: BadgeProps) {
+  const iconName = dot ? null : icon === undefined ? TONE_ICON[tone] : icon;
   return (
     <span className={cx("fs-badge", `fs-badge--${tone}`, className)} title={title}>
-      {iconName ? <Icon name={iconName} size={14} /> : null}
-      <span>{children}</span>
+      {dot ? <span className="fs-badge__dot" aria-hidden="true" /> : null}
+      {iconName ? <Icon name={iconName} size={12} strokeWidth={2.25} /> : null}
+      <span className="fs-badge__text">{children}</span>
     </span>
   );
 }
@@ -201,91 +205,57 @@ export function Banner({ tone = "info", title, children, action, onDismiss, dism
 }
 
 // ---------------------------------------------------------------------------
-// EmptyState (§12.6, §13.17): 120px line illustration, title, one line, primary action.
+// EmptyState: a 120 px illustration composed of paper sheets (−6° / 4°), scan-frame corners in
+// `primary` and one small gradient accent; `headline` title, ≤ 36ch body, one primary action.
 // ---------------------------------------------------------------------------
 export interface EmptyStateProps {
   title: string;
   description?: ReactNode;
-  /** Illustration variant; all are single-color line drawings (§12.9). */
-  illustration?: "documents" | "search" | "cloud" | "tool" | "lock" | "inbox" | "none";
+  /** Which accent the illustration carries. */
+  illustration?: "documents" | "search" | "cloud" | "tool" | "lock" | "inbox" | "trash" | "none";
+  /** A picture of its own instead of the paper sheets. */
+  art?: ReactNode;
   action?: { label: string; onClick: () => void; icon?: IconName };
   secondaryActions?: { label: string; onClick: () => void; icon?: IconName }[];
   className?: string;
-  headingLevel?: 2 | 3;
+  /** 1 where the empty state is all the page has to say. */
+  headingLevel?: 1 | 2 | 3;
+  /** Smaller art and spacing, for empty panels and cards. */
+  compact?: boolean;
 }
 
-function Illustration({ kind }: { kind: NonNullable<EmptyStateProps["illustration"]> }) {
-  if (kind === "none") return null;
-  const common = {
-    width: 120,
-    height: 120,
-    viewBox: "0 0 120 120",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 2,
-    strokeLinecap: "round" as const,
-    strokeLinejoin: "round" as const,
-    "aria-hidden": true,
-    className: "fs-empty__art",
-  };
-  // Brand concept (§12.9): the four corners of a scan frame, the top-right one opening outward.
-  const frame = <path d="M22 38V28a6 6 0 0 1 6-6h10M98 82v10a6 6 0 0 1-6 6H82M38 98H28a6 6 0 0 1-6-6V82M82 22h10l12-12" />;
-  switch (kind) {
-    case "documents":
-      return (
-        <svg {...common}>
-          {frame}
-          <path d="M44 34h24l10 10v40a2 2 0 0 1-2 2H44a2 2 0 0 1-2-2V36a2 2 0 0 1 2-2z" />
-          <path d="M68 34v10h10M50 56h20M50 64h20M50 72h12" />
-        </svg>
-      );
-    case "search":
-      return (
-        <svg {...common}>
-          {frame}
-          <circle cx="56" cy="56" r="18" />
-          <path d="m69 69 15 15" />
-        </svg>
-      );
-    case "cloud":
-      return (
-        <svg {...common}>
-          {frame}
-          <path d="M44 78a12 12 0 0 1-1.6-23.9 15 15 0 0 1 28.9 3.6A10.5 10.5 0 0 1 72 78z" />
-        </svg>
-      );
-    case "lock":
-      return (
-        <svg {...common}>
-          {frame}
-          <rect x="42" y="54" width="36" height="28" rx="4" />
-          <path d="M50 54v-8a10 10 0 0 1 20 0v8M60 64v8" />
-        </svg>
-      );
-    case "inbox":
-      return (
-        <svg {...common}>
-          {frame}
-          <path d="M38 64l7-20a4 4 0 0 1 3.8-2.7h22.4A4 4 0 0 1 75 44l7 20v14a4 4 0 0 1-4 4H42a4 4 0 0 1-4-4z" />
-          <path d="M38 64h12l3 5h14l3-5h12" />
-        </svg>
-      );
-    case "tool":
-    default:
-      return (
-        <svg {...common}>
-          {frame}
-          <path d="M66 40a12 12 0 0 0-11.5 15.7L38.8 71.4a5 5 0 0 0 7.1 7.1l15.7-15.7A12 12 0 0 0 78 52l-7.4 7.4-7-1-1-7L70 44a12 12 0 0 0-4-4z" />
-        </svg>
-      );
-  }
-}
+const ACCENT_ICON: Record<Exclude<NonNullable<EmptyStateProps["illustration"]>, "none">, IconName> = {
+  documents: "scan",
+  search: "search",
+  cloud: "cloud",
+  tool: "tools",
+  lock: "lock",
+  inbox: "inbox",
+  trash: "trash",
+};
 
-export function EmptyState({ title, description, illustration = "documents", action, secondaryActions, className, headingLevel = 2 }: EmptyStateProps) {
-  const H = headingLevel === 2 ? "h2" : "h3";
+export function EmptyArt({ kind = "documents", className }: { kind?: Exclude<NonNullable<EmptyStateProps["illustration"]>, "none">; className?: string }) {
   return (
-    <div className={cx("fs-empty", className)}>
-      <Illustration kind={illustration} />
+    <div className={cx("fs-empty__art", className)} aria-hidden="true">
+      <span className="fs-empty__sheet fs-empty__sheet--back" />
+      <span className="fs-empty__sheet fs-empty__sheet--front">
+        <span className="fs-empty__lines" />
+      </span>
+      <svg className="fs-empty__corners" viewBox="0 0 120 120" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M18 34V24a6 6 0 0 1 6-6h10M86 18h10a6 6 0 0 1 6 6v10M102 86v10a6 6 0 0 1-6 6H86M34 102H24a6 6 0 0 1-6-6V86" />
+      </svg>
+      <span className="fs-empty__accent">
+        <Icon name={ACCENT_ICON[kind]} size={18} strokeWidth={2} />
+      </span>
+    </div>
+  );
+}
+
+export function EmptyState({ title, description, illustration = "documents", art, action, secondaryActions, className, headingLevel = 2, compact = false }: EmptyStateProps) {
+  const H = `h${headingLevel}` as const;
+  return (
+    <div className={cx("fs-empty", compact && "fs-empty--compact", className)}>
+      {art ? <div className="fs-empty__picture">{art}</div> : illustration === "none" ? null : <EmptyArt kind={illustration} />}
       <H className="fs-empty__title">{title}</H>
       {description ? <p className="fs-empty__text">{description}</p> : null}
       {action || secondaryActions?.length ? (
@@ -296,7 +266,7 @@ export function EmptyState({ title, description, illustration = "documents", act
             </Button>
           ) : null}
           {secondaryActions?.map((a) => (
-            <Button key={a.label} variant="secondary" icon={a.icon} onClick={a.onClick}>
+            <Button key={a.label} variant={action ? "ghost" : "secondary"} icon={a.icon} onClick={a.onClick}>
               {a.label}
             </Button>
           ))}

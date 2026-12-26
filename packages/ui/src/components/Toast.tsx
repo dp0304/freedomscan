@@ -10,6 +10,8 @@ export interface ToastOptions {
   tone?: ToastTone;
   /** Destructive actions must offer "Undo" (§12.6). */
   action?: { label: string; onClick: () => void };
+  /** Another answer, before that one: "No thanks". It closes the toast as well, so there is no × then. */
+  other?: { label: string; onClick: () => void };
   /** Default 4000 ms (§12.6 / motion.toastMs). Timers pause while hovered or focused. */
   durationMs?: number;
 }
@@ -49,25 +51,29 @@ function ToastView({ item, paused, onDone, dismissLabel }: { item: ToastItem; pa
 
   const tone = item.tone ?? "neutral";
   const icon = TONE_ICON[tone];
+  const answer = (a: NonNullable<ToastOptions["action"]>, className: string) => (
+    <button
+      type="button"
+      className={className}
+      onClick={() => {
+        a.onClick();
+        onDone(item.id);
+      }}
+    >
+      {a.label}
+    </button>
+  );
   return (
     <li className={cx("fs-toast", `fs-toast--${tone}`)} role={tone === "error" ? "alert" : "status"}>
       {icon ? <Icon name={icon} size={20} className="fs-toast__icon" /> : null}
       <div className="fs-toast__message">{item.message}</div>
-      {item.action ? (
-        <button
-          type="button"
-          className="fs-toast__action"
-          onClick={() => {
-            item.action?.onClick();
-            onDone(item.id);
-          }}
-        >
-          {item.action.label}
+      {item.other ? answer(item.other, "fs-toast__action fs-toast__action--other") : null}
+      {item.action ? answer(item.action, "fs-toast__action") : null}
+      {item.other ? null : (
+        <button type="button" className="fs-toast__close" aria-label={dismissLabel} onClick={() => onDone(item.id)}>
+          <Icon name="close" size={16} />
         </button>
-      ) : null}
-      <button type="button" className="fs-toast__close" aria-label={dismissLabel} onClick={() => onDone(item.id)}>
-        <Icon name="close" size={16} />
-      </button>
+      )}
     </li>
   );
 }

@@ -37,9 +37,10 @@ All boxes in `document.json` and in the API are **normalized** `[x0, y0, x1, y1]
 ### 2.1 Page image
 
 - Drawn with `q <matrix> cm /FsImgN Do Q` covering the page (or centered on A4/Letter paper).
-- JPEG photos are stored as-is (`/DCTDecode`, EXIF orientation applied through the placement
-  matrix, never by re-encoding). PNG data is stored losslessly (`/FlateDecode` with
-  `/DecodeParms << /Predictor 15 … >>`); 1-bit scans stay 1-bit.
+- The picture data of a JPEG photo is stored as it is (`/DCTDecode`, EXIF orientation applied through
+  the placement matrix, never by re-encoding). What a camera or a program wrote beside it is left out:
+  place, time, owner, the small preview, comments. The colour profile stays. PNG data is stored
+  losslessly (`/FlateDecode` with `/DecodeParms << /Predictor 15 … >>`); 1-bit scans stay 1-bit.
 - Page size for `fit` pages = image pixels ÷ DPI × 72 (DPI from the input, else the file header, else 300).
 
 ### 2.2 Text layer
@@ -127,8 +128,9 @@ The catalog `/Lang` is set from `language`; `/ViewerPreferences /DisplayDocTitle
 `dc:format` (`application/pdf`), `dc:title`, `dc:subject` (tags), `dc:language`, `dc:date`
 (`documentDate`), `xmp:CreateDate`, `xmp:ModifyDate`, `xmp:CreatorTool`, `pdf:Producer`,
 `pdf:Keywords`, `xmpMM:DocumentID` = `freedomscan:<id>`, `xmpMM:VersionID` = version number, and the
-Freedomscan namespace **`https://freedomscan.app/ns/document/1/`** (prefix `fs`):
-`fs:schema`, `fs:id`, `fs:type`, `fs:version`.
+Freedomscan namespace **`https://github.com/dp0304/freedomscan/ns/document/1/`** (prefix `fs`):
+`fs:schema`, `fs:id`, `fs:type`, `fs:version`. (Files written before 26 December 2026 name it
+`https://freedomscan.app/ns/document/1/`, an address that was never ours; nothing reads it.)
 
 Mirrors are conveniences; on conflict `document.json` wins.
 
@@ -139,8 +141,9 @@ Mirrors are conveniences; on conflict `document.json` wins.
 | No `document.json` | foreign PDF (`absent`); the app may import it as a new document |
 | Invalid JSON / fails validation | `invalid` — keep the PDF, do not trust the metadata |
 | `freedomscan.document/1.x` with x ≥ 0 | accepted; unknown keys are ignored (and dropped on rewrite) |
+| `type`, a reminder's `kind` or `source.mode` the reader does not know | the type counts as `other`; the reminder or the mode is left out |
 | `freedomscan.document/2.x` or later | `unsupported_version` — read-only, do not rewrite |
-| Encrypted PDF | metadata is readable only with the password |
+| Encrypted PDF | metadata, and every other text in the file, is readable only with the password (§7) |
 
 ---
 
@@ -167,11 +170,13 @@ At the root of the library folder (cloud drive or local):
 | `.freedomscan/versions/<docId>/<n>.pdf` | previous versions of a document, `n` = `version.number` | **no** |
 | `.freedomscan/thumbnails/` | page thumbnails | yes |
 | `.freedomscan/settings/` | library settings | yes (defaults) |
+| `.freedomscan/settings/rules.json` | the filing rules, one set for all devices that use this folder | **no** |
 | `.freedomscan/trash/` | deleted documents, purged after 30 days | — |
+| `.freedomscan/tmp/` | uploads on their way | yes |
 | `.freedomscan/README.txt` | "This is a system folder… If deleted, the index will be rebuilt, but version history will be lost." (localized) | yes |
 
-Default version retention: keep the last 10 versions, at most 365 days. The internal formats of
-`index/`, `thumbnails/` and `settings/` are implementation details, not part of this spec.
+Default version retention: the last 10 versions, and every one younger than 365 days. The internal
+formats of `index/`, `thumbnails/` and `settings/` are implementation details, not part of this spec.
 
 Document files themselves live in ordinary, human-readable folders and file names (§8.9.2).
 
@@ -196,16 +201,21 @@ Document files themselves live in ordinary, human-readable folders and file name
 - **Redaction** removes data, not just covers it: on scanned pages the boxes are burned into the
   image pixels and every text-layer word touching a box is deleted; other pages are re-rendered as
   an image (boxes burned in) plus a text layer of the remaining words. Annotations touching a box,
-  page thumbnails and (for re-rendered pages) the structure tree are removed; `document.json` fields
-  located in a box or containing removed text are deleted. Unreachable objects are not written.
-- **Encryption** uses AES-256 (PDF 2.0, revision 6).
+  page thumbnails and (for re-rendered pages) the structure tree are removed. `document.json` fields
+  that lie in a box or say what was removed, in whatever notation, are deleted with their reminders,
+  unless the value can still be read elsewhere. Attached files, scripts, the data behind a form and
+  what the file says about its author go; title and bookmarks stay unless they name what was removed.
+  Unreachable objects are not written.
+- **Encryption** uses AES-256 (PDF 2.0, revision 6), for the streams and for every string: title, tags,
+  form values, notes, bookmarks and the names of attachments, too.
 
 ---
 
 ## 8. Compatibility rules
 
 1. Within `1.x`, schema changes are **additive only** (new optional keys, new enum values only where
-   readers are told to tolerate them). Writers bump the minor version.
+   readers are told to tolerate them). `1.0` is what this document describes; it stays open until the apps are
+   released for the first time. After that an addition gets the next minor version, and writers name it.
 2. Readers of `1.x` MUST ignore unknown keys and MUST NOT fail on a higher minor version.
 3. Breaking changes require `2.0` and a public proposal (§11 "格式變更走公開提案").
 4. The PDF-level conventions in §2–§3 (names `FsTextLayer`, `FsWord`, `GlyphLessFont`,

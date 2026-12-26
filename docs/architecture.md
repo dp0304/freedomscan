@@ -1,7 +1,8 @@
-# Freedomscan / 自由掃描 — Architecture & workstreams
+# Freedomscan / 自由掃描 — Architecture
 
 Product source of truth: [`docs/product/自由掃描-完整產品設計.md`](product/自由掃描-完整產品設計.md) (v2.0, 2026-12-21).
-That doc deliberately has **no technology choices**; this file makes them.
+That doc deliberately has **no technology choices**; this file makes them. What works today and what does not:
+[`status.md`](status.md).
 
 > One-liner: every scanner feature, free. Files are plain PDFs stored wherever the user chooses
 > (device, Freedomscan Cloud, Google Drive, Dropbox, OneDrive, iCloud, Baidu, Aliyun, Jianguoyun,
@@ -9,33 +10,46 @@ That doc deliberately has **no technology choices**; this file makes them.
 > Two editions (international `intl-us`/`intl-eu`, mainland China `cn`) share one codebase and
 > differ only through the **region profile**.
 
-## 1. Repository map & ownership
+## 1. Repository map
 
 ```
 freedomscan/                     (github.com/dp0304/freedomscan; local folder may be "haoscan", a backup name, App. J)
 ├─ docs/
-│  ├─ product/                   design doc (read-only)
-│  ├─ architecture.md            this file (lead)
-│  └─ specs/                     PUBLIC specs (§11): file-format.md (pdf ws), mcp-tools.md (ai-mcp ws)
+│  ├─ product/                   the product design, in Chinese
+│  ├─ design/                    visual language, words for scanning
+│  ├─ specs/                     PUBLIC specs (§11): file-format.md, mcp-tools.md
+│  ├─ qa/                        how good the scans are, measured
+│  ├─ release-notes/             what is new, and what somebody with a server has to do
+│  ├─ status.md                  what works, how it was checked, what was not
+│  └─ architecture.md            this file
 ├─ packages/                     shared libraries — TypeScript source packages, no build step
-│  ├─ schema/   @freedomscan/schema   contracts: domain model, document.json, MCP + REST API   (lead)
-│  ├─ core/     @freedomscan/core     classification, fields, MRZ, naming, rules, dedupe, reminders, search, packets, mistakes
-│  ├─ pdf/      @freedomscan/pdf      PDF toolbox, document.json embedding, text layer, conversions
-│  ├─ imaging/  @freedomscan/imaging  edge detection, warp, filters, ID card/photo, handwriting removal
+│  ├─ schema/   @freedomscan/schema   contracts: domain model, document.json, MCP + REST API, addresses inside the web app
+│  ├─ core/     @freedomscan/core     classification, fields, MRZ, naming, filing rules, dedupe, reminders, search, packets, mistakes,
+│  │                                  comparing two papers (compare), data cards and forms, personal data,
+│  │                                  checking sums (grade), proofreading rules (proof)
+│  ├─ pdf/      @freedomscan/pdf      PDF toolbox, document.json embedding, text layer, Office conversions, traces of changes
+│  ├─ imaging/  @freedomscan/imaging  from photo to scan: page finding, warp, looks, repairs, IDs, books, exams, eraser, counting
+│  ├─ ocr/      @freedomscan/ocr      text recognition (PP-OCRv6, six more scripts), layout, tables, invoices, statements,
+│  │                                  formulas, the blanks of forms
+│  ├─ ocr-web/  @freedomscan/ocr-web  the networks in a browser: reading, handwriting, formulas, translation; workers, files
+│  │                                  kept for offline use
+│  ├─ studio/   @freedomscan/studio   page editor on a canvas; templates: collages, cards, resumes, stamps, codes
+│  ├─ vision/   @freedomscan/vision   small networks for pictures: faces, cut-outs, clear photos, handwriting; training code
+│  ├─ translate/ @freedomscan/translate  translation on the device (Firefox Translations models, own WASM kernels)
 │  ├─ regions/  @freedomscan/regions  region profiles (intl/cn) + spec DB (ID photo, packets, presets)
 │  ├─ i18n/     @freedomscan/i18n     10 locales, shared domain-term catalogs, formatting
 │  ├─ sync/     @freedomscan/sync     storage providers, library layout, two-way sync engine
-│  ├─ ai/       @freedomscan/ai       model providers, tiered routing + fallback, quota, citations
+│  ├─ ai/       @freedomscan/ai       client for the user's own AI account or a local model; server routing, quota, citations
 │  ├─ mcp/      @freedomscan/mcp      remote MCP server (10 tools, permissions, proposals, audit)
-│  └─ ui/       @freedomscan/ui       design tokens (lead, done) + React web components (web ws)
+│  └─ ui/       @freedomscan/ui       design tokens, icons and scenes, React web components
 ├─ services/
 │  └─ server/   @freedomscan/server   Hono API on Node 24 + node:sqlite; one deployment = one region
 ├─ apps/
 │  ├─ web/      @freedomscan/web      React + Vite web app (3 columns, PWA, in-browser tools)
 │  ├─ tools/    @freedomscan/tools    Astro static SEO tool pages, 10 languages, in-browser processing
 │  └─ portal/   @freedomscan/portal   public no-login pages: inbox sender, share viewer, phone hand-off
-├─ infra/                        self-host packaging (server ws): Dockerfile, compose, env examples
-└─ scripts/locked.sh             serialized dependency installs (see §5)
+├─ infra/                        self-host packaging: Dockerfile, compose, every setting explained
+└─ scripts/                      locked.sh: one install at a time (see §5); notices.ts: licences of what is shipped
 
 freedomscan-ios/                 (github.com/dp0304/freedomscan-ios)      Expo SDK 58 app, iOS only
 freedomscan-android/             (github.com/dp0304/freedomscan-android)  Expo SDK 58 app, Android only
@@ -46,50 +60,68 @@ The two mobile repositories were split from one Expo codebase (formerly `apps/mo
 their first commits, so a fix in one can be cherry-picked into the other. They pin this repo as a
 submodule: change a shared package here first, push, then bump the submodule in each mobile repo.
 
-| Workstream | Owns (may write) | Main consumers |
-|---|---|---|
-| lead | root files, `docs/architecture.md`, `packages/schema`, `packages/ui/src/tokens.*` | everyone |
-| core | `packages/core` | server, web, mobile |
-| pdf | `packages/pdf`, `docs/specs/file-format.md` | server, web, tools, portal, mobile |
-| imaging | `packages/imaging` | web, tools, portal, mobile |
-| content | `packages/regions`, `packages/i18n` | everyone |
-| sync | `packages/sync` | mobile, web, server |
-| ai-mcp | `packages/ai`, `packages/mcp`, `docs/specs/mcp-tools.md` | server |
-| server | `services/server`, `infra/` | web, mobile, portal (over HTTP) |
-| web | `apps/web`, `packages/ui` (except tokens) | — |
-| mobile | `freedomscan-ios`, `freedomscan-android` (separate repos) | — |
-| tools | `apps/tools` | — |
-| portal | `apps/portal` | — |
-
 ## 2. Dependency graph
 
 ```
-schema ◄── every package
-core, regions, i18n, imaging, pdf, sync, ai, mcp ──► schema only (libraries never import each other,
-                                                     cross-library needs are injected as functions)
-server  ──► schema, core, regions, i18n, pdf, sync, ai, mcp
-web     ──► schema, core, regions, i18n, pdf, imaging, ui
-mobile  ──► schema, core, regions, i18n, pdf, imaging, ui/tokens, sync   (iOS + Android repos, via submodule)
-tools   ──► schema, regions, i18n, pdf, imaging, ui/tokens
-portal  ──► schema, i18n, pdf, imaging, ui/tokens
+schema, translate                          ──► nothing
+core, imaging, regions, i18n, sync, ui     ──► schema
+vision                                     ──► imaging
+studio                                     ──► imaging, schema
+ocr      ──► core, imaging                 reads the pages that imaging cleaned, knows the fields of core
+pdf      ──► ocr, schema                   the types and the layout of a read page: text of PDFs, Word / Excel / PowerPoint
+ocr-web  ──► ocr, imaging, vision, translate   onnxruntime-web behind their runtimes, in workers
+ai       ──► core, schema
+mcp      ──► i18n, schema                  the requests of an AI, in the words of the person who decides
+
+server   ──► schema, core, regions, i18n, ocr, pdf, sync, ai, mcp
+web      ──► schema, core, regions, i18n, imaging, ocr, ocr-web, pdf, studio, translate, vision, ui
+portal   ──► schema, i18n, imaging, pdf, ui
+tools    ──► schema, regions, i18n, imaging, ocr-web, pdf, ui
+mobile   ──► everything but mcp and ocr-web    (iOS + Android repos, via submodule)
 ```
 
-Example of injection instead of coupling: `SyncEngine` needs the document id inside a PDF →
+Other needs between libraries are injected as functions, and networks as a runtime that the app provides
+(`onnxruntime` natively, in the browser or in Node). Example: `SyncEngine` needs the document id inside a PDF →
 it takes `readDocumentId` as an option; the app passes `@freedomscan/pdf`'s `readDocumentMeta`.
 
-## 3. Contracts (built before the fan-out — code against them)
+**Nothing that takes a moment runs where the screen is drawn.** The same packages run in different places:
 
-1. **Domain types** — `packages/schema` (zod 4 schemas + inferred types). Lead-owned. Do not edit;
-   if you need a change, describe it in your report and use a local type meanwhile.
+| | Pixels, PDF, layout | Networks | Text of papers, search, rules |
+|---|---|---|---|
+| Phone | the engine: a hidden WebView with workers (`engine/`) | native, ONNX Runtime (`modules/fs-inference`); translation in the engine | the app's own script (Hermes); library and index in SQLite |
+| Web app | workers (`apps/web/src/**/*.worker.ts`) | workers of `ocr-web`, WebAssembly | the page; without an account the library lies in IndexedDB |
+| Tools site, pages behind links | workers, one job after the other; where a browser has no worker that can draw, the page does the same steps with pauses | tools: the handwriting network | – |
+| Server | threads for PDFs with a limit for time and memory (`lib/pdf-thread.ts`): one's own papers, redaction, what strangers send | none: pictures are read by an app that is signed in | Node, SQLite with FTS5 |
+
+## 3. Contracts
+
+1. **Domain types** — `packages/schema` (zod 4 schemas + inferred types). Everything else is built on them, so a change
+   here is a change to every app and to files people already have: add, never rename.
 2. **`document.json`** — `DocumentMeta` in `packages/schema/src/document.ts` = App. C. Public format.
 3. **REST API** — `ApiRoutes` in `packages/schema/src/api.ts`. Server implements every key; clients
    call them with a typed fetch wrapper (`splitRouteKey` + `buildPath`). Errors are `ApiError`.
 4. **MCP tools** — `packages/schema/src/mcp.ts` (inputs, min levels, outputs) = App. F.
-5. **Library APIs** — each `packages/<lib>/src/index.ts` was created as a *typed stub* whose
-   functions throw `not implemented`. Library workstreams replace the bodies (keep names/signatures,
-   may add optional params and new exports, may split into files re-exported from `index.ts`).
-   App workstreams import these names today; until a library lands, mock it in tests
-   (`vi.mock("@freedomscan/pdf", …)`) and keep a graceful UI fallback.
+5. **Library APIs** — `packages/<lib>/src/index.ts` and the narrower entries in its `package.json`. Keep
+   names and signatures; optional parameters and new exports are fine. The phone apps carry their own copy
+   as a submodule, so a change reaches them only when that is moved.
+
+### One library on phone, server and browser
+
+A document is one PDF with its `document.json` inside. Everything a device has to know about it is in there, so
+whatever carries the file carries the document: a folder on a NAS, a bucket, a server, a mail.
+
+| | Where it lives | How it gets to the others |
+|---|---|---|
+| Documents | Phone: files in folders, an index in SQLite. Browser without an account: IndexedDB. Server: encrypted files, versions stored as what changed; titles, text and values in SQLite, which is not encrypted | The phone syncs both ways (`SyncEngine` of `packages/sync`): WebDAV, S3 or a Freedomscan server. A signed-in browser works on the server's library and asks only for what changed (`GET /v1/documents/changes`). When two sides changed a document, both versions are kept |
+| Words and fields | In the document | Whoever can read does it: phone and browser every picture, the server only PDFs that have text. What came by link and is a picture is marked `needsReading`; the first app that is signed in reads it and sends one new version |
+| Reminders | In the document (`reminders`), worked out from its fields by `packages/core` | With the document. Each place rings by itself: the phone with its own notifications, the server at nine in the morning where the person is, by mail or push; calendars subscribe to a feed |
+| Mistake book | Each question is a document of type `mistake` with its next review date | With the documents. Whoever reviews it anywhere moves that date |
+| Filing rules | Phone: a file in the library. Browser: with its library. Server: with the account | Server: `GET`/`PUT /v1/rules`. Where there are only files: `.freedomscan/settings/rules.json` beside the documents. The two sets are brought together after each sync |
+| Data cards | Phone: apart from the library, not in a backup. Web: in this browser, or encrypted with the account | They stay where they were made |
+| News, requests of an AI | Server | Web app and phone ask for them while they are open |
+
+A filing rule works on a new paper, once, when it is read, and never against a folder somebody chose by hand. Papers that
+are there already are moved only when the person says so, with a way back.
 
 ## 4. Technology decisions
 
@@ -102,35 +134,27 @@ it takes `readDocumentId` as an option; the app passes `@freedomscan/pdf`'s `rea
 | Validation | zod 4 (`z.iso.date()`, `z.record(k, v)`, `z.int()`) | |
 | Web app / portal | React 19.3 + Vite 8; react-router 8 (web) | no CSS framework: CSS modules or plain CSS on `@freedomscan/ui/tokens.css` variables |
 | SEO tools | Astro 7 static output + React islands | one route per tool per locale, hreflang, sitemap |
-| Mobile | Expo SDK 58, expo-router, RN 0.88, Hermes; one repo per platform | no Xcode/Android SDK on this machine → typecheck + unit tests + `expo export` only |
-| Server | Hono 5 + `@hono/node-server`, `node:sqlite` (FTS5 if available), local-disk or S3 blob store | each deployment = one region (`REGION=intl-us|intl-eu|cn`) |
-| PDF | pdf-lib family + pdf.js (pdfjs-dist) behind injected `Rasterizer`/`ImageCodec` | |
+| Mobile | Expo SDK 58, expo-router, RN 0.88, Hermes; one repo per platform. React Native draws the screens; pixels, PDF and layout run in the **engine**, a hidden WebView with workers (`engine/`), and networks, camera and file sharing in native modules (`modules/`). See the README of the Android repo | Hermes interprets pixel loops 6–13 times slower than a WebView. Android: SDK and emulator here. iOS: no Xcode on this machine; the Swift modules compile and run on the Mac (Mac Catalyst), the app was never compiled |
+| Server | Hono 5 + `@hono/node-server`, `node:sqlite` with FTS5, local-disk or S3 blob store. One address: it serves the web app and the pages behind links too (`build:site`) | each deployment = one region (`REGION=intl-us\|intl-eu\|cn`) |
+| PDF | `@cantoo/pdf-lib` + pdf.js (pdfjs-dist) behind injected `Rasterizer`/`ImageCodec` | |
+| Networks | ONNX Runtime: native on phones, `onnxruntime-web` in browsers, `onnxruntime-node` in tests; translation has WebAssembly kernels of its own | Files are fetched by a script, pinned by checksum, not in the repository |
 | MCP | `@modelcontextprotocol/sdk` (Streamable HTTP) | OAuth 2.1 endpoints live in server |
-| AI | Anthropic via the official `@anthropic-ai/sdk`, others fetch-based; Anthropic defaults `claude-haiku-5-5` (small) / `claude-sonnet-5-5` (large) | CN: OpenAI-compatible domestic providers only |
+| AI | `fetch`, no vendor SDK: three dialects (Anthropic, OpenAI, Gemini) and presets for the rest. Small / large by default: `claude-haiku-5-5` / `claude-sonnet-5-6`, `gpt-6-luna` / `gpt-6.2-sol`, `gemini-3.5-flash-lite` / `gemini-4-hydrogen`; all in `packages/ai/src/presets.ts` | CN: OpenAI-compatible domestic providers only |
 | Styling tokens | `@freedomscan/ui/tokens.css` (CSS vars `--fs-*`, light/dark) and `@freedomscan/ui/tokens` (TS) | system fonts only (§12.3) |
 
-## 5. Rules for parallel workstreams (important)
+## 5. Rules for changes
 
-Up to 11 agents work in this repo **at the same time**.
-
-1. **Write only inside the directories you own** (table in §1). Read anything.
-2. **Never edit** root `package.json`, `pnpm-workspace.yaml`, `tsconfig.base.json`, `.gitignore`,
-   `packages/schema/**`, `packages/ui/src/tokens.*`, or another workstream's package. Need something
-   there? Work around it locally and list it under "Requests for lead" in your final report.
-3. **Dependencies:** add them only to your own package and only through the lock:
-   `scripts/locked.sh pnpm --filter @freedomscan/<pkg> add <dep>` (dev: `add -D`). Never run a bare
-   `pnpm install` / `pnpm add` without the lock. Prefer few, well-maintained, browser-safe deps.
-   If a module that worked a minute ago is suddenly "not found", another agent is installing —
-   wait ~30 s and retry. pnpm 12 may print supply-chain/minimumReleaseAge notes; they are fine.
-4. **No git commits, no `git` writes** — the lead commits per workstream at the end.
-5. **No long-running processes left behind.** If you start a dev server for a check, kill it.
-   Keep test workers low (`--maxWorkers=2`). The machine has 10 cores / 16 GB shared by everyone.
-6. **Verification before you finish:** `pnpm --filter @freedomscan/<pkg> typecheck` and `… test`
-   must pass; apps also `… build` (add the script). Report exact commands and results honestly,
-   including anything skipped or failing.
-7. Keep a `README.md` in your package: what it does, public API / screens, how to run & test,
-   what is real vs. stubbed, and design-doc section references (e.g. "§8.4").
-8. License header not required per file; package.json `"license": "AGPL-3.0-only"` (spec data in
+1. **Shared contracts first.** A change to `packages/schema`, `packages/ui/src/tokens.*` or an exported name reaches
+   every app. Add, don't rename; optional parameters and new exports are fine.
+2. **Dependencies** belong to the package that uses them: few, maintained, safe for browsers. When several people or
+   programs work in one checkout, install through `scripts/locked.sh pnpm --filter @freedomscan/<pkg> add <dep>`: one
+   lock file and one `node_modules` don't survive two installs at once.
+3. **Before a change is done:** `pnpm --filter @freedomscan/<pkg> typecheck` and `… test` pass, for apps also
+   `… build`. Tests run with two workers.
+4. **Every package has a `README.md`**: what it does, its API, how to run and test it, its limits, with the section of
+   the product design ("§8.4").
+5. **Numbers need their conditions**: measured on what, by which script.
+6. License header not required per file; package.json `"license": "AGPL-3.0-only"` (spec data in
    `packages/regions`: CC BY-SA 4.0, noted in its README).
 
 ## 6. Product rules that must show up in code
@@ -153,9 +177,19 @@ Up to 11 agents work in this repo **at the same time**.
 - **Copy tone** (§12.10): plain, specific, no exclamation-mark marketing.
 - **Accessibility:** WCAG 2.2 AA, 44/48 pt touch targets, status never by color alone, 200% text.
 
-## 7. Definition of done for this first pass
+## 7. What is real and what is a stand-in
 
-Each workstream delivers working, tested code for the most valuable slice of its scope, a README,
-and an honest report. "Real" beats "wide": a smaller set of features that truly work (with tests)
-is better than many screens or functions that only look done. Unfinished parts are listed as TODO
-in the README with the design-doc section.
+Nearly everything runs for real in the tests: networks, PDFs, databases, HTTP. These parts do not, or have never met
+their counterpart:
+
+| Part | Today |
+|---|---|
+| AI providers | The client talks the real protocols, in tests to a pretend service. A server without a key answers with a deterministic stand-in (`AI_FAKE`): good for trying the steps, not for answers |
+| Mail, text messages, push | `console` prints them to the log, `webhook` hands them to a relay of your own. No provider is built in |
+| Sign-in with Apple, Google, WeChat, passkeys; payments | The routes exist and answer 501 |
+| Google Drive, Dropbox, OneDrive, Baidu, Aliyun | Providers are written and tested against simulated servers. They need client IDs and are hidden until then |
+| Virus scan of received files | Knows the EICAR test signature only; `MODERATION=webhook` asks a service of your own |
+| `semantic=true` in search | Is accepted and looks for words |
+| Demo of the pages behind links | Without an API address the portal shows made-up requests and documents (`?demo=1`) |
+| Docker image | Written, never built |
+| iPhone app | Never compiled as a whole; its Swift modules run on the Mac |

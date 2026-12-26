@@ -6,10 +6,12 @@
 import { MAX_FILE_NAME_LENGTH, type DocumentType, type Field, type Locale } from "@freedomscan/schema";
 import type { NamingInput } from "./types.ts";
 import { formatAmountForName } from "./util/money.ts";
-import { graphemes, safeNormalize, squash, utf8Length } from "./util/text.ts";
+import { fold1to1, graphemes, safeNormalize, squash, utf8Length } from "./util/text.ts";
 import { subjectId, subjectName } from "./subjects.ts";
+import { bareText, hasOtherLetters } from "./scripts/letters.ts";
+import { COMPANY } from "./scripts/words.ts";
 
-type Word = DocumentType | "whiteboard" | "photo" | "artwork" | "scan" | "book";
+type Word = DocumentType | "whiteboard" | "photo" | "artwork" | "scan" | "book" | "customs";
 
 const W = (
   list: string,
@@ -17,7 +19,7 @@ const W = (
   const keys: Word[] = [
     "id_card", "passport", "drivers_license", "id_photo", "receipt", "invoice", "bill", "bank_statement", "pay_stub", "tax_form", "contract",
     "lease", "insurance_policy", "insurance_card", "warranty", "medical_record", "certificate", "business_card", "exam_paper", "mistake",
-    "notes", "form", "other", "whiteboard", "photo", "artwork", "scan", "book",
+    "notes", "form", "other", "whiteboard", "photo", "artwork", "scan", "book", "customs",
   ];
   const parts = list.split("|");
   return Object.fromEntries(keys.map((k, i) => [k, parts[i]!])) as Record<Word, string>;
@@ -25,16 +27,16 @@ const W = (
 
 /** Localized document-type words used in names, for all 10 locales. */
 export const TYPE_WORDS: Record<Locale, Record<Word, string>> = {
-  en: W("ID|Passport|Driver's License|ID Photo|Receipt|Invoice|Bill|Statement|Pay Stub|Tax Form|Contract|Lease|Policy|Insurance Card|Warranty|Medical|Certificate|Business Card|Exam|Mistake|Notes|Form|Document|Whiteboard|Photo|Artwork|Scan|Book"),
-  "zh-Hant": W("證件|護照|駕照|證件照|收據|發票|帳單|對帳單|薪資單|稅表|合約|租約|保單|保險卡|保固|醫療紀錄|證書|名片|試卷|錯題|筆記|表單|文件|白板|照片|作品|掃描|書"),
-  "zh-Hans": W("证件|护照|驾照|证件照|收据|发票|账单|对账单|工资单|税表|合同|租约|保单|保险卡|保修|病历|证书|名片|试卷|错题|笔记|表单|文件|白板|照片|作品|扫描|书"),
-  ja: W("身分証|パスポート|運転免許証|証明写真|領収書|請求書|料金明細|取引明細|給与明細|税務書類|契約書|賃貸契約|保険証券|保険証|保証書|診療記録|証明書|名刺|試験|間違い|ノート|フォーム|書類|ホワイトボード|写真|作品|スキャン|本"),
-  ko: W("신분증|여권|운전면허증|증명사진|영수증|청구서|고지서|거래내역서|급여명세서|세금서류|계약서|임대차계약서|보험증권|보험증|보증서|진료기록|증명서|명함|시험지|오답|노트|양식|문서|화이트보드|사진|작품|스캔|책"),
-  es: W("Identificación|Pasaporte|Licencia de conducir|Foto carnet|Recibo|Factura|Cuenta|Extracto|Nómina|Impuestos|Contrato|Arrendamiento|Póliza|Tarjeta de seguro|Garantía|Historial médico|Certificado|Tarjeta de visita|Examen|Error|Apuntes|Formulario|Documento|Pizarra|Foto|Dibujo|Escaneo|Libro"),
-  pt: W("Identidade|Passaporte|Carteira de motorista|Foto de documento|Recibo|Fatura|Conta|Extrato|Holerite|Imposto|Contrato|Locação|Apólice|Carteirinha|Garantia|Prontuário|Certificado|Cartão de visita|Prova|Erro|Anotações|Formulário|Documento|Quadro|Foto|Desenho|Digitalização|Livro"),
-  fr: W("Pièce d'identité|Passeport|Permis de conduire|Photo d'identité|Reçu|Facture|Facture|Relevé bancaire|Fiche de paie|Impôts|Contrat|Bail|Police d'assurance|Carte d'assurance|Garantie|Dossier médical|Certificat|Carte de visite|Examen|Erreur|Notes|Formulaire|Document|Tableau blanc|Photo|Dessin|Scan|Livre"),
-  de: W("Ausweis|Reisepass|Führerschein|Passfoto|Beleg|Rechnung|Abrechnung|Kontoauszug|Gehaltsabrechnung|Steuer|Vertrag|Mietvertrag|Versicherungspolice|Versichertenkarte|Garantie|Arztbericht|Zertifikat|Visitenkarte|Prüfung|Fehler|Notizen|Formular|Dokument|Whiteboard|Foto|Kunstwerk|Scan|Buch"),
-  it: W("Documento d'identità|Passaporto|Patente|Fototessera|Scontrino|Fattura|Bolletta|Estratto conto|Busta paga|Tasse|Contratto|Locazione|Polizza|Tessera assicurativa|Garanzia|Referto|Certificato|Biglietto da visita|Esame|Errore|Appunti|Modulo|Documento|Lavagna|Foto|Disegno|Scansione|Libro"),
+  en: W("ID|Passport|Driver's License|ID Photo|Receipt|Invoice|Bill|Statement|Pay Stub|Tax Form|Contract|Lease|Policy|Insurance Card|Warranty|Medical|Certificate|Business Card|Exam|Mistake|Notes|Form|Document|Whiteboard|Photo|Artwork|Scan|Book|Customs Form"),
+  "zh-Hant": W("證件|護照|駕照|證件照|收據|發票|帳單|對帳單|薪資單|稅表|合約|租約|保單|保險卡|保固|醫療紀錄|證書|名片|考卷|錯題|筆記|表單|文件|白板|照片|作品|掃描|書|海關單據"),
+  "zh-Hans": W("证件|护照|驾照|证件照|收据|发票|账单|对账单|工资单|税表|合同|租约|保单|保险卡|保修|病历|证书|名片|试卷|错题|笔记|表单|文档|白板|照片|作品|扫描|书|海关单据"),
+  ja: W("身分証|パスポート|運転免許証|証明写真|領収書|請求書|料金明細|取引明細|給与明細|税務書類|契約書|賃貸契約|保険証券|保険証|保証書|診療記録|証明書|名刺|試験|間違い|ノート|フォーム|書類|ホワイトボード|写真|作品|スキャン|本|税関書類"),
+  ko: W("신분증|여권|운전면허증|증명사진|영수증|청구서|고지서|거래내역서|급여명세서|세금서류|계약서|임대차계약서|보험증권|보험증|보증서|진료기록|증명서|명함|시험지|오답|노트|양식|문서|화이트보드|사진|작품|스캔|책|세관 서류"),
+  es: W("Identificación|Pasaporte|Licencia de conducir|Foto carnet|Recibo|Factura|Factura de servicios|Extracto|Nómina|Impuestos|Contrato|Arrendamiento|Póliza|Tarjeta de seguro|Garantía|Historial médico|Certificado|Tarjeta de visita|Examen|Error|Apuntes|Formulario|Documento|Pizarra|Foto|Dibujo|Escaneo|Libro|Formulario de aduanas"),
+  pt: W("Identidade|Passaporte|Carteira de motorista|Foto de documento|Recibo|Fatura|Conta|Extrato|Holerite|Imposto|Contrato|Locação|Apólice|Carteirinha|Garantia|Prontuário|Certificado|Cartão de visita|Prova|Erro|Anotações|Formulário|Documento|Quadro|Foto|Desenho|Digitalização|Livro|Formulário alfandegário"),
+  fr: W("Pièce d'identité|Passeport|Permis de conduire|Photo d'identité|Reçu|Facture|Facture|Relevé bancaire|Fiche de paie|Impôts|Contrat|Bail|Police d'assurance|Carte d'assurance|Garantie|Dossier médical|Certificat|Carte de visite|Examen|Erreur|Notes|Formulaire|Document|Tableau blanc|Photo|Dessin|Scan|Livre|Formulaire douanier"),
+  de: W("Ausweis|Reisepass|Führerschein|Passfoto|Beleg|Rechnung|Abrechnung|Kontoauszug|Gehaltsabrechnung|Steuer|Vertrag|Mietvertrag|Versicherungspolice|Versichertenkarte|Garantie|Arztbericht|Zertifikat|Visitenkarte|Prüfung|Fehler|Notizen|Formular|Dokument|Whiteboard|Foto|Kunstwerk|Scan|Buch|Zollformular"),
+  it: W("Documento d'identità|Passaporto|Patente|Fototessera|Scontrino|Fattura|Bolletta|Estratto conto|Busta paga|Tasse|Contratto|Locazione|Polizza|Tessera assicurativa|Garanzia|Referto|Certificato|Biglietto da visita|Esame|Errore|Appunti|Modulo|Documento|Lavagna|Foto|Disegno|Scansione|Libro|Modulo doganale"),
 };
 
 const CJK_LOCALES = new Set<Locale>(["zh-Hant", "zh-Hans", "ja", "ko"]);
@@ -101,9 +103,17 @@ function monthOf(v: string): string {
   return /^\d{4}-\d{2}/.test(s) ? s.slice(0, 7) : "";
 }
 
-/** Shorten a party/company name for a file name ("Acme Inc." → "Acme Inc"). */
+/** Contracts write out what everybody shortens, and a list would show nothing but that of the name. */
+const LONG_FORMS: [RegExp, string][] = [
+  [/общество с ограниченной ответственностью/iu, "ООО"], [/публичное акционерное общество/iu, "ПАО"], [/(?:непубличное |закрытое )?акционерное общество/iu, "АО"], [/индивидуальный предприниматель/iu, "ИП"],
+  [/товариство з обмеженою відповідальністю/iu, "ТОВ"], [/приватне акціонерне товариство/iu, "ПрАТ"], [/(?:публічне )?акціонерне товариство/iu, "АТ"], [/фізична особа\s?[-–]\s?підприємець/iu, "ФОП"],
+  [/ห้างหุ้นส่วนจำกัด/u, "หจก."],
+];
+
+/** Shorten a party/company name for a file name ("Acme Inc." → "Acme Inc", "Общество с ограниченной ответственностью «Ветер»" → "ООО «Ветер»"). */
 function party(s: string): string {
-  return squash(s.replace(/[.,]+$/g, "").replace(/,/g, ""));
+  const short = !hasOtherLetters(s) ? s : LONG_FORMS.reduce((t, [long, form]) => t.replace(long, form), s);
+  return squash(short.replace(/[.,]+$/g, "").replace(/,/g, ""));
 }
 
 function placeholderValues(input: NamingInput, locale: Locale): Record<string, string> {
@@ -119,7 +129,8 @@ function placeholderValues(input: NamingInput, locale: Locale): Record<string, s
   let month = "";
   for (const k of ["period", "dueDate", "date"]) {
     if (month) break;
-    month = monthOf(get(k));
+    // A tax or a fee for a whole year is not one of December.
+    month = /^(\d{4})-01-01\/\1-12-31$/.exec(get(k))?.[1] ?? monthOf(get(k));
   }
   if (!month) month = date.slice(0, 7);
   const amountKey = ({ receipt: "total", invoice: "amount", bill: "amountDue", pay_stub: "netPay", contract: "amount", insurance_policy: "premium" } as Partial<Record<DocumentType, string>>)[type];
@@ -131,7 +142,7 @@ function placeholderValues(input: NamingInput, locale: Locale): Record<string, s
   const partyList = Array.isArray(parties) ? parties : [];
   const counterparty =
     get("landlord") ||
-    partyList.find((p) => /\b(?:inc|llc|ltd|corp|co|gmbh|company|properties|group|bank)\b|株式会社|有限公司|公司/i.test(p)) ||
+    partyList.find((p) => /\b(?:inc|llc|ltd|corp|co|gmbh|company|properties|group|bank)\b|株式会社|有限公司|公司/i.test(p) || COMPANY.test(bareText(fold1to1(p)))) ||
     partyList[0] ||
     get("issuer") ||
     get("vendor");
@@ -173,7 +184,11 @@ function placeholderValues(input: NamingInput, locale: Locale): Record<string, s
   };
 }
 
+/** What a form calls itself ("出口货物报关单", "入會申請表") says more than any word for its kind. */
+const formTitle = (input: NamingInput): Field | undefined => input.fields.find((f) => f.key === "formName" && f.confidence >= 0.75);
+
 function modeWord(input: NamingInput): Word | undefined {
+  if (input.mode === "customs" && (input.type === "form" || input.type === "other")) return "customs";
   if (input.type !== "other") return undefined;
   switch (input.mode) {
     case "whiteboard":
@@ -190,6 +205,8 @@ function modeWord(input: NamingInput): Word | undefined {
 }
 
 function modePattern(input: NamingInput): string | undefined {
+  if (input.type === "form" && formTitle(input)) return "{date} {formName}";
+  if (input.mode === "customs" && (input.type === "form" || input.type === "other")) return "{date} {type}";
   if (input.type !== "other") return undefined;
   switch (input.mode) {
     case "whiteboard":

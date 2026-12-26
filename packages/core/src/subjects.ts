@@ -1,5 +1,8 @@
 /** School subjects (exam papers, mistakes, notes — §8.6) with localized display names. */
 import type { Locale } from "@freedomscan/schema";
+import { OWN_LANGUAGE, SCHOOL } from "./scripts/words.ts";
+import { bareText } from "./scripts/letters.ts";
+import { fold1to1 } from "./util/text.ts";
 
 export interface Subject {
   id: string;
@@ -41,7 +44,23 @@ export function matchSubject(folded: string): { subject: Subject; index: number;
     const m = s.re.exec(folded);
     if (m && (!best || m.index < best.index)) best = { subject: s, index: m.index, length: m[0].length };
   }
+  const bare = best ? null : bareText(fold1to1(folded));
+  if (bare) for (const s of SUBJECTS) {
+    const at = SCHOOL[s.id]?.at(bare);
+    if (at && (!best || at.start < best.index)) best = { subject: s, index: at.start, length: at.end - at.start };
+  }
   return best;
+}
+
+/** "Контрольная работа по русскому языку": the language of the country is no subject of the list, and is called as people there call it. */
+export function ownLanguage(folded: string): { name: string; index: number; length: number } | null {
+  const bare = bareText(folded);
+  if (!bare) return null;
+  for (const [name, w] of OWN_LANGUAGE) {
+    const at = w.at(bare);
+    if (at) return { name, index: at.start, length: at.end - at.start };
+  }
+  return null;
 }
 
 export function subjectName(id: string, locale: Locale = "en"): string | undefined {

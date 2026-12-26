@@ -17,7 +17,6 @@ import {
 import type { OcrPage, ProcessedCapture } from "./types.ts";
 import { classifyDocument } from "./classify.ts";
 import { extractFields, missingKeyFields } from "./extract/index.ts";
-import { guessLocale } from "./extract/misc.ts";
 import { buildDocumentName, buildDocumentTitle } from "./naming.ts";
 import { defaultFolderKeyFor } from "./filing.ts";
 import { generateReminders } from "./reminders.ts";
@@ -25,6 +24,8 @@ import { defaultSensitivity } from "./pii.ts";
 import { contentHash, normalizeText, simhash } from "./dedupe.ts";
 import { sha256Hex } from "./util/sha256.ts";
 import { formatIsoDateTime, isIsoDate, localIsoDate } from "./util/dates.ts";
+import { guessLocale } from "./util/place.ts";
+import { writingOf } from "./scripts/letters.ts";
 import { pageText } from "./util/ocr.ts";
 import { newId } from "./ulid.ts";
 
@@ -78,7 +79,7 @@ export function defaultFolderPath(key: DefaultFolderKey | null, opts: { locale: 
 const DOC_DATE_KEYS: Partial<Record<DocumentType, string[]>> = {
   receipt: ["date"], invoice: ["issueDate"], bill: ["period", "dueDate"], bank_statement: ["period"], pay_stub: ["payDate", "period"],
   contract: ["effectiveDate"], lease: ["startDate"], insurance_policy: ["period"], warranty: ["purchaseDate"], medical_record: ["date"],
-  certificate: ["date"], exam_paper: ["date"], notes: ["date"], other: ["date"], id_card: ["issueDate"], passport: ["issueDate"],
+  certificate: ["date"], exam_paper: ["date"], notes: ["date"], form: ["date"], other: ["date"], id_card: ["issueDate"], passport: ["issueDate"],
   drivers_license: ["issueDate"],
 };
 
@@ -95,6 +96,8 @@ export function documentDateFor(type: DocumentType, fields: Field[]): string | n
 /** Steps 4–9 of §8.3 in one call: classify → extract → name → folder → reminders → document.json. */
 export function processCapture(input: {
   pages: OcrPage[];
+  /** Reads the fields once the type is known, for readers that see more than the text (tables, codes). */
+  readFields?: (type: DocumentType) => Field[];
   mode?: CaptureMode;
   locale: Locale;
   region: RegionCode;
@@ -109,7 +112,7 @@ export function processCapture(input: {
   const pages = input.pages ?? [];
   const classification = classifyDocument({ pages, mode: input.mode, locale: input.locale, now });
   const type = classification.type;
-  const fields = extractFields({ type, pages, locale: input.locale, region: input.region, now });
+  const fields = input.readFields?.(type) ?? extractFields({ type, pages, locale: input.locale, region: input.region, now });
   const documentDate = documentDateFor(type, fields);
   const capturedAt = formatIsoDateTime(now, input.utcOffsetMinutes);
   const folderKey = defaultFolderKeyFor({ type, mode: input.mode });
@@ -129,7 +132,7 @@ export function processCapture(input: {
     region: input.region,
     title,
     type,
-    ...(all.trim() ? { language: languages[0] ?? guessLocale(all) } : {}),
+    ...(all.trim() ? { language: languages[0] ?? writingOf(all).tongue ?? guessLocale(all) } : {}),
     documentDate,
     capturedAt,
     source: { kind: "camera", ...(input.mode ? { mode: input.mode } : {}), ...(input.device ? { device: input.device } : {}) },

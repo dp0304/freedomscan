@@ -2,7 +2,7 @@
  * Sensitivity defaults (§9.1) and personal-data detection for redaction suggestions (§8.4).
  * Every detector that has a checksum validates it (CN resident ID mod 11-2, TW national ID,
  * Luhn for cards, IBAN mod 97, US SSN invalid ranges); contextual detectors (passport numbers,
- * bank accounts, bare phone numbers) require a nearby label.
+ * bank accounts, bare phone numbers) require a nearby label. For blacking out: `private.ts`.
  */
 import { SENSITIVE_DOCUMENT_TYPES, type DocumentType, type RegionCode, type Sensitivity } from "@freedomscan/schema";
 import type { OcrPage, PiiKind, PiiMatch } from "./types.ts";
@@ -121,6 +121,15 @@ export function isValidTwNationalId(id: string): boolean {
   return sum % 10 === 0;
 }
 
+/** Hong Kong identity card, Z683365(5): one or two letters, six digits and a check digit in brackets. */
+export function isValidHkId(id: string): boolean {
+  const m = /^([A-Z]{1,2})(\d{6})\(?([0-9A])\)?$/.exec(id.replace(/\s/g, "").toUpperCase());
+  if (!m) return false;
+  const letters = m[1]!.padStart(2, " ");
+  const values = [...letters].map((c) => (c === " " ? 36 : c.charCodeAt(0) - 55)).concat([...m[2]!].map(Number), m[3] === "A" ? 10 : +m[3]!);
+  return values.reduce((sum, v, i) => sum + v * (9 - i), 0) % 11 === 0;
+}
+
 /** Sex encoded in a TW national ID (second digit 1 = male, 2 = female). */
 export function twNationalIdSex(id: string): "M" | "F" | null {
   if (!isValidTwNationalId(id)) return null;
@@ -202,7 +211,16 @@ const SSN_LABEL = /(?:ssn|social\s+security(?:\s+(?:no|number|#))?|soc\.?\s*sec\
 const PHONE_LABEL =
   /(?:tel|phone|mobile|cell|fax|電話|电话|手機|手机|携帯|전화|휴대폰|telefono|telephone|telefon|telefone|celular|portable|handy|☎)\.?\s*[:：#.]?\s*/g;
 
-function detectInText(text: string, opts: { region?: RegionCode; now: Date }): Candidate[] {
+const CARD_LABEL = /(?:信用卡|金融卡|銀行卡|银行卡|簽帳卡)?(?:卡號|卡号)|(?:credit\s+|debit\s+)?card\s*(?:no|number|#)\.?/g;
+
+/** Year, month and day inside a CN resident ID that could be a birthday. */
+function hasBirthday(id: string, now: Date): boolean {
+  const s = id.replace(/\s/g, "");
+  const y = +s.slice(6, 10);
+  return y >= 1890 && y <= now.getUTCFullYear() && isValidYmd(y, +s.slice(10, 12), +s.slice(12, 14));
+}
+
+function detectInText(text: string, opts: { region?: RegionCode; now: Date; loose?: boolean }): Candidate[] {
   const h = toHalfWidth(text);
   const f = fold1to1(h);
   const out: Candidate[] = [];
@@ -213,7 +231,7 @@ function detectInText(text: string, opts: { region?: RegionCode; now: Date }): C
   // CN resident ID: 18 chars, optional spaces between the 6-8-4 groups.
   scan(/\d{6}\s?\d{8}\s?\d{3}[\dXx]/g, h, (m) => {
     if (isDigitAt(h, m.index - 1) || isAlnumAt(h, m.index + m[0].length)) return;
-    if (isValidCnResidentId(m[0], opts.now)) add("cn_resident_id", m.index, m.index + m[0].length, 1);
+    if (isValidCnResidentId(m[0], opts.now) || (opts.loose && hasBirthday(m[0], opts.now))) add("cn_resident_id", m.index, m.index + m[0].length, 1);
   });
 
   // Payment cards: 13–19 digits, optionally grouped by spaces or dashes.
@@ -226,6 +244,11 @@ function detectInText(text: string, opts: { region?: RegionCode; now: Date }): C
     if (seps.length && new Set(seps).size > 1) return;
     if (luhnValid(digits) && cardBrand(digits)) {
       add("credit_card", m.index, m.index + raw.length, 2);
+      return;
+    }
+    // In groups like on the card, or announced as one: a digit was misread.
+    if (opts.loose && (/^\d{4}([ -])\d{4}\1\d{4}\1\d{4}(?:\1\d{1,3})?$/.test(raw) || new RegExp(`(?:${CARD_LABEL.source})\\s*[:：#.]?\\s*$`).test(f.slice(Math.max(0, m.index - 24), m.index)))) {
+      add("credit_card", m.index, m.index + raw.length, 2.5);
       return;
     }
     // The run may include a following number; try the 16/15-digit prefix.
@@ -265,7 +288,7 @@ function detectInText(text: string, opts: { region?: RegionCode; now: Date }): C
     }
     if (n !== want || isAlnumAt(h, i)) return;
     const raw = h.slice(m.index, i);
-    if (isValidIban(raw)) add("iban", m.index, i, 3);
+    if (isValidIban(raw) || opts.loose) add("iban", m.index, i, 3);
   });
 
   // US SSN: 123-45-6789 / 123 45 6789 (same separator), or 9 digits right after an SSN label.
@@ -274,18 +297,18 @@ function detectInText(text: string, opts: { region?: RegionCode; now: Date }): C
     if (m.index > 0 && h[m.index - 1] === "-" && isDigitAt(h, m.index - 2)) return;
     if (h[m.index + m[0].length] === "-" && isDigitAt(h, m.index + m[0].length + 1)) return;
     if (m[2] === " " && opts.region !== "intl-us" && !/(ssn|social security)/.test(f.slice(Math.max(0, m.index - 30), m.index))) return;
-    if (isValidUsSsn(m[0])) add("us_ssn", m.index, m.index + m[0].length, 4);
+    if (isValidUsSsn(m[0]) || opts.loose) add("us_ssn", m.index, m.index + m[0].length, 4);
   });
   scanLabel(SSN_LABEL, f, (m) => {
     const at = m.index + m[0].length;
     const mm = /^\d{9}(?!\d)/.exec(h.slice(at));
-    if (mm && isValidUsSsn(mm[0])) add("us_ssn", at, at + 9, 4);
+    if (mm && (isValidUsSsn(mm[0]) || opts.loose)) add("us_ssn", at, at + 9, 4);
   });
 
   // TW national ID.
   scan(/[A-Z][1289]\d{8}/g, h, (m) => {
     if (isAlnumAt(h, m.index - 1) || isAlnumAt(h, m.index + m[0].length)) return;
-    if (isValidTwNationalId(m[0])) add("tw_national_id", m.index, m.index + 10, 5);
+    if (isValidTwNationalId(m[0]) || opts.loose) add("tw_national_id", m.index, m.index + 10, 5);
   });
 
   // Passport numbers after a label.
@@ -328,6 +351,12 @@ function detectInText(text: string, opts: { region?: RegionCode; now: Date }): C
     if (isDigitAt(h, m.index - 1) || isDigitAt(h, m.index + m[0].length)) return;
     addPhone(m.index, m.index + m[0].length);
   });
+  // A line on land without a label: 010-12345678, (02) 2345-6789.
+  if (opts.loose)
+    scan(/0\d{2,3}-\d{7,8}|\(0\d{1,3}\)\s?\d{3,4}[\s-]?\d{4}/g, h, (m) => {
+      if (isDigitAt(h, m.index - 1) || isDigitAt(h, m.index + m[0].length)) return;
+      addPhone(m.index, m.index + m[0].length);
+    });
   scanLabel(PHONE_LABEL, f, (m) => {
     const at = m.index + m[0].length;
     const mm = /^[+(]?\d[\d\s().-]{5,18}\d/.exec(h.slice(at));
@@ -360,8 +389,11 @@ function resolve(cands: Candidate[]): Candidate[] {
   return kept.sort((a, b) => a.start - b.start);
 }
 
-/** Auto-detect personal data for redaction suggestions (validates checksums where they exist). */
-export function detectPii(input: string | OcrPage[], opts: { region?: RegionCode; now?: Date } = {}): PiiMatch[] {
+/**
+ * Finds the numbers of people (validates checksums where they exist). `loose` also takes a number
+ * whose check digit does not fit when it looks right otherwise: one misread digit is enough for that.
+ */
+export function detectPii(input: string | OcrPage[], opts: { region?: RegionCode; now?: Date; loose?: boolean } = {}): PiiMatch[] {
   const now = opts.now ?? new Date();
   const pages: OcrPage[] = typeof input === "string" ? [{ page: 1, text: input, lines: [] }] : input;
   const isString = typeof input === "string";
@@ -370,7 +402,7 @@ export function detectPii(input: string | OcrPage[], opts: { region?: RegionCode
   const mrz = findMrz(pages, { now });
   for (const page of pages) {
     const text = pageText(page);
-    const cands = detectInText(text, { region: opts.region, now });
+    const cands = detectInText(text, { region: opts.region, now, loose: opts.loose });
     // Passport/ID numbers read from an MRZ: mark their visible occurrence(s) on this page.
     if (mrz && mrz.documentNumber.length >= 6) {
       let i = text.indexOf(mrz.documentNumber);

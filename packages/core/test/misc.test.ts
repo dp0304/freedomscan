@@ -6,10 +6,13 @@ import {
   dueMistakes,
   evaluateRules,
   findDuplicates,
+  fireDates,
   generateReminders,
   hammingDistance,
   isUlid,
   leadTimeDate,
+  mistakeFields,
+  mistakeTitle,
   newId,
   nextFireDate,
   normalizeText,
@@ -21,6 +24,7 @@ import {
   toCsvIndex,
   toSidecarMarkdown,
   ulidTime,
+  type MistakeDraft,
   type MoveEvent,
   type RuleSubject,
 } from "../src/index.ts";
@@ -99,7 +103,7 @@ describe("filing", () => {
     expect(suggestRule(history)).toBeNull();
     const s = suggestRule([...history, move("COSTCO WHOLESALE", "home", "2026-03-01T00:00:00Z"), move("Safeway", "home", "2026-03-02T00:00:00Z")])!;
     expect(s.action.moveToFolderId).toBe("home");
-    expect(s.conditions).toEqual([{ field: "type", op: "eq", value: "receipt" }, { field: "vendor", op: "contains", value: "COSTCO" }]);
+    expect(s.conditions).toEqual([{ field: "type", op: "eq", value: "receipt" }, { field: "party", op: "contains", value: "Costco" }]);
     expect(evaluateRules(costco, [s])?.id).toBe(s.id);
     expect(suggestRule([...history, move("Costco", "home", "2026-03-01T00:00:00Z")], { existing: [s] })).toBeNull();
   });
@@ -122,7 +126,28 @@ describe("reminders (§8.15)", () => {
     const [ret] = generateReminders({ type: "receipt", fields: [f("returnBy", "2027-01-15")], documentDate: "2026-12-16" }, { now: NOW });
     expect(ret).toMatchObject({ kind: "return_by", enabled: false });
     const lease = processCapture({ pages: [page(LEASE)], locale: "en", region: "intl-us", now: new Date("2026-06-01T12:00:00Z") });
-    expect(lease.meta.reminders.map((x) => [x.kind, x.dueDate])).toEqual([["contract_notice", "2026-11-01"]]);
+    expect(lease.meta.reminders.map((x) => [x.kind, x.dueDate])).toEqual([["contract_expiry", "2026-12-31"], ["contract_notice", "2026-11-01"]]);
+  });
+
+  it("a contract that only has an end is remembered a month and a week before", () => {
+    const [r, ...more] = generateReminders({ type: "contract", fields: [f("expiryDate", "2027-03-31")], documentDate: null }, { now: NOW });
+    expect(more).toEqual([]);
+    expect(r).toMatchObject({ kind: "contract_expiry", fieldKey: "expiryDate", leadTimes: [{ days: 30 }, { days: 7 }], enabled: true });
+    expect(fireDates(r!, NOW, { utcOffsetMinutes: 0 }).map((d) => d.toISOString())).toEqual(["2027-03-01T09:00:00.000Z", "2027-03-24T09:00:00.000Z"]);
+    expect(fireDates(r!, new Date("2027-03-02T00:00:00Z"), { utcOffsetMinutes: 0 })).toHaveLength(1);
+    expect(fireDates({ ...r!, enabled: false }, NOW)).toEqual([]);
+  });
+
+  it("what the user turned off or wants to know earlier stays when the fields are read again", () => {
+    const before = [
+      { kind: "payment_due" as const, fieldKey: "dueDate", leadTimes: [{ days: 3 }], enabled: false },
+      { kind: "id_expiry" as const, fieldKey: "expiryDate", leadTimes: [{ days: 1 }], enabled: false },
+    ];
+    const [bill] = generateReminders({ type: "bill", fields: [f("dueDate", "2027-01-20")], documentDate: null }, { now: NOW, before });
+    expect(bill).toMatchObject({ dueDate: "2027-01-20", leadTimes: [{ days: 3 }], enabled: false });
+    // Another kind of document: its own defaults.
+    const [passport] = generateReminders({ type: "passport", fields: [f("expiryDate", "2031-05-31")], documentDate: null }, { now: NOW, before });
+    expect(passport).toMatchObject({ leadTimes: [{ months: 9 }, { months: 6 }], enabled: true });
   });
 });
 
@@ -149,6 +174,37 @@ describe("mistakes (§8.6)", () => {
       { id: "d", status: "new" as const, nextReviewDate: "2026-12-19" },
     ];
     expect(dueMistakes(list, "2026-12-21").map((m) => m.id)).toEqual(["d", "a"]);
+  });
+
+  it("keeps everything about a question in fields that need no second look", () => {
+    const now = new Date(2026, 11, 23, 10);
+    const fields = mistakeFields({ subject: "math", points: ["分數", " 通分 ", " "], cause: "careless", question: " 1/2 + 1/3\n", answer: "5/6", explanation: "", source: "期中考 · 第 2 頁" }, "zh-Hant", now);
+    expect(fields.map((x) => [x.key, x.value])).toEqual([
+      ["subject", "數學"],
+      ["knowledgePoint", "分數, 通分"],
+      ["cause", "careless"],
+      ["reviewStatus", "new"],
+      ["reviewStep", 0],
+      ["nextReviewDate", "2026-12-24"],
+      ["question", "1/2 + 1/3"],
+      ["answer", "5/6"],
+      ["source", "期中考 · 第 2 頁"],
+    ]);
+    expect(fields.every((x) => x.confidence === 1 && x.confirmed)).toBe(true);
+    // A word of one's own stays as it is, and nothing known is nothing but the plan.
+    expect(mistakeFields({ subject: "Latin" }, "de", now)[0]!.value).toBe("Latin");
+    expect(mistakeFields({}, "en", now).map((x) => x.key)).toEqual(["reviewStatus", "reviewStep", "nextReviewDate"]);
+    // This date is what the reminder is made from.
+    expect(generateReminders({ type: "mistake", fields, documentDate: null }, { now })).toEqual([expect.objectContaining({ kind: "mistake_review", fieldKey: "nextReviewDate", dueDate: "2026-12-24" })]);
+  });
+
+  it("names a question by subject and topic, else by its first words", () => {
+    const title = (m: MistakeDraft) => mistakeTitle(m, "zh-Hant", "錯題");
+    expect(title({ subject: "math", points: ["分數", "通分"], question: "1/2 + 1/3" })).toBe("數學 分數");
+    expect(title({ subject: "math", question: "小明有 12 顆蘋果，\n分給 4 個人，每個人有幾顆？" })).toBe("數學 小明有 12 顆蘋果， 分給 4 個");
+    expect(title({ question: "$\\frac{1}{2} + \\frac{1}{3}$ = ?" })).toBe("1 2 + 1 3 = ?");
+    expect(title({ subject: "Latin" })).toBe("Latin");
+    expect(title({ points: [" "], question: " " })).toBe("錯題");
   });
 });
 
@@ -187,6 +243,8 @@ describe("ids, sidecars and CSV", () => {
     expect(header).toBe("id,title,type,documentDate,folder,tags,sensitivity,pages,capturedAt,amount,currency,counterparty,expires,fields");
     expect(row!.startsWith('01JCOSTCO,"Costco, ""bulk""",receipt,2026-03-14,Finance/Receipts/2026,\'=cmd(),normal,1,')).toBe(true);
     expect(row).toContain(",83.2,USD,Costco,,");
+    const lease = processCapture({ pages: [page(LEASE)], locale: "en", region: "intl-us", now: NOW, id: "01JLEASE" });
+    expect(toCsvIndex([lease.meta])).toContain(",2400,USD,Oak Properties LLC,2026-12-31,");
     expect(csv.endsWith("\r\n")).toBe(true);
   });
 });

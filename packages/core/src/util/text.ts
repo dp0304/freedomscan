@@ -40,6 +40,20 @@ export function foldAccents(s: string): string {
   return safeNormalize(out, "NFC").toLowerCase();
 }
 
+/**
+ * Letters that one and the same word is written with, in scripts whose letters have no accents to strip: the two forms of
+ * the Greek sigma, the Arabic alef with and without its signs, the final ya and the round ta, the letters that Persian
+ * keyboards have of their own, what Kazakh, Kyrgyz, Mongolian, Uzbek and Serbian have more than Russian (a photo loses the
+ * strokes, and many type "Казакстан"). And the digits of these scripts: whoever looks for 2026 finds ٢٠٢٦, २०२६ and ๒๐๒๖.
+ */
+const LETTER_FOLDS = new Map<string, string>([
+  ["ς", "σ"], ["ґ", "г"], ["қ", "к"], ["ғ", "г"], ["ң", "н"], ["ө", "о"], ["ү", "у"], ["ұ", "у"], ["ә", "э"], ["һ", "х"], ["ҳ", "х"], ["ҷ", "ч"], ["љ", "л"], ["њ", "н"],
+  ["أ", "ا"], ["إ", "ا"], ["آ", "ا"], ["ٱ", "ا"], ["ى", "ي"], ["ی", "ي"], ["ئ", "ي"], ["ے", "ي"], ["ؤ", "و"], ["ک", "ك"], ["ة", "ه"], ["ۀ", "ه"], ["ہ", "ه"], ["ھ", "ه"], ["ە", "ه"], ["ۃ", "ه"],
+  ["ँ", "ं"], ["\u0958", "क"], ["\u0959", "ख"], ["\u095a", "ग"], ["\u095b", "ज"], ["\u095c", "ड"], ["\u095d", "ढ"], ["\u095e", "फ"], ["\u095f", "य"],
+  ...[0x660, 0x6f0, 0x966, 0xe50].flatMap((zero) => [...Array(10).keys()].map((n): [string, string] => [String.fromCharCode(zero + n), String(n)])),
+  ["٪", "%"], ["٫", "."], ["٬", ","], ["،", ","], ["؛", ";"], ["؟", "?"],
+]);
+
 const FOLD_CACHE = new Map<string, string>();
 
 /**
@@ -60,6 +74,7 @@ export function foldChar(c: string): string {
     // Normalize exotic spaces and dashes to their ASCII forms.
     if (f === "\u3000" || f === "\u00a0" || f === "\u202f" || f === "\u2007" || f === "\u2009") f = " ";
     else if (f === "\u2010" || f === "\u2011" || f === "\u2012" || f === "\u2013" || f === "\u2014" || f === "\u2212" || f === "\uff0d") f = "-";
+    else if (code >= 0x370) f = LETTER_FOLDS.get(f) ?? f;
     FOLD_CACHE.set(c, f);
     r = f;
   }
@@ -142,8 +157,10 @@ export function isWordChar(cp: number): boolean {
     (cp >= 0x400 && cp <= 0x52f) ||
     (cp >= 0x531 && cp <= 0x587) ||
     (cp >= 0x5d0 && cp <= 0x5ea) ||
-    (cp >= 0x620 && cp <= 0x64a) ||
+    (cp >= 0x620 && cp <= 0x65f) ||
     (cp >= 0x660 && cp <= 0x669) ||
+    (cp >= 0x670 && cp <= 0x6d3) ||
+    (cp >= 0x6f0 && cp <= 0x6f9) ||
     (cp >= 0x900 && cp <= 0x963) ||
     (cp >= 0x966 && cp <= 0x96f) ||
     (cp >= 0xe01 && cp <= 0xe3a) ||
@@ -186,6 +203,9 @@ export function escapeRegExp(s: string): string {
 }
 
 /** Collapse whitespace runs to one space and trim. */
+/** At least `n` letters in a row. Hindi and Thai write vowels as signs between them ("सुनीता"), and these are no letters to a pattern. */
+export const hasLetters = (s: string, n: 2 | 3 = 2): boolean => (n === 2 ? /\p{L}\p{M}*\p{L}/u : /(?:\p{L}\p{M}*){3}/u).test(s);
+
 export function squash(s: string): string {
   return s.replace(/\s+/g, " ").trim();
 }
@@ -318,11 +338,13 @@ export function utf8Bytes(s: string): Uint8Array {
 export function titleCaseIfShouting(s: string): string {
   const letters = s.replace(/[^A-Za-z]/g, "");
   if (letters.length < 2 || letters !== letters.toUpperCase()) return s;
+  // One short word in capitals within Chinese, Japanese or Korean is an abbreviation ("样本ABC测试有限公司").
+  if (letters.length <= 6 && /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(s) && s.match(/[A-Za-z][A-Za-z'’]*/g)?.length === 1) return s;
   const KEEP = new Set(["LLC", "LLP", "PLC", "USA", "UK", "AG", "SA", "NV", "BV", "AB", "SPA", "SRL", "KG", "II", "III", "IV"]);
   const SPECIAL: Record<string, string> = { LTD: "Ltd", CORP: "Corp", GMBH: "GmbH", MR: "Mr", MRS: "Mrs", DR: "Dr" };
   const SMALL = new Set(["OF", "AND", "THE", "FOR", "IN", "ON", "TO", "AT", "BY", "DE", "DEL", "LA", "DU", "DES", "VON", "VAN", "DER", "DI", "DA"]);
   let first = true;
-  return s.replace(/[A-Za-z][A-Za-z'’]*/g, (w) => {
+  return s.replace(/[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’]*/g, (w) => {
     const bare = w.toUpperCase();
     const wasFirst = first;
     first = false;

@@ -146,3 +146,59 @@ export const CN_ID = `
 住址 北京市朝阳区建国路88号
 公民身份号码 11010519491231002X
 `;
+
+/** A form of boxes as a recognizer returns it: what stands three blanks apart is a line of its own. */
+export function grid(text: string): OcrPage {
+  const p = page(text);
+  const lines = p.lines!.flatMap((l) => {
+    const words = l.words!;
+    const cells: (typeof words)[] = [];
+    for (const w of words) {
+      const cell = cells.at(-1);
+      if (cell && w.box[0] - cell.at(-1)!.box[2] < 0.03) cell.push(w);
+      else cells.push([w]);
+    }
+    return cells.map((c) => ({ text: c.map((w) => w.text).join(" "), box: [c[0]!.box[0], l.box![1], c.at(-1)!.box[2], l.box![3]] as [number, number, number, number], words: c }));
+  });
+  return { ...p, lines };
+}
+
+export const CN_EXPORT = `
+                         出口货物报关单
+预录入编号：123456789012345678    海关编号：310120260123456789    页码/页数：1/1
+
+境内发货人                         出境关别          出口日期        申报日期       备案号
+样本测试有限公司91310000MA1K0TEST0   外港海关 2225     20261201        20261130
+
+境外收货人                         运输方式          运输工具名称及航次号        提运单号
+SPECIMEN TRADING LTD.              水路运输          YANGBEN 001E              YB0000001
+
+合同协议号                         贸易国（地区）     运抵国（地区）
+YB-2026-0001                       美国              美国
+
+项号  商品编号       商品名称及规格型号        数量及单位      单价/总价/币制
+1     4802569000     复印纸                    1200包          2.40/2880.00/美元
+
+报关人员：                         申报单位（签章）：
+`;
+
+export const TW_IMPORT = `
+              進口報單
+報單號碼                     報單類別代號        報關日期（民國）      進口日期（民國）
+AA/15/123/45678              G1                 115/11/30             115/11/28
+
+納稅義務人                   賣方國家
+樣本貿易股份有限公司 12345675    US
+`;
+
+export const US_ENTRY = `
+ENTRY SUMMARY
+1. Filer Code/Entry Number      2. Entry Type      3. Summary Date
+ABC-1234567-8                   01                 11/30/2026
+
+7. Entry Date        11. Import Date
+11/28/2026           11/27/2026
+
+26. Importer of Record Name and Address      25. Ultimate Consignee Name and Address
+SPECIMEN TRADING LTD                         EXAMPLE FOODS INC
+`;

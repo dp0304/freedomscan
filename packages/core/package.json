@@ -6,7 +6,10 @@
   "license": "AGPL-3.0-only",
   "description": "Document brain: classification, field extraction, MRZ, naming, filing rules, dedupe, reminders, search, packets, mistakes.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./cards": "./src/forms/profile.ts",
+    "./compare": "./src/compare/index.ts",
+    "./sheet": "./src/forms/sheet.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

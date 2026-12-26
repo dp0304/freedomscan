@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Field } from "@freedomscan/schema";
-import { buildDocumentName, buildDocumentTitle, sanitizeFileName, uniqueFileName } from "../src/index.ts";
+import { TYPE_WORDS, buildDocumentName, buildDocumentTitle, sanitizeFileName, uniqueFileName } from "../src/index.ts";
 import { utf8Length } from "../src/util/text.ts";
 
 const f = (key: string, value: Field["value"], currency?: string): Field => ({ key, value, confidence: 0.95, ...(currency ? { currency } : {}) });
@@ -14,6 +14,17 @@ describe("buildDocumentName (App. B)", () => {
     expect(buildDocumentTitle(receipt, { locale: "zh-Hant" })).toBe("收據 Costco 83.20");
   });
 
+  it("calls a bill in Spanish what the app calls it: a \"cuenta\" is an account", () => {
+    expect(TYPE_WORDS.es.bill).toBe("Factura de servicios");
+    expect(TYPE_WORDS.es.bill).not.toBe(TYPE_WORDS.es.invoice);
+  });
+
+  it("names a bill for a whole year after the year, not after its December", () => {
+    const tax = (period: string) => buildDocumentName({ type: "bill", fields: [f("institution", "Regione Campione"), f("period", period), f("amountDue", 187.5, "EUR")] }, { locale: "it" });
+    expect(tax("2027-01-01/2027-12-31")).toBe("2027 Regione Campione Bolletta");
+    expect(tax("2026-10-01/2026-12-31")).toBe("2026-12 Regione Campione Bolletta");
+  });
+
   it("all App. B examples", () => {
     expect(buildDocumentName({ type: "id_card", fields: [f("name", "Wang Ming")], documentDate: "2026-12-01" }, { locale: "en" })).toBe("2026-12-01 ID Wang Ming");
     expect(buildDocumentName({ type: "passport", fields: [f("name", "Wang Ming"), f("expiryDate", "2031-05-01")] }, { locale: "en" })).toBe("Passport Wang Ming exp2031");
@@ -25,7 +36,7 @@ describe("buildDocumentName (App. B)", () => {
     expect(buildDocumentName({ type: "tax_form", fields: [f("formType", "W-2"), f("taxYear", 2026), f("payer", "Acme Inc.")] }, { locale: "en" })).toBe("2026 W-2 Acme Inc");
     const exam = { type: "exam_paper" as const, fields: [f("subject", "Math"), f("date", "2026-12-18")] };
     expect(buildDocumentName(exam, { locale: "en" })).toBe("2026-12-18 Math Exam");
-    expect(buildDocumentName(exam, { locale: "zh-Hant" })).toBe("2026-12-18 數學 試卷");
+    expect(buildDocumentName(exam, { locale: "zh-Hant" })).toBe("2026-12-18 數學 考卷");
     expect(buildDocumentName({ type: "id_photo", fields: [f("spec", "US Passport")], capturedAt: "2026-12-20T10:00:00+08:00" }, { locale: "en" })).toBe("ID Photo US Passport 2026-12-20");
   });
 

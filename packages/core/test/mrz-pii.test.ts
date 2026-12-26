@@ -50,8 +50,8 @@ describe("national id checksums", () => {
     expect(isValidTwNationalId("A123456788")).toBe(false);
   });
   it("US SSN invalid ranges", () => {
-    expect(isValidUsSsn("536-22-1234")).toBe(true);
-    for (const bad of ["000-12-3456", "666-12-3456", "912-12-3456", "536-00-1234", "536-22-0000", "078-05-1120"]) expect(isValidUsSsn(bad)).toBe(false);
+    expect(isValidUsSsn("111-22-3333")).toBe(true);
+    for (const bad of ["000-12-3456", "666-12-3456", "912-12-3456", "111-00-3333", "111-22-0000", "078-05-1120"]) expect(isValidUsSsn(bad)).toBe(false);
   });
   it("Luhn and IBAN mod 97", () => {
     expect(luhnValid("4111111111111111")).toBe(true);
@@ -65,7 +65,7 @@ describe("national id checksums", () => {
 describe("detectPii", () => {
   it("finds validated identifiers and skips look-alikes", () => {
     const text = [
-      "Name: Jane Doe  SSN: 536-22-1234",
+      "Name: Jane Doe  SSN: 111-22-3333",
       "Card 4111 1111 1111 1111 exp 12/28",
       "Not a card 4111 1111 1111 1112",
       "IBAN DE89 3704 0044 0532 0130 00",
@@ -73,7 +73,7 @@ describe("detectPii", () => {
       "Email jane.doe@example.com  Phone (415) 555-0123",
     ].join("\n");
     const kinds = detectPii(text, { region: "intl-us" }).map((m) => `${m.kind}:${m.text}`);
-    expect(kinds).toContain("us_ssn:536-22-1234");
+    expect(kinds).toContain("us_ssn:111-22-3333");
     expect(kinds).toContain("credit_card:4111 1111 1111 1111");
     expect(kinds.some((k) => k.includes("1112"))).toBe(false);
     expect(kinds).toContain("iban:DE89 3704 0044 0532 0130 00");
@@ -87,7 +87,7 @@ describe("detectPii", () => {
   });
 
   it("reports page and box for OCR pages, and MRZ passport numbers", () => {
-    const hits = detectPii([page("Patient: J. Doe\nSSN 536-22-1234\n"), page(PASSPORT, 2)], { region: "intl-us" });
+    const hits = detectPii([page("Patient: J. Doe\nSSN 111-22-3333\n"), page(PASSPORT, 2)], { region: "intl-us" });
     const ssn = hits.find((h) => h.kind === "us_ssn")!;
     expect(ssn.page).toBe(1);
     expect(ssn.box).toHaveLength(4);

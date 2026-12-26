@@ -25,7 +25,7 @@ function sensitiveKeys(meta: DocumentMeta): Set<string> {
   return new Set((DOCUMENT_FIELDS[meta.type] ?? []).filter((d) => d.sensitive).map((d) => d.key));
 }
 
-function shown(meta: DocumentMeta, f: Field, includeSensitive: boolean, sens: Set<string>): Field["value"] {
+function shown(f: Field, includeSensitive: boolean, sens: Set<string>): Field["value"] {
   if (includeSensitive || !sens.has(f.key) || f.value === null || typeof f.value === "number" || typeof f.value === "boolean") return f.value;
   return Array.isArray(f.value) ? f.value.map((x) => maskValue(x)) : maskValue(String(f.value));
 }
@@ -52,7 +52,7 @@ export function toSidecarMarkdown(meta: DocumentMeta, pages: { page: number; tex
   if (meta.fields?.length) {
     lines.push("fields:");
     for (const f of meta.fields) {
-      lines.push(`  ${f.key}: ${yamlValue(shown(meta, f, inc, sens))}`);
+      lines.push(`  ${f.key}: ${yamlValue(shown(f, inc, sens))}`);
       if (f.currency) lines.push(`  ${f.key}_currency: ${f.currency}`);
     }
   }
@@ -81,7 +81,7 @@ export function toSidecarMarkdown(meta: DocumentMeta, pages: { page: number; tex
 
 const AMOUNT_KEYS = ["total", "amount", "amountDue", "netPay", "monthlyRent", "premium", "closingBalance"];
 const PARTY_KEYS = ["vendor", "issuer", "institution", "bank", "employer", "payer", "insurer", "landlord", "company"];
-const EXPIRY_KEYS = ["expiryDate", "validUntil", "warrantyExpiry", "renewalDate", "dueDate"];
+const EXPIRY_KEYS = ["expiryDate", "validUntil", "warrantyExpiry", "renewalDate", "endDate", "dueDate"];
 
 /** RFC 4180 field; values starting with = + - @ are prefixed with ' to defuse spreadsheet formulas. */
 export function csvCell(v: unknown): string {
@@ -101,7 +101,7 @@ export function toCsvIndex(metas: DocumentMeta[], opts: { includeSensitive?: boo
     const party = get(PARTY_KEYS);
     const exp = get(EXPIRY_KEYS);
     const fields: Record<string, unknown> = {};
-    for (const f of m.fields) fields[f.key] = shown(m, f, !!opts.includeSensitive, sens);
+    for (const f of m.fields) fields[f.key] = shown(f, !!opts.includeSensitive, sens);
     rows.push(
       [
         m.id, m.title, m.type, m.documentDate ?? "", m.folder, (m.tags ?? []).join("; "), m.sensitivity, m.pages, m.capturedAt,

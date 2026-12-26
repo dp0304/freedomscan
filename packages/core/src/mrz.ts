@@ -277,7 +277,8 @@ export function parseMrz(lines: string | string[], opts: { now?: Date } = {}): M
   return null;
 }
 
-function looksLikeMrz(text: string): boolean {
+/** One line of the machine-readable zone, or most of one. */
+export function looksLikeMrz(text: string): boolean {
   const n = normalizeMrzLine(text);
   if (n.length < 25) return false;
   const visible = text.replace(/\s/g, "");

@@ -1,3 +1,5 @@
+import { MORE_PAIRS } from "./han-pairs.ts";
+
 /**
  * Traditional → Simplified Chinese folding for SEARCH ONLY (never for display), so a query typed
  * in one script finds documents written in the other (收據 ↔ 收据, 帳單 ↔ 账单).
@@ -92,23 +94,61 @@ export function hanFold(s: string): string {
   return out;
 }
 
+let ALIKE: Map<string, string> | null = null;
+/** All ways of writing one character, itself first: "繳" → "繳缴", "缴" → "缴繳", "税" → "税稅". */
+export function hanVariants(ch: string): string {
+  if (!ALIKE) {
+    ALIKE = new Map();
+    for (const [t, s] of table()) ALIKE.set(s, (ALIKE.get(s) ?? "") + String.fromCodePoint(t));
+  }
+  const s = hanFoldChar(ch);
+  return ch + Array.from(s + (ALIKE.get(s) ?? "")).filter((c) => c !== ch).join("");
+}
+
+let ALL: Map<string, string> | null = null;
+/** The table above and the rarer characters: 確認, 會議, 維修. */
+function pairs(): Map<string, string> {
+  if (ALL) return ALL;
+  ALL = new Map([["帐", "账"]]);
+  for (let i = 0; i < MORE_PAIRS.length; i += 2) ALL.set(MORE_PAIRS[i]!, MORE_PAIRS[i + 1]!);
+  for (const [t, s] of table()) {
+    const c = String.fromCodePoint(t);
+    if (!ALL.has(c)) ALL.set(c, s === "帐" ? "账" : s);
+  }
+  return ALL;
+}
+
+/** For comparing only: the same key for both scripts, character by character (the length stays). */
+export function hanKey(s: string): string {
+  const t = pairs();
+  let out = "";
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]!;
+    out += c < "\u3400" ? c : (t.get(c) ?? c);
+  }
+  return out;
+}
+
+/** The characters that `hanKey` turns into `c`. */
+export function hanKeyOf(c: string): string[] {
+  const out: string[] = [];
+  for (const [t, s] of pairs()) if (s === c) out.push(t);
+  return out;
+}
+
 /** Characters that only exist in Traditional script (for zh-Hant vs zh-Hans detection). */
 export function isTraditionalOnly(cp: number): boolean {
   return table().has(cp);
 }
 
-let SIMPLIFIED: Set<string> | null = null;
-/** Characters that are the simplified form of some traditional character. */
-export function isSimplifiedForm(ch: string): boolean {
-  if (!SIMPLIFIED) {
-    SIMPLIFIED = new Set();
-    const trad = table();
-    for (const v of trad.values()) {
-      // A simplified form that also appears as a traditional key (e.g. 后/後 both used) is ambiguous.
-      if (!trad.has(v.codePointAt(0)!)) SIMPLIFIED.add(v);
-    }
-    // Characters shared by both scripts in common use; never evidence of either.
-    for (const c of "台里松面板只志干出向表胡家注系复制准范周发卤余吁苹谷恤".split("")) SIMPLIFIED.delete(c);
+let MAINLAND: Set<string> | null = null;
+/** Simplified forms that Taiwan (Big5) or Japan (Shift-JIS) write, too: they say nothing about where a paper is from. */
+const SHARED = "万与个丰乱争于云从价优伙会体余佣侠系儿党内册写冲决况凉几凭划剥励区医却厂厦厨参双叙叶号后咏嘘嘱国圣坏堕壮声复夸奥学宁宝寝寿将尸尽届属屡岭峡帘庄异弃弥弯当彦径御怀怜恋悦惊惧惨愿扎扑托扰抛担挂据携数斗断无旧晋晒朴机条来杰极构枢柜栖档梦楼横欧残殴气没泪洁洒洼浅涛淀渊温游湾湿滞潜灯炉炖点烟状犹独狭猪猫献画痒痴盖盗确碍礼禄禅离种称窃笋筝筑篱粮致茧网胆胜脉脚脱腊芦苹茎荐葱蒋虫蚕蜡蝉蛮装触赶迹践踪躯辞适郁里随隶静韵刮麦黄台面松范制准周板干只志税吨广岳胡券家注沈表哄污誉狸厘辟霉出向恤谷姜麻蚝";
+/** Characters that only the mainland writes: 发, 单, 额, 账. */
+export function isMainlandOnly(ch: string): boolean {
+  if (!MAINLAND) {
+    MAINLAND = new Set(table().values());
+    for (const c of SHARED) MAINLAND.delete(c);
   }
-  return SIMPLIFIED.has(ch);
+  return MAINLAND.has(ch);
 }

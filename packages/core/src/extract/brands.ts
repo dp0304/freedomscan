@@ -36,7 +36,8 @@ export const BRANDS: Brand[] = [
   b("Lyft", /\blyft\b/, "transport"),
   b("Shell", /\bshell\b/, "fuel"),
   b("Chevron", /\bchevron\b/, "fuel"),
-  b("7-Eleven", /\b7[\s-]?eleven\b|セブン-?イレブン|7-11/, "groceries"),
+  // "27-11-2026" is a day in November.
+  b("7-Eleven", /\b7[\s-]?eleven\b|セブン-?イレブン|(?<![\d./-])7-11(?![\d./-])/, "groceries"),
   b("Tesco", /\btesco\b/, "groceries"),
   b("Sainsbury's", /\bsainsbury'?s\b/, "groceries"),
   b("Lidl", /\blidl\b/, "groceries"),
@@ -48,7 +49,8 @@ export const BRANDS: Brand[] = [
   b("Mercadona", /\bmercadona\b/, "groceries"),
   b("El Corte Inglés", /\bel corte ingles\b/, "shopping"),
   b("Esselunga", /\besselunga\b/, "groceries"),
-  b("Coop", /\bcoop\b/, "groceries"),
+  // "La Campione Soc. Coop. a r.l." is a cooperative like many others in Italy.
+  b("Coop", /(?<!\bsoc(?:ieta|iedad|iedade)?\.?\s?)\bcoop\b(?!\.?\s?(?:soc|agr|arl|a\s?r\.?\s?l|di\s))/, "groceries"),
   b("Monoprix", /\bmonoprix\b/, "groceries"),
   b("Pão de Açúcar", /\bpao de acucar\b/, "groceries"),
   // Asia
@@ -156,9 +158,11 @@ export const BRANDS: Brand[] = [
   b("Philips", /\bphilips\b/, undefined, "maker"),
   b("Bosch", /\bbosch\b/, undefined, "maker"),
   b("Dyson", /\bdyson\b/, undefined, "maker"),
-  b("Canon", /\bcanon\b/, undefined, "maker"),
+  // "Canon de saneamiento" is a fee.
+  b("Canon", /\bcanon\b(?!\s(?:de|del|di)\b)/, undefined, "maker"),
   b("Nikon", /\bnikon\b/, undefined, "maker"),
-  b("Dell", /\bdell\b/, undefined, "maker"),
+  // "Corso dell'Esempio" is a street in Italy.
+  b("Dell", /\bdell\b(?!\s?['’`´])/, undefined, "maker"),
   b("HP", /\bhewlett[- ]packard\b|\bhp inc\b/, undefined, "maker"),
   b("Lenovo", /\blenovo\b|联想/, undefined, "maker"),
   b("ASUS", /\basus\b|華碩/, undefined, "maker"),

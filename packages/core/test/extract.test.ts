@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DocumentMeta, type Field } from "@freedomscan/schema";
-import { classifyDocument, extractFields, processCapture } from "../src/index.ts";
+import { classifyDocument, extractFields, type OcrPage, processCapture } from "../src/index.ts";
 import { COSTCO, CN_ID, JP_RECEIPT, LEASE, NOW, PASSPORT, PGE_BILL, TW_RECEIPT, W2, page } from "./fixtures.ts";
 
 const get = (fields: Field[], key: string) => fields.find((f) => f.key === key);
@@ -112,6 +112,87 @@ describe("other documents", () => {
     const none = classifyDocument({ pages: [page("lorem ipsum dolor")] });
     expect(none.type).toBe("other");
     expect(none.confidence).toBeLessThan(0.85);
+  });
+});
+
+describe("invoices and statements", () => {
+  /** Text recognition gives blocks that stand side by side as lines of their own. */
+  const apart = (p: OcrPage): OcrPage => ({
+    ...p,
+    lines: p.lines!.flatMap((l) => {
+      let at = 0;
+      return l.text.split(/ {3,}/).filter(Boolean).map((text) => {
+        const n = text.split(/\s+/).length;
+        const words = l.words!.slice(at, (at += n));
+        return { text, words, box: [words[0]!.box[0], l.box![1], words[n - 1]!.box[2], l.box![3]] as [number, number, number, number] };
+      });
+    }),
+  });
+  const read = (type: "invoice" | "bank_statement", text: string) => {
+    const f = extractFields({ type, pages: [apart(page(text.replace(/^\n/, "")))], now: NOW });
+    return Object.fromEntries(f.map((x) => [x.key, x.value]));
+  };
+
+  it("mainland VAT invoice: the buyer stands first, the total behind （小写）, the number in the corner", () => {
+    expect(read("invoice", `
+增值税普通发票            № 00654321
+开票日期：2026年06月15日
+购买方  名称：样本文化传播有限公司
+纳税人识别号：91000000MA0EXAMP3U
+货物或应税劳务名称   数量   单价     金额     税率   税额
+*纸制品*打印纸       20   106.19   2123.80   13%   276.09
+合计                              ¥2123.80         ¥276.09
+价税合计（大写）贰仟叁佰玖拾玖圆捌角玖分   （小写）¥2399.89
+销售方  名称：示例设备制造有限公司
+纳税人识别号：91000000MA00DEM0AN
+`)).toMatchObject({ invoiceNumber: "00654321", issuer: "示例设备制造有限公司", recipient: "样本文化传播有限公司", issueDate: "2026-06-15", amount: 2399.89, currency: "CNY" });
+  });
+
+  it("the place for the stamp on a paper invoice is no name; a PDF can have a whole cell in one line", () => {
+    const form = (seller: string) => read("invoice", `
+增值税普通发票            № 00000001
+校验码：99999 99999 99999 99999   开票日期：2026年12月01日
+复核：测试 开票人：样本 销售方：${seller}
+收款人：样本
+货物或应税劳务、服务名称   数量   单价     金额     税率   税额
+*纸制品*打印纸       20   106.19   2123.80   13%   276.09
+价税合计（大写）贰仟叁佰玖拾玖圆捌角玖分   （小写）¥2399.89
+`);
+    expect(form("（章）")).not.toHaveProperty("issuer", "（章）");
+    expect(form("发票专用章")).not.toHaveProperty("issuer", "发票专用章");
+    expect(form("示例设备制造有限公司发票专用章")).toMatchObject({ issuer: "示例设备制造有限公司" });
+    expect(read("invoice", `
+增值税普通发票            № 00000001
+名 称：样本测试有限公司 纳税人识别号：99999900000000000X 地址、电话：样本市测试路1号 开户行及账号：样本银行测试支行 6200 0000 0000 0000
+销售方：发票专用章
+价税合计（大写）贰仟叁佰玖拾玖圆捌角玖分   （小写）¥2399.89
+名 称：示例信息技术有限公司 纳税人识别号：88888800000000000Y 地址、电话：示例市演示大道99号 开户行及账号：示例银行演示支行 6200 0000 0000 0001
+`)).toMatchObject({ issuer: "示例信息技术有限公司", recipient: "样本测试有限公司" });
+  });
+
+  it("the address below \"Bill To\", not the block beside it; dollars put the month first", () => {
+    expect(read("invoice", `
+Example Studio LLC · 1 Example Road · Springfield
+INVOICE
+Bill To                         Invoice # INV-10023
+Demo Retail Inc                 Date 04/02/2026
+99 Sample Street                Due 05/02/2026
+Consulting                      $1,200.00
+Total Due                       $1,200.00
+`)).toMatchObject({ issuer: "Example Studio LLC", recipient: "Demo Retail Inc", issueDate: "2026-04-02", amount: 1200, currency: "USD" });
+  });
+
+  it("Chinese statement: the bank from the title, the closing balance beside its label", () => {
+    expect(read("bank_statement", `
+示例银行个人账户交易明细
+户名：测试用户   账号：6200000012345678901
+起止日期：2026-03-01 至 2026-03-31
+期初结余：1,000.00
+日期         摘要      金额       余额        对方户名
+2026-03-01   转账     100.00   1,100.00   测试商贸有限公司
+2026-03-02   消费     -50.00   1,050.00   示例超市有限公司
+期末结余：1,050.00
+`)).toMatchObject({ bank: "示例银行", accountLast4: "8901", openingBalance: 1000, closingBalance: 1050 });
   });
 });
 

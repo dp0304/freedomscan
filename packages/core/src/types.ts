@@ -19,11 +19,15 @@ export interface OcrWord {
   text: string;
   box: Box;
   confidence?: number;
+  /** The score of the worst character, 0..1, where the engine tells: a mean hides the one wrong digit of a number. */
+  low?: number;
 }
 export interface OcrLine {
   text: string;
   box: Box;
   words: OcrWord[];
+  /** All that is cut into one seal or stamp (`toComparePages` of `@freedomscan/ocr`). */
+  stamp?: boolean;
 }
 export interface OcrPage {
   /** 1-based. */

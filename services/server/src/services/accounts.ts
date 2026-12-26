@@ -1,4 +1,5 @@
 import {
+  appLink,
   USE_CASE_CAMERA_MODE,
   USE_CASE_SHORTCUTS,
   type Account,
@@ -14,12 +15,17 @@ import type { AppDeps } from "../context.ts";
 import type { AccountRow, DeviceRow, SessionRow } from "../db/rows.ts";
 import { parseJson } from "../db/rows.ts";
 import { fail } from "../http/errors.ts";
+import { HOUR } from "../http/rate-limit.ts";
 import { t } from "../i18n/messages.ts";
 import { tokenHash } from "../util/crypto.ts";
 import { newId, randomToken } from "../util/ids.ts";
-import { addDays, iso } from "../util/time.ts";
+import { addDays, isTimeZone, iso } from "../util/time.ts";
+import { issueCode } from "./codes.ts";
+import { dayFor } from "./days.ts";
 import { ensureSystemFolder } from "./folders.ts";
+import { sendLater } from "./notifications.ts";
 import { effectivePlan, usage } from "./plans.ts";
+import { planAgain } from "./reminders.ts";
 
 export const SESSION_PREFIX = "fss_";
 
@@ -31,6 +37,7 @@ export function toAccount(deps: AppDeps, a: AccountRow): Account {
     ...(a.email ? { email: a.email } : {}),
     ...(a.phone ? { phone: a.phone } : {}),
     locale: a.locale as Locale,
+    timeZone: a.time_zone,
     plan: effectivePlan(deps, a),
     trialEndsAt: a.trial_ends_at,
     createdAt: a.created_at,
@@ -52,24 +59,52 @@ export function buildUseProfile(uses: UseCase[]): UseProfile {
 export function meResponse(deps: AppDeps, a: AccountRow): MeResponse {
   return {
     account: toAccount(deps, a),
+    libraryId: a.personal_library_id,
     usage: usage(deps, a),
     useProfile: parseJson<UseProfile | null>(a.use_profile, null),
     region: deps.config.region,
     edition: deps.config.edition,
     selfHosted: deps.config.selfHosted,
+    sendsMail: deps.config.mail.transport !== "console",
   };
 }
 
+type Address = { email: string } | { phone: string };
+
+const accountOf = (deps: AppDeps, by: Address): AccountRow | undefined =>
+  "email" in by
+    ? deps.db.get<AccountRow>("SELECT * FROM accounts WHERE email = ?", by.email)
+    : deps.db.get<AccountRow>("SELECT * FROM accounts WHERE phone = ?", by.phone);
+
+/** With `SIGN_UP_ALLOWED`: who is on the list, who has an account already, and whom somebody invited into their family. */
+function mayEnter(deps: AppDeps, by: Address): boolean {
+  const allowed = deps.config.signUpAllowed;
+  const own = "email" in by ? by.email : by.phone;
+  if (!allowed.length || allowed.some((x) => x === own || (x.startsWith("*@") && own.endsWith(x.slice(1)))) || accountOf(deps, by)) return true;
+  return Boolean(deps.db.get("SELECT 1 FROM family_invites WHERE target = ? AND used_at IS NULL AND expires_at > ?", own, iso(deps.clock.now())));
+}
+
+/**
+ * Sends the code to sign in with. An address that may not enter gets a word about that instead: the answer to the
+ * request is the same, so nobody can find out which addresses have an account here.
+ */
+export async function sendLoginCode(deps: AppDeps, by: Address, locale: Locale, ip: string): Promise<void> {
+  if (!mayEnter(deps, by)) {
+    // Somebody could have this word sent to a thousand people who never heard of this server.
+    if (!deps.limiter.hit("login:closed", 20, HOUR).allowed) return;
+    const server = new URL(deps.config.publicBaseUrl).host;
+    if ("email" in by) await deps.mailer.send({ to: by.email, subject: t(locale, "login.closed.subject", { server }), text: t(locale, "login.closed.body", { server }) });
+    else await deps.sms.send({ to: by.phone, text: t(locale, "login.closed.sms", { server }) });
+    return;
+  }
+  const code = issueCode(deps, "login", "email" in by ? by.email : by.phone, ip, { locale });
+  if ("email" in by) await deps.mailer.send({ to: by.email, subject: t(locale, "login.subject"), text: t(locale, "login.body", { code }), meta: { code } });
+  else await deps.sms.send({ to: by.phone, text: t(locale, "login.sms", { code }), meta: { code } });
+}
+
 /** Find the account for a verified e-mail / phone, or sign up (personal library + Inbox + Archive). */
-export function findOrCreateAccount(
-  deps: AppDeps,
-  by: { email: string } | { phone: string },
-  locale: Locale,
-): { account: AccountRow; created: boolean } {
-  const existing =
-    "email" in by
-      ? deps.db.get<AccountRow>("SELECT * FROM accounts WHERE email = ?", by.email)
-      : deps.db.get<AccountRow>("SELECT * FROM accounts WHERE phone = ?", by.phone);
+export function findOrCreateAccount(deps: AppDeps, by: Address, locale: Locale): { account: AccountRow; created: boolean } {
+  const existing = accountOf(deps, by);
   if (existing) return { account: existing, created: false };
   const now = iso(deps.clock.now());
   const id = newId();
@@ -139,10 +174,14 @@ export interface AuthInfo {
   account: AccountRow;
   sessionHash: string;
   deviceId: string;
+  deviceName: string;
   kind: string;
 }
 
-/** Resolves a bearer session token. Touches last-seen at most once a minute. */
+/**
+ * Resolves a bearer session token. Touches last-seen at most once a minute, and with it the end moves on: only a device
+ * that was away for the whole time has to sign in again (a phone can come back by e-mail code alone).
+ */
 export function resolveSession(deps: AppDeps, token: string, kinds: string[] = ["app"]): AuthInfo | null {
   if (!token.startsWith(SESSION_PREFIX) || token.length > 200) return null;
   const now = deps.clock.now();
@@ -152,11 +191,13 @@ export function resolveSession(deps: AppDeps, token: string, kinds: string[] = [
   const account = deps.db.get<AccountRow>("SELECT * FROM accounts WHERE id = ?", s.account_id);
   if (!account) return null;
   if (now.getTime() - Date.parse(s.last_used_at) > 60_000) {
-    deps.db.run("UPDATE sessions SET last_used_at = ? WHERE token_hash = ?", iso(now), hash);
+    const until = s.kind === "app" ? iso(addDays(now, deps.config.sessionTtlDays)) : s.expires_at;
+    deps.db.run("UPDATE sessions SET last_used_at = ?, expires_at = ? WHERE token_hash = ?", iso(now), until, hash);
     deps.db.run("UPDATE devices SET last_seen_at = ? WHERE id = ?", iso(now), s.device_id);
     deps.db.run("UPDATE accounts SET last_active_at = ? WHERE id = ?", iso(now), account.id);
   }
-  return { account, sessionHash: hash, deviceId: s.device_id, kind: s.kind };
+  const device = deps.db.get<{ name: string }>("SELECT name FROM devices WHERE id = ?", s.device_id);
+  return { account, sessionHash: hash, deviceId: s.device_id, deviceName: device?.name ?? "", kind: s.kind };
 }
 
 export function revokeSession(deps: AppDeps, sessionHash: string): void {
@@ -168,9 +209,16 @@ export function revokeSession(deps: AppDeps, sessionHash: string): void {
   });
 }
 
+/** Where somebody is signed in: a device whose session is over is not in the list any more. */
 export function listDevices(deps: AppDeps, accountId: string, currentDeviceId: string): Device[] {
   return deps.db
-    .all<DeviceRow>("SELECT * FROM devices WHERE account_id = ? AND revoked_at IS NULL ORDER BY last_seen_at DESC", accountId)
+    .all<DeviceRow>(
+      `SELECT * FROM devices WHERE account_id = ? AND revoked_at IS NULL AND id IN (SELECT device_id FROM sessions WHERE account_id = ? AND expires_at > ?)
+       ORDER BY last_seen_at DESC`,
+      accountId,
+      accountId,
+      iso(deps.clock.now()),
+    )
     .map((d) => ({
       id: d.id,
       name: d.name,
@@ -198,33 +246,44 @@ export function scheduleDeletion(deps: AppDeps, a: AccountRow): string {
   deps.db.run("UPDATE accounts SET deletion_scheduled_at = ? WHERE id = ?", at, a.id);
   if (a.email) {
     const locale = a.locale as Locale;
-    deps.background.run("deletion-mail", () =>
-      deps.mailer.send({
-        to: a.email!,
-        subject: t(locale, "deletion.subject"),
-        text: t(locale, "deletion.body", { date: at.slice(0, 10) }),
-      }),
-    );
+    sendLater(deps, a.id, {
+      channel: "email",
+      address: a.email,
+      subject: t(locale, "deletion.subject"),
+      text: t(locale, "deletion.body", { date: deps.libs.i18n.formatDay(dayFor(deps, a.id, at), locale), host: new URL(deps.config.publicBaseUrl).host, url: deps.config.appBaseUrl + appLink.account }),
+      link: appLink.account,
+    });
   }
   return at;
+}
+
+/** Within the 30 days people can change their mind: nothing was deleted yet. */
+export function keepAccount(deps: AppDeps, a: AccountRow): AccountRow {
+  deps.db.run("UPDATE accounts SET deletion_scheduled_at = NULL WHERE id = ?", a.id);
+  return deps.db.get<AccountRow>("SELECT * FROM accounts WHERE id = ?", a.id)!;
 }
 
 export function patchMe(
   deps: AppDeps,
   a: AccountRow,
-  body: { displayName?: string; locale?: Locale; useProfile?: { uses: UseCase[] } },
+  body: { displayName?: string; locale?: Locale; timeZone?: string; useProfile?: { uses: UseCase[] } },
 ): AccountRow {
   const displayName = body.displayName?.trim();
   if (displayName !== undefined && (displayName.length < 1 || displayName.length > 80)) {
     throw fail.validation("Display name must be 1–80 characters.");
   }
   if (body.locale && !deps.policy.locales.includes(body.locale)) throw fail.validation("This language is not available in this edition.");
-  deps.db.run(
-    "UPDATE accounts SET display_name = ?, locale = ?, use_profile = ? WHERE id = ?",
-    displayName ?? a.display_name,
-    body.locale ?? a.locale,
-    body.useProfile ? JSON.stringify(buildUseProfile([...new Set(body.useProfile.uses)])) : a.use_profile,
-    a.id,
-  );
+  if (body.timeZone !== undefined && !isTimeZone(body.timeZone)) throw fail.validation("This is not a time zone. It should look like Asia/Taipei.");
+  deps.db.tx(() => {
+    deps.db.run(
+      "UPDATE accounts SET display_name = ?, locale = ?, time_zone = ?, use_profile = ? WHERE id = ?",
+      displayName ?? a.display_name,
+      body.locale ?? a.locale,
+      body.timeZone ?? a.time_zone,
+      body.useProfile ? JSON.stringify(buildUseProfile([...new Set(body.useProfile.uses)])) : a.use_profile,
+      a.id,
+    );
+    if (body.timeZone !== undefined && body.timeZone !== a.time_zone) planAgain(deps, a.id);
+  });
   return deps.db.get<AccountRow>("SELECT * FROM accounts WHERE id = ?", a.id)!;
 }

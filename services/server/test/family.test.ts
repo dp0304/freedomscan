@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { runJobs } from "../src/jobs/index.ts";
-import { makeEnv, samplePdf, uploadForm, type TestEnv } from "./helpers.ts";
+import type { DocumentDetail, FilingRule, Folder } from "@freedomscan/schema";
+import { fireReminders, runJobs } from "../src/jobs/index.ts";
+import { makeEnv, metaFor, samplePdf, uploadForm, type TestEnv } from "./helpers.ts";
 
 let env: TestEnv;
 afterEach(() => env?.close());
@@ -12,7 +13,7 @@ async function family(e: TestEnv) {
   const join = async (email: string, role: string) => {
     const { inviteUrl } = await e.ok("POST", "/v1/family/invites", { token: owner.token, json: { emailOrPhone: email, role } });
     const member = await e.login(email);
-    const token = new URL(inviteUrl).searchParams.get("token")!;
+    const token = new URL(inviteUrl).searchParams.get("invite")!;
     await e.ok("POST", "/v1/family/join", { token: member.token, json: { inviteToken: token } });
     return member;
   };
@@ -35,7 +36,7 @@ describe("family (§8.16, App. G)", () => {
     expect(fam.members).toHaveLength(1);
     const { inviteUrl } = await env.ok("POST", "/v1/family/invites", { token: owner.token, json: { emailOrPhone: "kid@example.com", role: "viewer" } });
     const stranger = await env.login("stranger@example.com");
-    const inviteToken = new URL(inviteUrl).searchParams.get("token")!;
+    const inviteToken = new URL(inviteUrl).searchParams.get("invite")!;
     expect((await env.call("POST", "/v1/family/join", { token: stranger.token, json: { inviteToken } })).status).toBe(403);
     const kid = await env.login("kid@example.com");
     const joined = await env.ok("POST", "/v1/family/join", { token: kid.token, json: { inviteToken } });
@@ -66,6 +67,31 @@ describe("family (§8.16, App. G)", () => {
     await env.ok("DELETE", `/v1/family/members/${kid.accountId}`, { token: kid.token });
     expect((await env.call("GET", `/v1/documents/${doc.id}`, { token: kid.token })).status).toBe(404);
     expect((await env.ok("GET", "/v1/me", { token: kid.token })).account.plan).toBe("free");
+  });
+
+  it("somebody who left keeps their rules: one for a folder of the family no longer locks the others, nor stands in their way", async () => {
+    env = makeEnv();
+    const { fam, join } = await family(env);
+    const { token, accountId } = await join("partner@example.com", "editor");
+    const theirs = (await env.ok<Folder[]>("GET", "/v1/folders", { token })).find((f) => f.libraryId === fam.libraryId)!;
+    const mine = await env.ok<Folder>("POST", "/v1/folders", { token, json: { name: "Car", parentId: null } });
+    const rule = (id: string, order: number, to: string, more: Partial<FilingRule["action"]> = {}): FilingRule => ({ id, name: id, order, enabled: true, match: "all", conditions: [{ field: "title", op: "contains", value: "insurance" }], action: { moveToFolderId: to, ...more } });
+    const rules = [rule("family", 0, theirs.id), rule("mine", 1, mine.id)];
+    await env.ok("PUT", "/v1/rules", { token, json: rules });
+    const add = async () => (await env.ok<DocumentDetail>("POST", "/v1/documents", { token, form: uploadForm(samplePdf(["Policy"]), undefined, {}, "Insurance.pdf") })).folderPath;
+    expect(await add()).toBe(theirs.path);
+    await env.ok("DELETE", `/v1/family/members/${accountId}`, { token });
+
+    // Refused before, whatever was changed: "moves documents to a folder you can't write to".
+    const renamed = [rules[0]!, { ...rules[1]!, name: "Car" }];
+    expect(await env.ok("PUT", "/v1/rules", { token, json: renamed })).toEqual(renamed);
+    expect((await env.call("PUT", "/v1/rules", { token, json: [...renamed, rule("new", 2, theirs.id)] })).status).toBe(400);
+    // It can file nothing any more, so the next one that fits does.
+    expect(await add()).toBe("Car");
+    // One that still has something to do does that.
+    await env.ok("PUT", "/v1/rules", { token, json: [rule("family", 0, theirs.id, { addTags: ["policy"] }), rules[1]!] });
+    const tagged = await env.ok<DocumentDetail>("POST", "/v1/documents", { token, form: uploadForm(samplePdf(["Policy 2"]), undefined, {}, "Insurance.pdf") });
+    expect([tagged.folderId === mine.id, tagged.tags]).toEqual([false, ["policy"]]);
   });
 
   it("emergency access: active only after the waiting period unless denied; owner can revoke", async () => {
@@ -150,7 +176,7 @@ describe("phone hand-off (§8.2.3)", () => {
     return f;
   };
 
-  it("works without an account: 10-minute session, secret-only events, files purged at expiry", async () => {
+  it("works without an account: a code for 10 minutes, secret-only events, files purged at expiry", async () => {
     env = makeEnv();
     const h = await env.ok("POST", "/v1/handoff"); // no sign-in
     expect(Date.parse(h.expiresAt) - env.clock.now().getTime()).toBe(10 * 60_000);
@@ -174,8 +200,11 @@ describe("phone hand-off (§8.2.3)", () => {
     const download = new URL(events[1]!.downloadUrl).pathname;
     expect((await env.call("GET", download)).status).toBe(200);
 
+    // The phone was there, so the session lasts an hour from its last sign.
+    env.clock.advance(59 * 60_000);
+    expect((await env.ok("GET", `/v1/public/handoff/${h.id}`)).valid).toBe(true);
     // expiry: downloads stop at once, the job deletes files and events, the link is dead
-    env.clock.advance(10 * 60_000 + 1000);
+    env.clock.advance(60 * 60_000 + 1000);
     expect((await env.call("GET", download)).status).toBe(410);
     expect((await env.call("GET", `/v1/handoff/${h.id}/events?secret=${h.secret}`)).status).toBe(410);
     const jobs = await runJobs(env.deps);
@@ -256,5 +285,43 @@ describe("profile cards, mistakes, reminders", () => {
     const viaFeed = await env.call("GET", new URL(feedUrl).pathname + new URL(feedUrl).search);
     expect(viaFeed.status).toBe(200);
     expect((await env.call("GET", "/v1/reminders.ics?feed=bogus.token")).status).toBe(401);
+  });
+
+  it("a reminder says what it is about, in the list, in the calendar and when it rings", async () => {
+    env = makeEnv();
+    const { token, accountId } = await env.login("ics@example.com");
+    const stranger = await env.login("stranger@example.com");
+    await env.ok("PATCH", "/v1/me", { token, json: { locale: "zh-Hant" } });
+    const reminders = [
+      // (a file from somewhere else can name anybody)
+      { kind: "custom", dueDate: "2027-01-05", leadTimes: [{ days: 1 }, { days: 0 }], enabled: true, title: "換發護照，帶兩張照片", assignees: [stranger.accountId] },
+      { kind: "custom", dueDate: "2027-01-05", leadTimes: [{ days: 7 }], enabled: false, title: "不用了" },
+    ];
+    const meta = metaFor({ id: "01JPASS0000000000000000001", title: "護照 王小明", type: "passport", fields: [{ key: "expiryDate", value: "2027-10-31", confidence: 0.99, confirmed: true }], reminders: [...reminders, { kind: "passport_expiry", fieldKey: "expiryDate", dueDate: "2027-10-31", leadTimes: [{ months: 9 }], enabled: true }] } as never);
+    const doc = await env.ok("POST", "/v1/documents", { token, form: uploadForm(samplePdf(), meta) });
+    expect((await env.ok("GET", "/v1/reminders", { token })).map((r: { title: string; documentTitle: string; documentType: string }) => [r.title, r.documentTitle, r.documentType])).toEqual(
+      expect.arrayContaining([["換發護照，帶兩張照片", "護照 王小明", "passport"], ["不用了", "護照 王小明", "passport"], ["護照 王小明", "護照 王小明", "passport"]]),
+    );
+
+    const ics = (await (await env.call("GET", "/v1/reminders.ics", { token })).text()).replace(/\r\n /g, "");
+    const events = ics.split("BEGIN:VEVENT").slice(1).map((e) => e.trim().split("\r\n"));
+    expect(events).toHaveLength(2); // (the one that is off is none)
+    expect(events[0]).toEqual(expect.arrayContaining(["DTSTART;VALUE=DATE:20270105", "SUMMARY:換發護照，帶兩張照片", "DESCRIPTION:文件：護照 王小明", `URL:http://app.test/d/${doc.id}`, "TRIGGER:-PT15H", "TRIGGER:PT9H"]));
+    // Nine calendar months before the last of October, at nine in the morning: on January 31.
+    expect(events[1]).toEqual(expect.arrayContaining(["DTSTART;VALUE=DATE:20271031", "SUMMARY:護照到期：護照 王小明", "TRIGGER:-P272DT15H"]));
+
+    const rung = () => env.deps.db.all("SELECT account_id, title, body FROM notifications WHERE kind = 'reminder_due' ORDER BY created_at");
+    env.clock.advanceDays(14);
+    fireReminders(env.deps);
+    const own = { account_id: accountId, title: "換發護照，帶兩張照片", body: "護照 王小明 · 2027年1月5日" };
+    expect(rung()).toEqual([own]);
+    env.clock.advanceDays(1);
+    fireReminders(env.deps);
+    env.clock.advanceDays(27);
+    fireReminders(env.deps);
+    expect(rung()).toEqual([own, own, { account_id: accountId, title: "護照 王小明", body: "護照到期 · 2027年10月31日" }]);
+    // Asked for the next weeks, the list leaves out what is over.
+    expect((await env.ok("GET", "/v1/reminders?withinDays=300", { token })).map((r: { dueDate: string }) => r.dueDate)).toEqual(["2027-10-31"]);
+    expect(await env.ok("GET", "/v1/reminders", { token })).toHaveLength(3);
   });
 });

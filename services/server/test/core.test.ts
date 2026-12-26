@@ -1,4 +1,8 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { LocalDiskBlobStore, MemoryBlobStore } from "../src/storage/blobs.ts";
 import { makeEnv, metaFor, samplePdf, uploadForm, type TestEnv } from "./helpers.ts";
 
 let env: TestEnv;
@@ -164,6 +168,23 @@ describe("folders and documents", () => {
     expect(later.changes).toHaveLength(0);
   });
 
+  it("a scan that is read later gets its type, date and sensitivity; the detail names the file it came from", async () => {
+    env = makeEnv();
+    const { token } = await env.login("later@example.com");
+    const up = await env.ok("POST", "/v1/documents", { token, form: uploadForm(samplePdf(["scan"]), undefined, {}, "IMG_0042.pdf") });
+    const before = await env.ok("GET", `/v1/documents/${up.id}`, { token });
+    expect(before).toMatchObject({ type: "other", sensitivity: "normal", source: { kind: "upload", originalFileName: "IMG_0042.pdf" } });
+
+    const read = await env.ok("PATCH", `/v1/documents/${up.id}`, { token, json: { type: "invoice", documentDate: "2026-12-01", reason: "Text recognized" } });
+    expect(read).toMatchObject({ type: "invoice", documentDate: "2026-12-01", sensitivity: "normal", versionNumber: 2 });
+    const secret = await env.ok("PATCH", `/v1/documents/${up.id}`, { token, json: { sensitivity: "sensitive" } });
+    expect(secret).toMatchObject({ sensitivity: "sensitive", documentDate: "2026-12-01" });
+    // a passport is sensitive whatever the request says; the date can be taken away again
+    const passport = await env.ok("PATCH", `/v1/documents/${up.id}`, { token, json: { type: "passport", sensitivity: "normal", documentDate: null } });
+    expect(passport).toMatchObject({ type: "passport", sensitivity: "sensitive", documentDate: null });
+    expect((await env.call("PATCH", `/v1/documents/${up.id}`, { token, json: { documentDate: "01/12/2026" } })).status).toBe(400);
+  });
+
   it("trash older than 30 days can't be restored and is purged by the job", async () => {
     env = makeEnv();
     const { token } = await env.login("p@example.com");
@@ -211,6 +232,28 @@ describe("folders and documents", () => {
     expect((await env.call("POST", "/v1/documents", { token, form: uploadForm(samplePdf(), meta) })).status).toBe(409);
   });
 
+  it("imports a ZIP of PDFs, and knows a file it already has", async () => {
+    env = makeEnv();
+    const { token } = await env.login("move@example.com");
+    const pdf = (name: string) => ({ path: `Scans/${name}.pdf`, bytes: samplePdf([name]) });
+    const send = async (files: { path: string; bytes: Uint8Array }[], maxBytes?: number) => {
+      const form = new FormData();
+      form.append("files[]", new Blob([(await env.deps.libs.sync.createZip(files)) as Uint8Array<ArrayBuffer>]), "export.zip");
+      form.append("source", "genius_scan");
+      if (maxBytes) env.deps.config.maxUploadBytes = maxBytes;
+      return env.ok("POST", "/v1/import", { token, form });
+    };
+    expect(await send([pdf("Lease"), pdf("Receipt"), { path: "notes.txt", bytes: new Uint8Array(3) }])).toEqual({ imported: 2, duplicates: 0, failed: [] });
+    expect(await send([pdf("Lease"), pdf("Letter")])).toEqual({ imported: 1, duplicates: 1, failed: [] });
+    const { items } = await env.ok("GET", "/v1/documents", { token });
+    expect(items.map((d: { title: string }) => d.title).sort()).toEqual(["Lease", "Letter", "Receipt"]);
+    // Out of the trash it would come back as nothing: a file that was thrown away is taken again.
+    await env.ok("DELETE", `/v1/documents/${items.find((d: { title: string }) => d.title === "Lease").id}`, { token });
+    expect(await send([pdf("Lease")])).toMatchObject({ imported: 1, duplicates: 0 });
+    // An archive that unpacks to far more than anybody may send.
+    expect(await send([{ path: "big.txt", bytes: new Uint8Array(200_000) }], 2_000)).toMatchObject({ imported: 0, failed: [{ fileName: "export.zip" }] });
+  });
+
   it("other accounts can't see or touch a document (404)", async () => {
     env = makeEnv();
     const a = await env.login("a@example.com");
@@ -226,7 +269,7 @@ describe("folders and documents", () => {
     const { token, accountId } = await env.login("q@example.com");
     const doc = await env.ok("POST", "/v1/documents", { token, form: uploadForm(samplePdf()) });
     // simulate a full account: pretend the stored version is 5 GB
-    env.deps.db.run("UPDATE document_versions SET size_bytes = ? WHERE document_id = ?", 5 * 1024 ** 3, doc.id);
+    env.deps.db.run("UPDATE stored_files SET bytes = ? WHERE key = (SELECT blob_key FROM document_versions WHERE document_id = ?)", 5 * 1024 ** 3, doc.id);
     const res = await env.call("POST", "/v1/documents", { token, form: uploadForm(samplePdf(["Another"])) });
     expect(res.status).toBe(507);
     const body = await res.json();
@@ -280,7 +323,7 @@ describe("folders and documents", () => {
     const ups = feed.changes.filter((ch: { documentId: string; kind: string }) => ch.documentId === doc.id && ch.kind === "upsert");
     expect(ups.map((ch: { versionNumber: number }) => ch.versionNumber)).toEqual([1, 2]);
     for (const ch of ups) {
-      expect(ch.fileName).toBe("Lease 2027 2028.pdf");
+      expect(ch.fileName).toBe("Lease- 2027-2028.pdf"); // named as the phone names it
       expect(ch.sizeBytes).toBeGreaterThan(100);
     }
     await env.ok("DELETE", `/v1/documents/${doc.id}`, { token });
@@ -301,5 +344,22 @@ describe("folders and documents", () => {
     const sf = await env.ok("POST", "/v1/smart-folders", { token, json: { name: "Tax", query: "tag:tax" } });
     expect(await env.ok("GET", "/v1/smart-folders", { token })).toEqual([sf]);
     await env.ok("DELETE", `/v1/smart-folders/${sf.id}`, { token });
+  });
+});
+
+describe("storage keys", () => {
+  it("takes every random token as part of a key, and no way out of its folder", async () => {
+    const root = mkdtempSync(join(tmpdir(), "fs-blobs-"));
+    try {
+      for (const store of [new MemoryBlobStore(), new LocalDiskBlobStore(root)]) {
+        for (const id of ["_n6J9PaiLQ97eKbJoGDqvQ", "-xvbCdGgXS1smZGyhKXOFA", "a-_b"]) {
+          await store.put(`tmp/handoff/${id}/file`, new Uint8Array([1, 2]));
+          expect(await store.get(`tmp/handoff/${id}/file`)).toEqual(new Uint8Array([1, 2]));
+        }
+        for (const key of ["../x", "a/../b", "/etc/x", ".hidden", "a/.git", "a//b", "a b"]) await expect(store.put(key, new Uint8Array(1)), key).rejects.toThrow("invalid blob key");
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

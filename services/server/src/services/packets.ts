@@ -4,6 +4,7 @@ import { parseJson, type DocumentRow } from "../db/rows.ts";
 import { fail } from "../http/errors.ts";
 import { newId } from "../util/ids.ts";
 import { iso } from "../util/time.ts";
+import { dayFor } from "./days.ts";
 import { currentMeta, getVersion } from "./documents.ts";
 import { deleteTempBlob, putTempBlob, signedTempUrl } from "./files.ts";
 import type { Scope } from "./folders.ts";
@@ -89,16 +90,10 @@ export function createPacket(deps: AppDeps, scope: Scope, body: { templateId: st
     title = template.title;
   } else {
     purpose = body.purpose.trim().slice(0, 500);
-    let templates: PacketTemplate[] = [];
-    try {
-      templates = deps.libs.regions.packetTemplates(deps.policy.edition);
-    } catch {
-      templates = []; // templates not available yet → an empty checklist the user fills in
-    }
-    template = templateForPurpose(templates, purpose);
+    template = templateForPurpose(deps.libs.regions.packetTemplates(deps.policy.edition), purpose);
     title = body.title?.trim().slice(0, 200) || template?.title || purpose.slice(0, 80);
   }
-  const items = template ? deps.libs.core.matchPacket(template, candidates(deps, scope), deps.clock.now()) : [];
+  const items = template ? deps.libs.core.matchPacket(template, candidates(deps, scope), dayFor(deps, scope.account.id)) : [];
   const now = iso(deps.clock.now());
   const id = newId();
   deps.db.run(
@@ -121,7 +116,7 @@ export function refreshPacket(deps: AppDeps, scope: Scope, id: string): Packet {
   if (!p.templateId) return p;
   const template = deps.libs.regions.packetTemplate(p.templateId);
   if (!template) throw fail.gone("This packet's template is no longer available.");
-  const items = deps.libs.core.matchPacket(template, candidates(deps, scope), deps.clock.now());
+  const items = deps.libs.core.matchPacket(template, candidates(deps, scope), dayFor(deps, scope.account.id));
   deps.db.run("UPDATE packets SET items = ?, updated_at = ? WHERE id = ?", JSON.stringify(items), iso(deps.clock.now()), id);
   return getPacket(deps, scope.account.id, id);
 }

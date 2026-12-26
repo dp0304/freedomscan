@@ -1,7 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DOCUMENT_SCHEMA_VERSION, type DocumentMeta } from "@freedomscan/schema";
+import { testFont } from "../../../packages/pdf/test/helpers/fixtures.ts";
 import { createApp } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
 import { createDeps, type AppDeps, type DepsOverrides } from "../src/context.ts";
@@ -39,15 +40,23 @@ export interface TestEnv {
   flush(): Promise<void>;
 }
 
-export function makeEnv(opts: { env?: Record<string, string>; overrides?: DepsOverrides } = {}): TestEnv {
+/** `writes`: characters beyond the Latin ones that the server's PDF font has. */
+export function makeEnv(opts: { env?: Record<string, string>; overrides?: DepsOverrides; writes?: string } = {}): TestEnv {
   const dir = mkdtempSync(join(tmpdir(), "fs-server-test-"));
+  const font = join(dir, "test-font.ttf");
+  if (opts.writes) writeFileSync(font, testFont(opts.writes));
   const config = loadConfig({
     NODE_ENV: "test",
     DATA_DIR: dir,
     REGION: "intl-us",
+    // A service for others, with plans and limits: what an own server has less of, tests turn on themselves.
+    SELF_HOSTED: "false",
     PUBLIC_BASE_URL: "http://api.test",
     APP_BASE_URL: "http://app.test",
     PORTAL_BASE_URL: "http://portal.test",
+    // The same on every machine.
+    PDF_FONT_FILES: opts.writes ? font : "none",
+    TZ: "UTC",
     ...opts.env,
   });
   const clock = new FakeClock();
@@ -113,7 +122,7 @@ export function makeEnv(opts: { env?: Record<string, string>; overrides?: DepsOv
   return env;
 }
 
-/** A small valid PDF (the server's own builder) — fine for upload tests while @freedomscan/pdf is a stub. */
+/** A small valid PDF from the server's own builder: enough for uploads. */
 export function samplePdf(lines: string[] = ["Hello"], title = "Sample"): Uint8Array {
   return buildTextPdf([lines], { title });
 }
@@ -143,4 +152,36 @@ export function uploadForm(pdf: Uint8Array, meta?: unknown, extra: Record<string
   if (meta !== undefined) f.append("meta", JSON.stringify(meta));
   for (const [k, v] of Object.entries(extra)) f.append(k, v);
   return f;
+}
+
+/** A one-page PDF with blanks to fill in, one below the other. `label` is what the form calls it, `name` what the file does. */
+export function formPdf(blanks: { name: string; label?: string; kind?: "text" | "checkbox"; max?: number }[]): Uint8Array {
+  const box = "<< /Type /XObject /Subtype /Form /BBox [0 0 12 12] /Resources << >> /Length 0 >>\nstream\n\nendstream";
+  const fields = blanks.map((b, i) => {
+    const y = 700 - i * 40;
+    const head = `<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /T (${b.name})${b.label ? ` /TU (${b.label})` : ""} `;
+    return b.kind === "checkbox"
+      ? `${head}/FT /Btn /V /Off /AS /Off /Rect [60 ${y} 72 ${y + 12}] /AP << /N << /Yes 6 0 R /Off 6 0 R >> >> >>`
+      : `${head}/FT /Tx /DA (/Helv 0 Tf 0 g) /Rect [60 ${y} 360 ${y + 20}]${b.max ? ` /MaxLen ${b.max}` : ""} >>`;
+  });
+  const refs = fields.map((_, i) => `${7 + i} 0 R`).join(" ");
+  const printed = `BT /Helv 9 Tf 1 0 0 1 60 740 Tm (Please print) Tj ET ${blanks.map((b, i) => (b.label ? `BT /Helv 9 Tf 1 0 0 1 60 ${723 - i * 40} Tm (${b.label}) Tj ET` : "")).join(" ")}`;
+  const objects = [
+    `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${refs}] /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 4 0 R >> >> >> >>`,
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /Helv 4 0 R >> >> /Contents 5 0 R /Annots [${refs}] >>`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    `<< /Length ${printed.length} >>\nstream\n${printed}\nendstream`,
+    box,
+    ...fields,
+  ];
+  let out = "%PDF-1.7\n";
+  const at = objects.map((o, i) => {
+    const pos = out.length;
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+    return pos;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return new TextEncoder().encode(out);
 }

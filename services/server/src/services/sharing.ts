@@ -1,4 +1,4 @@
-import { type PublicShareView, type ShareAccessEvent, type ShareLink, type ShareLinkCreate } from "@freedomscan/schema";
+import { LIMITS, type PublicShareView, type ShareAccessEvent, type ShareLink, type ShareLinkCreate } from "@freedomscan/schema";
 import type { AppDeps } from "../context.ts";
 import { parseJson, type AccountRow, type DocumentRow } from "../db/rows.ts";
 import { fail } from "../http/errors.ts";
@@ -7,7 +7,7 @@ import { t } from "../i18n/messages.ts";
 import { hashPassword, safeEqual, tokenHash, verifyPassword } from "../util/crypto.ts";
 import { extractionCode, newId, randomToken } from "../util/ids.ts";
 import { addDays, iso } from "../util/time.ts";
-import { checkCode, issueCode, normalizeEmail } from "./codes.ts";
+import { checkCode, codeFailure, issueCode, normalizeEmail } from "./codes.ts";
 import { getRow, getVersion, requireDocument, signFileUrl } from "./documents.ts";
 import { loadScope, type Scope } from "./folders.ts";
 import { activeShareLinks, limitsFor, loadAccount } from "./plans.ts";
@@ -39,6 +39,8 @@ export interface ShareRow {
 }
 
 const MAX_DAYS_UNLIMITED = 3650;
+/** The link itself is asked again for every file, so a page that stays open may keep its addresses. */
+const SHARED_FILE_TTL_S = 12 * 3600;
 
 export function shareUrl(deps: AppDeps, token: string): string {
   return `${deps.config.portalBaseUrl}/s/${token}`;
@@ -47,11 +49,13 @@ export function shareUrl(deps: AppDeps, token: string): string {
 export function toShareLink(deps: AppDeps, r: ShareRow): ShareLink {
   const token = deps.keyring.openString(r.token_enc, `share:${r.id}`);
   const pages = parseJson<Record<string, number[]> | null>(r.pages, null);
+  const documentIds = parseJson<string[]>(r.document_ids, []);
   return {
     id: r.id,
     token,
     url: shareUrl(deps, token),
-    documentIds: parseJson<string[]>(r.document_ids, []),
+    documentIds,
+    titles: documentIds.flatMap((id) => deps.db.get<{ title: string }>("SELECT title FROM documents WHERE id = ? AND trashed_at IS NULL", id)?.title ?? []),
     ...(pages ? { pages } : {}),
     expiresAt: r.expires_at,
     hasPassword: !!r.password_hash,
@@ -73,7 +77,7 @@ export async function createShareLink(
 ): Promise<ShareLink> {
   const now = deps.clock.now();
   const ids = [...new Set(input.documentIds)];
-  if (!ids.length || ids.length > 50) throw fail.validation("Share 1–50 documents per link.");
+  if (!ids.length || ids.length > LIMITS.shareDocuments) throw fail.validation(`Share 1–${LIMITS.shareDocuments} documents per link.`);
   const docs: DocumentRow[] = ids.map((id) => requireDocument(deps, scope, id, "share").row);
   if (input.pages) {
     for (const [docId, pages] of Object.entries(input.pages)) {
@@ -81,7 +85,6 @@ export async function createShareLink(
       if (!d) throw fail.validation("Page selections must refer to shared documents.");
       if (!pages.length || pages.some((p) => d.pages > 0 && p > d.pages)) throw fail.validation("A selected page is outside the document.");
     }
-    if (!(await deps.libs.pdf.available("mergePdfs"))) throw fail.notImplemented("pdf.selectPages", "Sharing selected pages is not available on this server yet.");
   }
   const { limits } = limitsFor(deps, scope.account);
   const maxDays = limits.shareLinkMaxDays ?? MAX_DAYS_UNLIMITED;
@@ -92,9 +95,8 @@ export async function createShareLink(
     throw fail.planLimit(`Your plan allows ${limits.activeShareLinks} active share links. Revoke one or upgrade.`, { limit: limits.activeShareLinks });
   }
   const watermark = input.watermarkText?.trim() || null;
-  if (watermark && !(await deps.libs.pdf.available("addWatermark"))) {
-    throw fail.notImplemented("pdf.addWatermark", "Watermarked links are not available on this server yet.");
-  }
+  // Said to whoever shares, not to the person who opens the link.
+  if (watermark && !deps.libs.pdf.canWrite(watermark)) throw fail.font();
   if (deps.policy.share.contentModeration) {
     const verdict = await deps.moderator.check({ kind: "share", text: docs.map((d) => d.title).join("\n") });
     if (!verdict.allowed) throw fail.forbidden("This content can't be shared publicly.", { reason: "moderation" });
@@ -209,6 +211,7 @@ function view(deps: AppDeps, r: ShareRow, unlocked: boolean): PublicShareView {
     expiresAt: r.expires_at,
     locked,
     ...(locked ? { lockKind: locks[0]! } : {}),
+    documentCount: docs.length,
     allowDownload: !!r.allow_download,
     ...(r.watermark_text ? { watermarkText: r.watermark_text } : {}),
     poweredBy: true as const,
@@ -220,7 +223,7 @@ function view(deps: AppDeps, r: ShareRow, unlocked: boolean): PublicShareView {
       id: d.id,
       title: d.title,
       pages: pages?.[d.id]?.length ?? d.pages,
-      fileUrl: signFileUrl(deps, { k: "share", s: r.id, d: d.id }).url,
+      fileUrl: signFileUrl(deps, { k: "share", s: r.id, d: d.id }, SHARED_FILE_TTL_S).url,
     })),
   };
 }
@@ -245,38 +248,39 @@ export async function unlockShare(
   deps.limiter.enforce(`share:unlock:${r.id}:${ctx.ip}`, 10, 15 * MINUTE);
   deps.limiter.enforce(`share:unlock:${r.id}`, 100, 60 * MINUTE);
   const locks = locksOf(r);
-  const failed = (lockKind: LockKind, extra: Record<string, unknown> = {}) => {
+  // A link may have several locks, and the page opens them one after the other: what is still missing isn't wrong.
+  const failed = (lockKind: LockKind, given: boolean) => {
+    if (!given) return fail.passwordRequired(lockKind === "extraction_code" ? "Enter the extraction code." : "Enter the password.", { lockKind, locks, missing: true });
     deps.db.run("UPDATE share_links SET failed_unlocks = failed_unlocks + 1 WHERE id = ?", r.id);
     logAccess(deps, r.id, "unlock_failed", ctx.region);
-    const msg = lockKind === "extraction_code" ? "The extraction code is not correct." : "The password is not correct.";
-    return fail.passwordRequired(msg, { lockKind, locks, ...extra });
+    return fail.passwordRequired(lockKind === "extraction_code" ? "The extraction code is not correct." : "The password is not correct.", { lockKind, locks });
   };
   if (r.extraction_code_enc) {
     const code = deps.keyring.openString(r.extraction_code_enc, `share-code:${r.id}`);
-    if (!body.extractionCode || !safeEqual(body.extractionCode.trim().toLowerCase(), code.toLowerCase())) throw failed("extraction_code");
+    if (!body.extractionCode || !safeEqual(body.extractionCode.trim().toLowerCase(), code.toLowerCase())) throw failed("extraction_code", !!body.extractionCode);
   }
-  if (r.password_hash && !(body.password && (await verifyPassword(body.password, r.password_hash)))) throw failed("password");
+  if (r.password_hash && !(body.password && (await verifyPassword(body.password, r.password_hash)))) throw failed("password", !!body.password);
   let verifiedEmail: string | undefined;
   if (r.require_email) {
-    if (!body.email) throw fail.verificationRequired("Enter your email address to get a code.", { lockKind: "email", locks });
+    if (!body.email) throw fail.verificationRequired("Enter your email address to get a code.", { lockKind: "email", locks, missing: true });
     const email = normalizeEmail(body.email);
     if (!body.emailCode) {
       deps.limiter.enforce(`share:code:${r.id}:${email}`, 5, 15 * MINUTE);
       const owner = loadAccount(deps, r.account_id);
       const locale = (owner?.locale ?? deps.policy.defaultLocale) as Parameters<typeof t>[0];
-      const code = issueCode(deps, `share:${r.id}`, email);
+      const code = issueCode(deps, `share:${r.id}`, email, ctx.ip);
       await deps.mailer.send({ to: email, subject: t(locale, "verify.subject", { name: owner?.display_name ?? "" }), text: t(locale, "verify.body", { code }), meta: { code } });
       // portal contract: `{ email }` alone → 200 with the still-locked view = "code sent"
       return { ...view(deps, r, false), locked: true, lockKind: "email" };
     }
-    const check = checkCode(deps, `share:${r.id}`, email, body.emailCode);
+    const check = checkCode(deps, `share:${r.id}`, email, body.emailCode, ctx.ip);
     if (!check.ok) {
       logAccess(deps, r.id, "unlock_failed", ctx.region);
+      if (check.reason === "wait") throw codeFailure(check);
       throw fail.verificationRequired("That code didn't work. Check it or ask for a new one.", { lockKind: "email", reason: check.reason, locks });
     }
     verifiedEmail = email;
   }
-  void locks;
   const v = view(deps, r, true);
   deps.db.run("UPDATE share_links SET view_count = view_count + 1 WHERE id = ?", r.id);
   logAccess(deps, r.id, "view", ctx.region, verifiedEmail);
@@ -309,8 +313,8 @@ export async function shareFileBytes(
   let bytes = await deps.blobs.get(v.blob_key);
   if (!bytes) throw fail.notFound("File");
   const pages = parseJson<Record<string, number[]> | null>(r.pages, null)?.[d.id];
-  if (pages?.length) bytes = await deps.libs.pdf.selectPages(bytes, pages);
-  if (r.watermark_text) bytes = await deps.libs.pdf.addWatermark(bytes, { text: r.watermark_text, tiled: true, opacity: 0.18 });
+  if (pages?.length) bytes = await deps.libs.pdf.strangers.selectPages(bytes, pages);
+  if (r.watermark_text) bytes = await deps.libs.pdf.strangers.addWatermark(bytes, { text: r.watermark_text, tiled: true, opacity: 0.18 });
   if (download) logAccess(deps, r.id, "download", region);
   return { bytes, title: d.title };
 }

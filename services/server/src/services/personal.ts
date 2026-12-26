@@ -3,12 +3,14 @@ import type { AppDeps } from "../context.ts";
 import { parseJson } from "../db/rows.ts";
 import { fail } from "../http/errors.ts";
 import { newId } from "../util/ids.ts";
-import { addDays, iso, isoDate } from "../util/time.ts";
+import { addDays, iso, isoDate, parseIsoDate } from "../util/time.ts";
+import { dayFor } from "./days.ts";
 import { requireDocument } from "./documents.ts";
 import type { Scope } from "./folders.ts";
 
 // ---------------------------------------------------------------------------------------------
-// Mistakes (§8.6) — spaced review 1/3/7/14/30 days
+// Mistakes (§8.6) — spaced review 1/3/7/14/30 days. A question is a document of type "mistake" now; these are the ones
+// that were framed as a place on their paper, and they go on.
 // ---------------------------------------------------------------------------------------------
 interface MistakeRow {
   id: string;
@@ -54,7 +56,7 @@ export function listMistakes(deps: AppDeps, accountId: string, q: { subject?: st
   }
   if (q.due) {
     where.push("next_review_date IS NOT NULL AND next_review_date <= ?");
-    params.push(isoDate(deps.clock.now()));
+    params.push(dayFor(deps, accountId));
   }
   return deps.db.all<MistakeRow>(`SELECT * FROM mistakes WHERE ${where.join(" AND ")} ORDER BY next_review_date NULLS LAST, created_at DESC LIMIT 2000`, ...params).map(toMistake);
 }
@@ -62,7 +64,7 @@ export function listMistakes(deps: AppDeps, accountId: string, q: { subject?: st
 export function createMistake(
   deps: AppDeps,
   scope: Scope,
-  body: { documentId: string; page: number; box: Box; subject: string; knowledgePoint?: string; cause?: MistakeCause; difficulty?: number; imageUrl?: string },
+  body: Omit<Mistake, "id" | "createdAt" | "status" | "step" | "nextReviewDate"> & Partial<Pick<Mistake, "createdAt" | "status" | "step" | "nextReviewDate">>,
 ): Mistake {
   const { row } = requireDocument(deps, scope, body.documentId, "read");
   if (row.pages > 0 && body.page > row.pages) throw fail.validation("The page is outside the document.");
@@ -77,11 +79,11 @@ export function createMistake(
     knowledge_point: body.knowledgePoint?.trim().slice(0, 300) || null,
     cause: body.cause ?? null,
     difficulty: body.difficulty ?? null,
-    status: "new",
-    step: 0,
-    next_review_date: isoDate(addDays(now, MISTAKE_REVIEW_INTERVAL_DAYS[0]!)),
+    status: body.status ?? "new",
+    step: body.step ?? 0,
+    next_review_date: body.nextReviewDate !== undefined ? body.nextReviewDate : isoDate(addDays(parseIsoDate(dayFor(deps, scope.account.id)), MISTAKE_REVIEW_INTERVAL_DAYS[0]!)),
     image_url: body.imageUrl ?? null,
-    created_at: iso(now),
+    created_at: body.createdAt ?? iso(now),
   };
   deps.db.run(
     `INSERT INTO mistakes (id, account_id, document_id, page, box, subject, knowledge_point, cause, difficulty, status, step, next_review_date, image_url, created_at)
@@ -97,10 +99,14 @@ export function reviewMistake(deps: AppDeps, accountId: string, id: string, outc
   const next = deps.libs.core.scheduleReview(
     { status: r.status as Mistake["status"], step: r.step, nextReviewDate: r.next_review_date },
     outcome,
-    deps.clock.now(),
+    dayFor(deps, accountId),
   );
   deps.db.run("UPDATE mistakes SET status = ?, step = ?, next_review_date = ? WHERE id = ?", next.status, next.step, next.nextReviewDate, id);
   return toMistake({ ...r, status: next.status, step: next.step, next_review_date: next.nextReviewDate });
+}
+
+export function deleteMistake(deps: AppDeps, accountId: string, id: string): void {
+  if (!deps.db.run("DELETE FROM mistakes WHERE id = ? AND account_id = ?", id, accountId).changes) throw fail.notFound("Mistake");
 }
 
 // ---------------------------------------------------------------------------------------------

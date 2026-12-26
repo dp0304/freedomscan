@@ -5,9 +5,8 @@ import type { AppDeps } from "../context.ts";
 import { fail } from "../http/errors.ts";
 import { HOUR, MINUTE } from "../http/rate-limit.ts";
 import { clientIp, jsonBody, requireAuth, type AppEnv, type Ctx } from "../http/util.ts";
-import { t } from "../i18n/messages.ts";
-import { createSession, findOrCreateAccount, revokeSession } from "../services/accounts.ts";
-import { checkCode, codeFailure, issueCode, normalizeEmail, normalizePhone } from "../services/codes.ts";
+import { createSession, findOrCreateAccount, revokeSession, sendLoginCode } from "../services/accounts.ts";
+import { checkCode, codeFailure, normalizeEmail, normalizePhone } from "../services/codes.ts";
 import { sha256Hex } from "../util/crypto.ts";
 import { loginMethods } from "./system.ts";
 
@@ -39,8 +38,7 @@ export function authRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     deps.limiter.enforce(`auth:start:ip:${clientIp(c, deps)}`, 30, HOUR);
     deps.limiter.enforce(`auth:start:to:${sha256Hex(email)}`, 5, 15 * MINUTE);
     const locale = negotiated(c, body.locale);
-    const code = issueCode(deps, "login", email, { locale });
-    await deps.mailer.send({ to: email, subject: t(locale, "login.subject"), text: t(locale, "login.body", { code }), meta: { code } });
+    await sendLoginCode(deps, { email }, locale, clientIp(c, deps));
     return c.json({ ok: true as const });
   });
 
@@ -50,8 +48,8 @@ export function authRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     const email = normalizeEmail(body.email);
     deps.limiter.enforce(`auth:verify:ip:${clientIp(c, deps)}`, 60, HOUR);
     deps.limiter.enforce(`auth:verify:to:${sha256Hex(email)}`, 10, 15 * MINUTE);
-    const r = checkCode(deps, "login", email, body.code);
-    if (!r.ok) throw codeFailure(r.reason);
+    const r = checkCode(deps, "login", email, body.code, clientIp(c, deps));
+    if (!r.ok) throw codeFailure(r);
     const locale = Locale.safeParse(r.data.locale).data ?? deps.policy.defaultLocale;
     const { account } = findOrCreateAccount(deps, { email }, locale);
     return c.json(createSession(deps, account, { name: body.deviceName, platform: body.platform ?? guessPlatform(c.req.header("user-agent")) }));
@@ -64,8 +62,7 @@ export function authRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     deps.limiter.enforce(`auth:start:ip:${clientIp(c, deps)}`, 30, HOUR);
     deps.limiter.enforce(`auth:start:to:${sha256Hex(phone)}`, 5, 15 * MINUTE);
     const locale = negotiated(c, body.locale);
-    const code = issueCode(deps, "login", phone, { locale });
-    await deps.sms.send({ to: phone, text: t(locale, "login.sms", { code }), meta: { code } });
+    await sendLoginCode(deps, { phone }, locale, clientIp(c, deps));
     return c.json({ ok: true as const });
   });
 
@@ -75,8 +72,8 @@ export function authRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     const phone = normalizePhone(body.phone, deps.config.region);
     deps.limiter.enforce(`auth:verify:ip:${clientIp(c, deps)}`, 60, HOUR);
     deps.limiter.enforce(`auth:verify:to:${sha256Hex(phone)}`, 10, 15 * MINUTE);
-    const r = checkCode(deps, "login", phone, body.code);
-    if (!r.ok) throw codeFailure(r.reason);
+    const r = checkCode(deps, "login", phone, body.code, clientIp(c, deps));
+    if (!r.ok) throw codeFailure(r);
     const locale = Locale.safeParse(r.data.locale).data ?? deps.policy.defaultLocale;
     const { account } = findOrCreateAccount(deps, { phone }, locale);
     return c.json(createSession(deps, account, { name: body.deviceName, platform: body.platform ?? guessPlatform(c.req.header("user-agent")) }));

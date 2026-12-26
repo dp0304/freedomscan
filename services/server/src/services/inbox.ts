@@ -1,24 +1,26 @@
-import { MODE_DEFAULT_TYPE, type InboxItem, type InboxLink, type InboxLinkCreate, type Locale, type PublicInboxView, type Submission } from "@freedomscan/schema";
+import { appLink, DOCUMENT_SCHEMA_VERSION, LIMITS, MODE_DEFAULT_TYPE, type InboxItem, type InboxLink, type InboxLinkCreate, type Locale, type PublicInboxView, type Submission } from "@freedomscan/schema";
 import type { AppDeps } from "../context.ts";
 import { parseJson, type AccountRow, type FolderRow } from "../db/rows.ts";
 import { ApiFail, fail } from "../http/errors.ts";
 import { MINUTE } from "../http/rate-limit.ts";
 import { t } from "../i18n/messages.ts";
-import { safeEqual, tokenHash } from "../util/crypto.ts";
+import { safeEqual, sha256Hex, tokenHash } from "../util/crypto.ts";
 import { newId, randomToken } from "../util/ids.ts";
 import { sniffImage } from "../util/pdf-builder.ts";
 import { addDays, iso } from "../util/time.ts";
-import { checkCode, issueCode, normalizeEmail, normalizePhone } from "./codes.ts";
-import { createDocumentFromPdf } from "./documents.ts";
+import { dayFor } from "./days.ts";
+import { checkCode, codeFailure, issueCode, normalizeEmail, normalizePhone } from "./codes.ts";
+import { createDocumentFromPdf, saysAnything } from "./documents.ts";
 import { sniffUpload } from "./files.ts";
 import { ensureChildFolder, ensureSystemFolder, folderPath, loadScope, requireFolder, type Scope } from "./folders.ts";
-import { notify } from "./notifications.ts";
+import { notify, sendLater } from "./notifications.ts";
 import { activeInboxLinks, assertCanStore, inboxSubmissionsThisMonth, limitsFor, loadAccount } from "./plans.ts";
 
 /**
  * Inbox links (§8.12): ask someone for documents without them having an account. Files are
  * staged (encrypted), virus-scanned (+ moderated in CN), and on submit become documents in
- * `<destination>/<sender>/` named "<item> - <sender>".
+ * `<destination>/<sender>/` named "<item> - <sender>". What a file has as text says which kind of paper it is and what
+ * stands on it. Pages that are only pictures can't be read here: an app does that (`needsReading`).
  */
 interface LinkRow {
   id: string;
@@ -64,6 +66,10 @@ interface FileRow {
 }
 
 const MAX_FILES_PER_SUBMISSION = 60;
+/** A PNG says in 400 KB what takes 400 MB to unpack. The largest cameras make 200 million, but no PNG of them. */
+const MAX_PNG_PIXELS = 120_000_000;
+/** How long a sender waits while the server reads what they have sent. */
+const READING_MS = 60_000;
 
 const submittedCount = (deps: AppDeps, linkId: string) =>
   deps.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM inbox_submissions WHERE link_id = ? AND submitted_at IS NOT NULL", linkId)?.n ?? 0;
@@ -124,7 +130,8 @@ export async function createInboxLink(deps: AppDeps, scope: Scope, body: InboxLi
   if (new Set(body.items.map((i) => i.id)).size !== body.items.length) throw fail.validation("Item ids must be unique.");
   const expires = Date.parse(body.expiresAt);
   if (!(expires > now.getTime())) throw fail.validation("The expiry must be in the future.");
-  if (expires > addDays(now, 366).getTime()) throw fail.validation("Inbox links can stay open for up to a year.");
+  // A day more than the longest choice of the apps: their clock may be ahead.
+  if (expires > addDays(now, LIMITS.requestDays + 1).getTime()) throw fail.validation("Inbox links can stay open for up to a year.");
   const { limits } = limitsFor(deps, scope.account);
   if (limits.activeInboxLinks !== null && activeInboxLinks(deps, scope.account.id, now) >= limits.activeInboxLinks) {
     throw fail.planLimit(`Your plan allows ${limits.activeInboxLinks} active inbox links. Close one or upgrade.`, { limit: limits.activeInboxLinks });
@@ -226,6 +233,7 @@ export function publicInboxView(deps: AppDeps, token: string): PublicInboxView {
     verification: r.verification,
     closed: !!reason,
     ...(reason ? { closedReason: reason } : {}),
+    canSendCopy: deps.config.mail.transport !== "console",
   };
 }
 
@@ -244,10 +252,37 @@ export async function startSenderVerification(deps: AppDeps, token: string, body
   const target = verificationTarget(deps, r, body);
   deps.limiter.enforce(`inbox:verify:${ip}`, 20, 60 * MINUTE);
   deps.limiter.enforce(`inbox:verify:${r.id}:${target}`, 5, 15 * MINUTE);
-  const code = issueCode(deps, `inbox:${r.id}`, target);
+  const code = issueCode(deps, `inbox:${r.id}`, target, ip);
   const locale = (loadAccount(deps, r.account_id)?.locale ?? deps.policy.defaultLocale) as Locale;
   if (r.verification === "email") await deps.mailer.send({ to: target, subject: t(locale, "verify.subject", { name: r.name }), text: t(locale, "verify.body", { code }), meta: { code } });
   else await deps.sms.send({ to: target, text: t(locale, "verify.sms", { code }), meta: { code } });
+}
+
+/** Two days before a link closes with nothing sent: the last moment to ask again. Only for links that are older than a day. */
+export function emptyInboxLinks(deps: AppDeps): number {
+  const now = deps.clock.now();
+  const rows = deps.db.all<Pick<LinkRow, "id" | "account_id" | "name" | "expires_at"> & { begun: string | null }>(
+    `SELECT id, account_id, name, expires_at, (SELECT s.sender_name FROM inbox_submissions s WHERE s.link_id = l.id AND s.status = 'in_progress' ORDER BY s.created_at DESC LIMIT 1) AS begun
+     FROM inbox_links l WHERE notify = 1 AND revoked_at IS NULL AND created_at <= ? AND expires_at > ? AND expires_at <= ?
+       AND NOT EXISTS (SELECT 1 FROM inbox_submissions s WHERE s.link_id = l.id AND s.submitted_at IS NOT NULL)`,
+    iso(addDays(now, -1)),
+    iso(now),
+    iso(addDays(now, 2)),
+  );
+  let told = 0;
+  for (const r of rows) {
+    const locale = loadAccount(deps, r.account_id)!.locale as Locale;
+    const date = deps.libs.i18n.formatDay(dayFor(deps, r.account_id, r.expires_at), locale);
+    const id = notify(deps, r.account_id, {
+      kind: "inbox_missing_items",
+      title: t(locale, "inbox.missing.title", { name: r.name }),
+      body: r.begun ? t(locale, "inbox.missing.begun", { sender: r.begun, date }) : t(locale, "inbox.missing.none", { date }),
+      link: appLink.inboxLinks,
+      dedupeKey: `inbox-missing:${r.id}`,
+    });
+    if (id) told++;
+  }
+  return told;
 }
 
 function assertMonthlyRoom(deps: AppDeps, r: LinkRow): void {
@@ -274,7 +309,8 @@ export function createSubmission(
   if (r.verification !== "none") {
     const target = verificationTarget(deps, r, body);
     if (!body.verificationCode) throw fail.verificationRequired("Enter the code we sent you.");
-    const check = checkCode(deps, `inbox:${r.id}`, target, body.verificationCode);
+    const check = checkCode(deps, `inbox:${r.id}`, target, body.verificationCode, ip);
+    if (!check.ok && check.reason === "wait") throw codeFailure(check);
     if (!check.ok) throw fail.verificationRequired("That code didn't work. Check it or ask for a new one.", { reason: check.reason });
     verified = true;
     if (r.verification === "email") email = target;
@@ -304,6 +340,10 @@ function ownSubmission(deps: AppDeps, r: LinkRow, submissionId: string, uploadTo
   return s;
 }
 
+export function assertSubmissionOpen(deps: AppDeps, token: string, submissionId: string, uploadToken: string | undefined): void {
+  ownSubmission(deps, openLink(deps, token), submissionId, uploadToken);
+}
+
 export async function addSubmissionFile(
   deps: AppDeps,
   token: string,
@@ -316,6 +356,9 @@ export async function addSubmissionFile(
   const s = ownSubmission(deps, r, submissionId, uploadToken);
   const item = parseJson<InboxItem[]>(r.items, []).find((i) => i.id === itemId);
   if (!item) throw fail.validation("Unknown item.");
+  // Sent again because the answer was lost on the way: it is here already.
+  const sha = sha256Hex(file.bytes);
+  if (deps.db.get("SELECT 1 AS x FROM inbox_files WHERE submission_id = ? AND item_id = ? AND sha256 = ? AND scan_status = 'clean'", s.id, item.id, sha)) return toSubmission(deps, s);
   const count = deps.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM inbox_files WHERE submission_id = ?", s.id)?.n ?? 0;
   if (count >= MAX_FILES_PER_SUBMISSION) throw fail.validation(`Send up to ${MAX_FILES_PER_SUBMISSION} files.`);
   if (file.bytes.byteLength > deps.config.inboxMaxFileBytes) throw new ApiFail(413, "validation", "The file is too large.", { maxBytes: deps.config.inboxMaxFileBytes });
@@ -325,8 +368,8 @@ export async function addSubmissionFile(
   const fileId = newId();
   const record = (status: FileRow["scan_status"], pages: number, blobKey: string | null) =>
     deps.db.run(
-      `INSERT INTO inbox_files (id, submission_id, item_id, file_name, mime, pages, size_bytes, blob_key, scan_status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO inbox_files (id, submission_id, item_id, file_name, mime, pages, size_bytes, blob_key, scan_status, sha256, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       fileId,
       s.id,
       item.id,
@@ -336,6 +379,7 @@ export async function addSubmissionFile(
       file.bytes.byteLength,
       blobKey,
       status,
+      sha,
       iso(deps.clock.now()),
     );
 
@@ -354,12 +398,14 @@ export async function addSubmissionFile(
   }
   let pdfBytes = file.bytes;
   if (mime !== "application/pdf") {
-    if (!(await deps.libs.pdf.available("imagesToPdf"))) throw new ApiFail(415, "validation", "Only PDF files are accepted right now.");
     const img = sniffImage(file.bytes);
     if (!img) throw new ApiFail(415, "validation", "The image could not be read.");
-    pdfBytes = await deps.libs.pdf.imagesToPdf([{ image: { bytes: file.bytes, mimeType: img.mimeType, width: img.width, height: img.height }, size: "fit" }], { title: item.name });
+    if (img.mimeType === "image/png" && img.width * img.height > MAX_PNG_PIXELS) throw new ApiFail(413, "validation", "The picture is too large.", { maxPixels: MAX_PNG_PIXELS });
+    pdfBytes = await deps.libs.pdf.strangers.imagesToPdf([{ image: { bytes: file.bytes, mimeType: img.mimeType, width: img.width, height: img.height }, size: "fit" }], { title: item.name });
   }
-  const pages = (await deps.libs.pdf.pageCount(pdfBytes)) ?? (mime === "application/pdf" ? 0 : 1);
+  const pages = await deps.libs.pdf.strangers.pageCount(pdfBytes);
+  // Here the sender can still send another one. (A file that opens only with a password is fine: it has no pages for us.)
+  if (pages === null) throw fail.validation("This file can't be opened. It is damaged, or not a PDF.");
   if (item.maxPages && pages > item.maxPages) throw fail.validation(`“${item.name}” can have up to ${item.maxPages} pages.`);
   try {
     assertCanStore(deps, r.account_id, pdfBytes.byteLength);
@@ -403,15 +449,19 @@ export async function submitSubmission(
   const scope = loadScope(deps, owner);
   let dest: FolderRow | undefined = scope.folders.get(r.destination_folder_id)?.row;
   if (!dest) dest = ensureSystemFolder(deps, owner.personal_library_id, "inbox", owner.locale as Locale);
-  const sender = deps.libs.core.sanitizeFileName(s.sender_name, 80) || "Sender";
+  const sender = deps.libs.core.sanitizeFileName(s.sender_name, 80) || t(owner.locale as Locale, "inbox.sender");
   const senderFolder = ensureChildFolder(deps, dest, sender);
   const ownerScope: Scope = loadScope(deps, owner);
   const perItem = new Map<string, FileRow[]>();
   for (const f of files) perItem.set(f.item_id, [...(perItem.get(f.item_id) ?? []), f]);
 
+  // A file that can't be read, or not in time, may have been made so: the sender waits for one of them, not for sixty.
+  // What the server leaves, the owner's apps read.
+  let patient = true;
+  const until = Date.now() + READING_MS;
   for (const [itemId, group] of perItem) {
     const item = items.find((i) => i.id === itemId);
-    const itemName = item?.name ?? "Document";
+    const itemName = item?.name ?? t(owner.locale as Locale, "inbox.document");
     for (let i = 0; i < group.length; i++) {
       const f = group[i]!;
       if (f.document_id || !f.blob_key) continue;
@@ -419,15 +469,31 @@ export async function submitSubmission(
       if (!bytes) continue;
       const title = group.length > 1 ? `${itemName} ${i + 1} - ${s.sender_name}` : `${itemName} - ${s.sender_name}`;
       const mode = item?.suggestedMode;
+      // A file from the sender's own Freedomscan: what was read in it is of use here, to be looked at by the new owner.
+      // Its id, name, tags and reminders are the sender's.
+      const inTime = Date.now() < until;
+      const papers = inTime ? await deps.libs.pdf.strangers.readDocumentMeta(bytes) : null;
+      const asked = mode && MODE_DEFAULT_TYPE[mode];
+      const toRead = !papers && inTime && patient && f.mime === "application/pdf" && f.pages > 0;
+      const read = toRead ? await deps.libs.pdf.readPaper(bytes, { pages: f.pages, locale: owner.locale as Locale, region: deps.config.region, today: dayFor(deps, owner.id), ...(asked ? { type: asked } : {}) }) : null;
+      if (toRead && !read) patient = false;
+      const text = inTime ? await deps.libs.pdf.strangers.extractText(bytes) : null;
+      const known = papers ?? read;
       const doc = await createDocumentFromPdf(deps, ownerScope, {
         bytes,
-        fileName: `${title}.pdf`,
+        text,
+        // (a file without pages opens only with a password: no app can read it either)
+        needsReading: f.pages > 0 && (read ? read.pictures : !papers || !saysAnything(text)),
         folderRow: senderFolder,
         applyRules: false,
-        title,
-        ...(mode && MODE_DEFAULT_TYPE[mode] ? { type: MODE_DEFAULT_TYPE[mode] } : {}),
         author: { kind: "inbox", name: s.sender_name },
-        source: { kind: "inbox_link", inboxLinkId: r.id, submissionId: s.id, originalFileName: f.file_name, ...(mode ? { mode } : {}) },
+        draft: {
+          schema: DOCUMENT_SCHEMA_VERSION,
+          title,
+          ...(asked ? { type: asked } : known ? { type: known.type, typeConfidence: known.typeConfidence } : {}),
+          ...(known ? { fields: known.fields.map(({ confirmed: _confirmed, ...f }) => f), documentDate: known.documentDate, language: known.language } : {}),
+          source: { kind: "inbox_link", inboxLinkId: r.id, submissionId: s.id, originalFileName: f.file_name, ...(mode ? { mode } : {}) },
+        },
       });
       deps.db.run("UPDATE inbox_files SET document_id = ?, blob_key = NULL WHERE id = ?", doc.id, f.id);
       await deps.blobs.delete(f.blob_key).catch(() => {});
@@ -441,20 +507,19 @@ export async function submitSubmission(
     notify(deps, owner.id, {
       kind: "inbox_submission",
       title: t(locale, "inbox.received.title", { name: r.name }),
-      body: t(locale, "inbox.received.body", { sender: s.sender_name, count: String(files.length), folder: folderPath(deps, senderFolder.id) }),
-      link: `/folders/${senderFolder.id}`,
+      body: t(locale, "inbox.received.body", { sender: s.sender_name, count: files.length, folder: folderPath(deps, senderFolder.id) }),
+      link: appLink.folder(senderFolder.id),
     });
   }
   if (copyTo) {
     const lines = files.map((f) => `- ${items.find((i) => i.id === f.item_id)?.name ?? ""}: ${f.file_name}`).join("\n");
-    const to = copyTo;
-    deps.background.run("inbox-copy", () =>
-      deps.mailer.send({
-        to,
-        subject: t(locale, "inbox.copy.subject", { name: r.name }),
-        text: t(locale, "inbox.copy.body", { sender: s.sender_name, owner: owner.display_name, items: lines }),
-      }),
-    );
+    sendLater(deps, owner.id, {
+      channel: "email",
+      address: copyTo,
+      subject: t(locale, "inbox.copy.subject", { name: r.name }),
+      text: t(locale, "inbox.copy.body", { sender: s.sender_name, owner: owner.display_name, items: lines }),
+      link: appLink.folder(senderFolder.id),
+    });
   }
   return toSubmission(deps, deps.db.get<SubmissionRow>("SELECT * FROM inbox_submissions WHERE id = ?", s.id)!);
 }

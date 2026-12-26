@@ -1,5 +1,5 @@
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
 import { ConfigError, loadConfig } from "./config.ts";
@@ -11,7 +11,9 @@ import { SERVER_VERSION } from "./version.ts";
 async function main(): Promise<void> {
   let config;
   try {
-    config = loadConfig(process.env);
+    // The web app and the pages behind links, when they were built beside main.js (`build:site`).
+    const site = join(import.meta.dirname, "site");
+    config = loadConfig({ ...process.env, SITE_DIR: process.env["SITE_DIR"] || (existsSync(join(site, "web/index.html")) ? site : "none") });
   } catch (err) {
     if (err instanceof ConfigError) {
       console.error(`freedomscan-server: ${err.message}`);
@@ -36,8 +38,9 @@ async function main(): Promise<void> {
   }
 
   const app = createApp(deps);
-  const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
-    log.info("listening", { host: config.host, port: info.port, region: config.region, edition: config.edition, selfHosted: config.selfHosted, version: SERVER_VERSION });
+  // (a scanned binder over a slow line takes longer than the five minutes that Node gives a request)
+  const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host, serverOptions: { requestTimeout: 30 * 60_000 } }, (info) => {
+    log.info("listening", { host: config.host, port: info.port, region: config.region, edition: config.edition, selfHosted: config.selfHosted, version: SERVER_VERSION, ...(config.siteDir ? { webApp: config.appBaseUrl } : {}) });
   });
 
   let jobsRunning = false;

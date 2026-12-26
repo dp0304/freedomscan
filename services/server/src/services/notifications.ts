@@ -1,14 +1,15 @@
-import type { AppNotification, Locale, NotificationChannel, NotificationKind } from "@freedomscan/schema";
+import { appLink, type AppNotification, type Locale, type NotificationChannel, type NotificationKind } from "@freedomscan/schema";
 import type { AppDeps } from "../context.ts";
 import { parseJson, type AccountRow } from "../db/rows.ts";
-import { fail } from "../http/errors.ts";
+import { t } from "../i18n/messages.ts";
 import { errorFields } from "../util/logger.ts";
 import { newId } from "../util/ids.ts";
-import { addMs, iso } from "../util/time.ts";
+import { addMs, iso, isoDate } from "../util/time.ts";
 
 /**
- * Notification outbox (App. H). A notification is stored (in-app list) and one delivery row per
- * external channel is queued; `flushOutbox` delivers with retries (exponential backoff, 6 tries).
+ * Notification outbox (App. H). A notification is stored (the web app lists it) and one delivery row per
+ * external channel is queued; `flushOutbox` delivers with retries (exponential backoff, 6 tries). Mails and
+ * text messages that belong to no notification wait in `outgoing_messages` and go out the same way.
  */
 export const DEFAULT_CHANNELS: Record<NotificationKind, NotificationChannel[]> = {
   reminder_due: ["push"],
@@ -28,6 +29,7 @@ export const DEFAULT_CHANNELS: Record<NotificationKind, NotificationChannel[]> =
   auto_renew_notice: ["push", "sms"],
   cold_storage_warning: ["email"],
   weekly_digest: ["email"],
+  mail_failed: ["in_app"], // (never by mail)
 };
 
 interface NotificationRow {
@@ -59,7 +61,8 @@ export interface NotifyInput {
   kind: NotificationKind;
   title: string;
   body: string;
-  link?: string;
+  /** What it is about: one of `appLink`. */
+  link: string;
   channels?: NotificationChannel[];
   /** Same key for the same account → stored once (idempotent jobs). */
   dedupeKey?: string;
@@ -80,7 +83,7 @@ export function notify(deps: AppDeps, accountId: string, n: NotifyInput): string
       n.title.slice(0, 200),
       n.body.slice(0, 2000),
       JSON.stringify(channels),
-      n.link ?? null,
+      n.link,
       n.dedupeKey ?? null,
       iso(now),
     );
@@ -101,49 +104,39 @@ export function notify(deps: AppDeps, accountId: string, n: NotifyInput): string
   return id;
 }
 
+/**
+ * A mail or text message to somebody without an account here, or about the account itself. It waits until it is out, and
+ * the account hears when it never goes out. `subject` is what it is called then; a text message has none of its own.
+ */
+export function sendLater(deps: AppDeps, accountId: string, m: { channel: "email" | "sms"; address: string; subject: string; text: string; link: string }): void {
+  deps.db.run(
+    "INSERT INTO outgoing_messages (id, account_id, channel, address, subject, text, link, next_attempt_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    newId(),
+    accountId,
+    m.channel,
+    m.address,
+    m.subject,
+    m.text,
+    m.link,
+    iso(deps.clock.now()),
+  );
+  if (deps.autoFlush) deps.background.run("outbox", () => flushOutbox(deps));
+}
+
 const inFlight = new WeakMap<AppDeps, Promise<number>>();
 
-/** Deliver due notifications. Safe to call concurrently (single flight per app). Returns deliveries attempted. */
+/** Deliver what is due. Safe to call concurrently (single flight per app). Returns deliveries attempted. */
 export function flushOutbox(deps: AppDeps): Promise<number> {
   const running = inFlight.get(deps);
   if (running) return running;
   const p = (async () => {
     let attempted = 0;
     try {
-      const now = deps.clock.now();
-      const due = deps.db.all<{ id: number; notification_id: string; channel: string; attempts: number }>(
-        "SELECT id, notification_id, channel, attempts FROM notification_deliveries WHERE status = 'pending' AND next_attempt_at <= ? ORDER BY id LIMIT 200",
-        iso(now),
-      );
-      for (const d of due) {
-        attempted++;
-        const n = deps.db.get<NotificationRow>("SELECT * FROM notifications WHERE id = ?", d.notification_id);
-        const account = n ? deps.db.get<AccountRow>("SELECT * FROM accounts WHERE id = ?", n.account_id) : undefined;
-        if (!n || !account) {
-          deps.db.run("UPDATE notification_deliveries SET status = 'skipped' WHERE id = ?", d.id);
-          continue;
-        }
-        try {
-          const skipped = await deliver(deps, d.channel as NotificationChannel, n, account);
-          deps.db.run(
-            "UPDATE notification_deliveries SET status = ?, attempts = ?, sent_at = ? WHERE id = ?",
-            skipped ? "skipped" : "sent",
-            d.attempts + 1,
-            iso(deps.clock.now()),
-            d.id,
-          );
-        } catch (err) {
-          const attempts = d.attempts + 1;
-          deps.log.warn("notification delivery failed", { channel: d.channel, attempts, ...errorFields(err) });
-          deps.db.run(
-            "UPDATE notification_deliveries SET status = ?, attempts = ?, last_error = ?, next_attempt_at = ? WHERE id = ?",
-            attempts >= 6 ? "failed" : "pending",
-            attempts,
-            (err as Error).message?.slice(0, 200) ?? "error",
-            iso(addMs(deps.clock.now(), 30_000 * 2 ** attempts)),
-            d.id,
-          );
-        }
+      // What is queued meanwhile goes out as well. What failed is not due again for a minute, so this comes to an end.
+      for (;;) {
+        const n = (await deliverNotifications(deps)) + (await deliverMessages(deps));
+        if (!n) break;
+        attempted += n;
       }
     } catch (err) {
       deps.log.error("outbox flush failed", errorFields(err));
@@ -158,37 +151,120 @@ export function flushOutbox(deps: AppDeps): Promise<number> {
   return p;
 }
 
-/** Returns true when the channel can't be used for this account (no address / no device). */
-async function deliver(deps: AppDeps, channel: NotificationChannel, n: NotificationRow, a: AccountRow): Promise<boolean> {
-  const link = n.link ? `${deps.config.appBaseUrl}${n.link}` : undefined;
-  if (channel === "email") {
-    if (!a.email) return true;
-    await deps.mailer.send({ to: a.email, subject: n.title, text: link ? `${n.body}\n\n${link}` : n.body });
-    return false;
+/** Attempts in all, over half an hour: the time between two of them doubles. */
+const TRIES = 6;
+
+/** `again`: when to try once more; null after the last attempt. */
+type Outcome<T> = { done: T } | { error: string; again: string | null };
+
+async function attempt<T>(deps: AppDeps, channel: string, attempts: number, send: () => Promise<T>): Promise<Outcome<T>> {
+  try {
+    return { done: await send() };
+  } catch (err) {
+    deps.log.warn("delivery failed", { channel, attempts, ...errorFields(err) });
+    return { error: (err as Error).message?.slice(0, 200) ?? "error", again: attempts >= TRIES ? null : iso(addMs(deps.clock.now(), 30_000 * 2 ** attempts)) };
   }
-  if (channel === "sms") {
-    if (!a.phone) return true;
-    await deps.sms.send({ to: a.phone, text: `${n.title}: ${n.body}`.slice(0, 300) });
-    return false;
-  }
-  if (channel === "push") {
-    const tokens = deps.db.all<{ token: string; platform: string }>("SELECT token, platform FROM push_tokens WHERE account_id = ?", a.id);
-    if (!tokens.length) return true;
-    await deps.push.send({ tokens, title: n.title, body: n.body, link });
-    return false;
-  }
-  return true;
 }
 
-export function listNotifications(deps: AppDeps, accountId: string): AppNotification[] {
+async function deliverNotifications(deps: AppDeps): Promise<number> {
+  const due = deps.db.all<{ id: number; notification_id: string; channel: NotificationChannel; attempts: number }>(
+    "SELECT id, notification_id, channel, attempts FROM notification_deliveries WHERE status = 'pending' AND next_attempt_at <= ? ORDER BY id LIMIT 200",
+    iso(deps.clock.now()),
+  );
+  for (const d of due) {
+    const n = deps.db.get<NotificationRow>("SELECT * FROM notifications WHERE id = ?", d.notification_id);
+    const account = n ? deps.db.get<AccountRow>("SELECT * FROM accounts WHERE id = ?", n.account_id) : undefined;
+    if (!n || !account) {
+      deps.db.run("UPDATE notification_deliveries SET status = 'skipped' WHERE id = ?", d.id);
+      continue;
+    }
+    const attempts = d.attempts + 1;
+    const r = await attempt(deps, d.channel, attempts, () => deliver(deps, d.channel, n, account));
+    if ("done" in r) {
+      deps.db.run("UPDATE notification_deliveries SET status = ?, attempts = ?, sent_at = ? WHERE id = ?", r.done, attempts, iso(deps.clock.now()), d.id);
+      continue;
+    }
+    deps.db.run(
+      "UPDATE notification_deliveries SET status = ?, attempts = ?, last_error = ?, next_attempt_at = COALESCE(?, next_attempt_at) WHERE id = ?",
+      r.again ? "pending" : "failed",
+      attempts,
+      r.error,
+      r.again,
+      d.id,
+    );
+    const address = addressFor(account, d.channel);
+    if (!r.again && address) tellFailure(deps, account, { address, subject: n.title, link: appLink.account });
+  }
+  return due.length;
+}
+
+async function deliverMessages(deps: AppDeps): Promise<number> {
+  const due = deps.db.all<{ id: string; account_id: string; channel: "email" | "sms"; address: string; subject: string; text: string; link: string; attempts: number }>(
+    "SELECT * FROM outgoing_messages WHERE next_attempt_at <= ? ORDER BY next_attempt_at, id LIMIT 200",
+    iso(deps.clock.now()),
+  );
+  for (const m of due) {
+    const attempts = m.attempts + 1;
+    const r = await attempt(deps, m.channel, attempts, () =>
+      m.channel === "email" ? deps.mailer.send({ to: m.address, subject: m.subject, text: m.text }) : deps.sms.send({ to: m.address, text: m.text }),
+    );
+    if ("again" in r && r.again) {
+      deps.db.run("UPDATE outgoing_messages SET attempts = ?, next_attempt_at = ? WHERE id = ?", attempts, r.again, m.id);
+      continue;
+    }
+    deps.db.run("DELETE FROM outgoing_messages WHERE id = ?", m.id);
+    const account = "error" in r && deps.db.get<AccountRow>("SELECT * FROM accounts WHERE id = ?", m.account_id);
+    if (account) tellFailure(deps, account, m);
+  }
+  return due.length;
+}
+
+const addressFor = (a: AccountRow, channel: NotificationChannel): string | null => (channel === "email" ? a.email : channel === "sms" ? a.phone : null);
+
+/** Somebody waits for a message that never comes, and nobody would know. */
+function tellFailure(deps: AppDeps, account: AccountRow, m: { address: string; subject: string; link: string }): void {
+  const locale = account.locale as Locale;
+  const own = m.address === account.email || m.address === account.phone;
+  notify(deps, account.id, {
+    kind: "mail_failed",
+    title: t(locale, "mail.failed.title"),
+    body: t(locale, own ? "mail.failed.own" : "mail.failed.other", { subject: m.subject, address: m.address }),
+    link: m.link,
+    // When nothing goes out any more, one's own address is the same news every time.
+    ...(own ? { dedupeKey: `mail-failed:${isoDate(deps.clock.now())}` } : {}),
+  });
+}
+
+/** "skipped" when the channel can't be used for this account (no address / no device). */
+async function deliver(deps: AppDeps, channel: NotificationChannel, n: NotificationRow, a: AccountRow): Promise<"sent" | "skipped"> {
+  const link = n.link ? `${deps.config.appBaseUrl}${n.link}` : undefined;
+  if (channel === "push") {
+    const tokens = deps.db.all<{ token: string; platform: string }>("SELECT token, platform FROM push_tokens WHERE account_id = ?", a.id);
+    if (!tokens.length) return "skipped";
+    await deps.push.send({ tokens, title: n.title, body: n.body, link });
+    return "sent";
+  }
+  const to = addressFor(a, channel);
+  if (!to) return "skipped";
+  if (channel === "email") await deps.mailer.send({ to, subject: n.title, text: link ? `${n.body}\n\n${link}` : n.body });
+  else await deps.sms.send({ to, text: t(a.locale as Locale, "notice.sms", { title: n.title, body: n.body }).slice(0, 300) });
+  return "sent";
+}
+
+/** The latest hundred; `unread`: which of them nobody has looked at yet, so that their number agrees with the list. */
+export function listNotifications(deps: AppDeps, accountId: string, opts: { unread?: boolean } = {}): AppNotification[] {
   return deps.db
     .all<NotificationRow>("SELECT * FROM notifications WHERE account_id = ? ORDER BY created_at DESC, id DESC LIMIT 100", accountId)
+    .filter((r) => !opts.unread || !r.read_at)
     .map(toNotification);
 }
 
-export function markRead(deps: AppDeps, accountId: string, id: string): void {
-  const r = deps.db.run("UPDATE notifications SET read_at = COALESCE(read_at, ?) WHERE id = ? AND account_id = ?", iso(deps.clock.now()), id, accountId);
-  if (!r.changes) throw fail.notFound("Notification");
+/** Returns how many of them there are. */
+export function markRead(deps: AppDeps, accountId: string, ids: readonly string[]): number {
+  const now = iso(deps.clock.now());
+  return deps.db.tx(() =>
+    ids.reduce((n, id) => n + deps.db.run("UPDATE notifications SET read_at = COALESCE(read_at, ?) WHERE id = ? AND account_id = ?", now, id, accountId).changes, 0),
+  );
 }
 
 export function savePushToken(deps: AppDeps, accountId: string, token: string, platform: string): void {
@@ -202,8 +278,4 @@ export function savePushToken(deps: AppDeps, accountId: string, token: string, p
     now,
     now,
   );
-}
-
-export function accountLocale(a: AccountRow): Locale {
-  return a.locale as Locale;
 }

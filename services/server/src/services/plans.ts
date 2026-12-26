@@ -1,8 +1,10 @@
-import { PLAN_LIMITS, PLUS_TRIAL_DAYS, type PlanId, type PlanLimits, type Usage } from "@freedomscan/schema";
+import { appLink, PLAN_LIMITS, PLUS_TRIAL_DAYS, type Locale, type PlanId, type PlanLimits, type Usage } from "@freedomscan/schema";
 import type { AppDeps } from "../context.ts";
 import type { AccountRow } from "../db/rows.ts";
 import { fail } from "../http/errors.ts";
+import { t } from "../i18n/messages.ts";
 import { addDays, iso, isoDate, monthKey, startOfMonth, startOfNextDay } from "../util/time.ts";
+import { notify } from "./notifications.ts";
 
 /**
  * Plans, limits and usage (§10). Every plan has every feature; only cloud space, cloud AI pages,
@@ -63,12 +65,12 @@ export function usagePool(deps: AppDeps, a: AccountRow, plan: PlanId = effective
 
 const placeholders = (n: number) => Array.from({ length: n }, () => "?").join(", ");
 
-/** Bytes on Freedomscan Cloud: distinct blobs referenced by any version of documents owned by the pool. */
+/** What the documents of the pool take with all their versions, as they are stored: the same file, or the same pages, count once. */
 export function storageUsedBytes(deps: AppDeps, accountIds: string[]): number {
   if (!accountIds.length) return 0;
   const r = deps.db.get<{ n: number }>(
-    `SELECT COALESCE(SUM(size_bytes), 0) AS n FROM (
-       SELECT DISTINCT v.blob_key, v.size_bytes FROM document_versions v JOIN documents d ON d.id = v.document_id
+    `SELECT COALESCE(SUM(bytes), 0) AS n FROM stored_files WHERE key IN (
+       SELECT v.blob_key FROM document_versions v JOIN documents d ON d.id = v.document_id
        WHERE d.owner_account_id IN (${placeholders(accountIds.length)}))`,
     ...accountIds,
   );
@@ -158,7 +160,20 @@ export function assertCanStore(deps: AppDeps, ownerAccountId: string, addBytes: 
   if (used >= limits.storageBytes || used + addBytes > limits.storageBytes) {
     throw fail.readOnly({ readOnly: used >= limits.storageBytes, storageBytes: used, storageLimitBytes: limits.storageBytes, plan });
   }
+  const share = (used + addBytes) / limits.storageBytes;
+  if (share < ALMOST) return;
+  const locale = owner.locale as Locale;
+  notify(deps, owner.id, {
+    kind: "storage_almost_full",
+    title: t(locale, "storage.almost.title"),
+    body: t(locale, "storage.almost.body", { percent: Math.floor(share * 100) }),
+    link: appLink.storage,
+    dedupeKey: `storage:${monthKey(deps.clock.now())}`,
+  });
 }
+
+/** From here on people are told that something is nearly used up, once a month. */
+export const ALMOST = 0.9;
 
 export function startTrial(deps: AppDeps, a: AccountRow): { trialEndsAt: string } {
   if (deps.config.selfHosted) throw fail.conflict("Self-hosted servers already include everything; there is no trial.");

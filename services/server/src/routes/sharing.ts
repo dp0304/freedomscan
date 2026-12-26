@@ -1,18 +1,19 @@
 import type { Hono } from "hono";
 import { z } from "zod";
+import { LIMITS } from "@freedomscan/schema";
 import type { AppDeps } from "../context.ts";
 import { approxRegion, clientIp, Id, idParam, jsonBody, requireAuth, type AppEnv } from "../http/util.ts";
 import { loadScope } from "../services/folders.ts";
 import { createShareLink, listShareLinks, publicShareView, reportShare, revokeShareLink, shareAccessLog, unlockShare } from "../services/sharing.ts";
 
 export const ShareLinkCreateBody = z.object({
-  documentIds: z.array(Id).min(1).max(50),
+  documentIds: z.array(Id).min(1).max(LIMITS.shareDocuments),
   pages: z.record(Id, z.array(z.int().min(1).max(100_000)).min(1).max(5000)).optional(),
   expiresInDays: z.int().min(1).max(3650),
-  password: z.string().min(4).max(128).optional(),
+  password: z.string().min(LIMITS.sharePassword.min).max(LIMITS.sharePassword.max).optional(),
   extractionCode: z.boolean().optional(),
   allowDownload: z.boolean(),
-  watermarkText: z.string().max(120).optional(),
+  watermarkText: z.string().max(LIMITS.shareNote).optional(),
   requireEmailVerification: z.boolean().optional(),
 });
 
@@ -38,7 +39,7 @@ export function sharingRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     const body = await jsonBody(
       c,
       z.object({
-        password: z.string().max(128).optional(),
+        password: z.string().max(LIMITS.sharePassword.max).optional(),
         extractionCode: z.string().max(16).optional(),
         email: z.string().max(254).optional(),
         emailCode: z.string().max(12).optional(),

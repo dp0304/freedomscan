@@ -7,6 +7,7 @@ export interface AccountRow {
   email: string | null;
   phone: string | null;
   locale: string;
+  time_zone: string | null;
   plan: string;
   trial_ends_at: string | null;
   trial_used: number;
@@ -74,9 +75,15 @@ export interface DocumentRow {
   sensitivity: string;
   tags: string;
   needs_review: number;
+  /** Came by link with pages that are only pictures, and no app has read them yet. */
+  needs_reading: number;
   current_version: number;
+  /** The version whose pages the current one has: goes up when they change, not with a new title. */
+  pages_version: number;
   size_bytes: number;
   content_sha256: string;
+  /** Of the PDF as it was uploaded. Null in documents from before this column. */
+  source_sha256: string | null;
   language: string | null;
   type_confidence: number | null;
   trashed_at: string | null;
@@ -96,6 +103,10 @@ export interface VersionRow {
   parent_number: number | null;
   label: string | null;
   created_at: string;
+  /** The version whose text (version_texts) is also that of this one. Null in versions older than this column. */
+  text_version: number | null;
+  /** The version whose pages are also those of this one. Null in versions older than this column. */
+  pages_version: number | null;
 }
 
 export interface ReminderRow {

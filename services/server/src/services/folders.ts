@@ -1,4 +1,4 @@
-import type { DefaultFolderKey, FamilyRole, Folder, Locale, UseCase } from "@freedomscan/schema";
+import { ALWAYS_CREATED_FOLDERS, SENSITIVE_FOLDER_KEYS, USE_CASE_FOLDERS, type DefaultFolderKey, type DefaultFolderSpec, type FamilyRole, type Folder, type Locale, type UseCase } from "@freedomscan/schema";
 import type { AppDeps } from "../context.ts";
 import type { AccountRow, FolderRow } from "../db/rows.ts";
 import { parseJson } from "../db/rows.ts";
@@ -133,6 +133,12 @@ export function loadScope(deps: AppDeps, account: AccountRow): Scope {
   return { account, personalLibraryId: account.personal_library_id, family, folders };
 }
 
+/** The folder and everything below it that the caller can see. */
+export function folderSubtree(scope: Scope, rootId: string): string[] {
+  const rows = [...scope.folders.values()].map((f) => f.row);
+  return [...subtree(rows, new Set([rootId]))];
+}
+
 export function toFolder(info: FolderInfo, scope: Scope): Folder {
   const parentVisible = info.row.parent_id && scope.folders.has(info.row.parent_id);
   return {
@@ -144,6 +150,7 @@ export function toFolder(info: FolderInfo, scope: Scope): Folder {
     sensitive: !!info.row.sensitive,
     ...(info.row.system_key ? { systemKey: info.row.system_key as DefaultFolderKey } : {}),
     ...(info.shared ? { shared: true } : {}),
+    ...(canWrite(info.role) ? {} : { readOnly: true }),
   };
 }
 
@@ -164,6 +171,8 @@ export function cleanFolderName(deps: AppDeps, raw: string): string {
   if (!name || name === "." || name === ".." || name.startsWith(".freedomscan")) throw fail.validation("Choose a different folder name.");
   return name;
 }
+
+const nameTaken = () => fail.conflict("A folder with this name already exists here.", { reason: "name_taken" });
 
 function siblingExists(deps: AppDeps, libraryId: string, parentId: string | null, name: string, exceptId?: string): FolderRow | undefined {
   return deps.db.get<FolderRow>(
@@ -210,7 +219,7 @@ export function createFolder(deps: AppDeps, scope: Scope, input: { name: string;
     libraryId = parent.row.library_id;
     parentSensitive = parent.sensitive;
   }
-  if (siblingExists(deps, libraryId, input.parentId, name)) throw fail.conflict("A folder with this name already exists here.");
+  if (siblingExists(deps, libraryId, input.parentId, name)) throw nameTaken();
   const row = insertFolder(deps, { libraryId, parentId: input.parentId, name, sensitive: input.sensitive ?? parentSensitive });
   const fresh = loadScope(deps, scope.account);
   return toFolder(fresh.folders.get(row.id)!, fresh);
@@ -221,7 +230,7 @@ export function updateFolder(
   scope: Scope,
   id: string,
   patch: { name?: string; parentId?: string | null; sensitive?: boolean },
-): { folder: Folder; movedOrRenamed: boolean } {
+): { folder: Folder; /** What the documents in it say of themselves has changed. */ documentsToo: boolean } {
   const f = requireFolder(scope, id, "write");
   let name = f.row.name;
   let parentId = f.row.parent_id;
@@ -243,7 +252,7 @@ export function updateFolder(
   }
   if (patch.sensitive !== undefined && !canManageFolderSettings(f.role)) throw fail.forbidden("Only managers can change folder settings.");
   if ((name !== f.row.name || parentId !== f.row.parent_id) && siblingExists(deps, f.row.library_id, parentId, name, f.row.id)) {
-    throw fail.conflict("A folder with this name already exists here.");
+    throw nameTaken();
   }
   deps.db.run(
     "UPDATE folders SET name = ?, parent_id = ?, sensitive = ? WHERE id = ?",
@@ -253,7 +262,14 @@ export function updateFolder(
     f.row.id,
   );
   const fresh = loadScope(deps, scope.account);
-  return { folder: toFolder(fresh.folders.get(f.row.id)!, fresh), movedOrRenamed: name !== f.row.name || parentId !== f.row.parent_id };
+  const now = fresh.folders.get(f.row.id)!;
+  const locked = now.sensitive && !f.sensitive;
+  if (locked) {
+    // Like a document that is moved into such a folder: it stays sensitive wherever it goes from here.
+    const ids = folderSubtree(fresh, f.row.id);
+    deps.db.run(`UPDATE documents SET sensitivity = 'sensitive' WHERE folder_id IN (${ids.map(() => "?").join(", ")})`, ...ids);
+  }
+  return { folder: toFolder(now, fresh), documentsToo: locked || name !== f.row.name || parentId !== f.row.parent_id };
 }
 
 const canManageFolderSettings = (r: Role) => r === "owner" || r === "manager";
@@ -302,6 +318,31 @@ export function createDefaultFolders(deps: AppDeps, scope: Scope, uses: UseCase[
     }
   });
   return listFolders(loadScope(deps, scope.account));
+}
+
+const FOLDER_SPECS: DefaultFolderSpec[] = [...ALWAYS_CREATED_FOLDERS, ...Object.values(USE_CASE_FOLDERS).flat()];
+
+/** The folder for one kind of document, made now, with the one it lies in, when this library has none. */
+export function defaultFolder(deps: AppDeps, scope: Scope, key: DefaultFolderKey, locale: Locale, year: number): Folder {
+  const libraryId = scope.personalLibraryId;
+  const place = (k: DefaultFolderKey): FolderRow => {
+    const spec = FOLDER_SPECS.find((s) => s.key === k);
+    const name = spec?.isYear ? String(year) : deps.libs.i18n.folderLabel(k, locale);
+    const own = deps.db.get<FolderRow>("SELECT * FROM folders WHERE library_id = ? AND system_key = ?", libraryId, k);
+    if (own && (!spec?.isYear || own.name === name)) return own;
+    const parent = spec?.parent ? place(spec.parent) : undefined;
+    // One folder carries the key; those of other years are plain folders beside it.
+    const systemKey = own ? null : k;
+    const same = siblingExists(deps, libraryId, parent?.id ?? null, name);
+    if (same) {
+      if (!same.system_key && systemKey) deps.db.run("UPDATE folders SET system_key = ? WHERE id = ?", systemKey, same.id);
+      return same;
+    }
+    return insertFolder(deps, { libraryId, parentId: parent?.id ?? null, name, sensitive: !!spec?.sensitive || SENSITIVE_FOLDER_KEYS.has(k) || !!parent?.sensitive, systemKey });
+  };
+  const row = deps.db.tx(() => place(key));
+  const fresh = loadScope(deps, scope.account);
+  return toFolder(fresh.folders.get(row.id)!, fresh);
 }
 
 /**

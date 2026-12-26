@@ -6,8 +6,8 @@ import type { ApiError, ApiErrorCode } from "@freedomscan/schema";
  * Status mapping (documented in the README):
  *   validation 400 · unauthorized 401 · payment_required 402 · forbidden / password_required /
  *   verification_required 403 · not_found 404 · conflict / region_mismatch 409 · gone 410 ·
- *   rate_limited 429 · quota_exceeded 403 (plan limits) or 507 (storage full → read-only) ·
- *   internal 500 · not implemented yet 501 (code "internal", details.feature).
+ *   too large 413 (code "validation") · rate_limited 429 · quota_exceeded 403 (plan limits) or 507 (storage full → read-only) ·
+ *   internal 500 · not implemented yet 501 (code "internal", details.feature) · busy 503 (code "internal").
  */
 export class ApiFail extends Error {
   constructor(
@@ -53,12 +53,17 @@ export const fail = {
       "Your storage is full, so your library is read-only. Nothing was deleted. Free up space or upgrade to add files.",
       details,
     ),
+  tooLarge: (maxBytes: number) => new ApiFail(413, "validation", "The upload is too large.", { maxBytes }),
   rateLimited: (retryAfterSeconds: number) =>
     new ApiFail(429, "rate_limited", "Too many attempts. Please wait and try again.", { retryAfterSeconds }, {
       "Retry-After": String(Math.max(1, Math.ceil(retryAfterSeconds))),
     }),
   notImplemented: (feature: string, message?: string) =>
     new ApiFail(501, "internal", message ?? `${feature} is not available on this server yet.`, { feature, notImplemented: true }),
+  /** Not now, but in a moment: the pages behind links ask again by themselves. */
+  busy: () => new ApiFail(503, "internal", "This server is busy right now. Please try again in a moment.", undefined, { "Retry-After": "5" }),
+  /** The page would show empty boxes. */
+  font: () => fail.notImplemented("pdf.font", "This server has no font for these characters, so it can't write them on a page. Whoever runs it has to install one (for Chinese, Japanese and Korean: Noto Sans CJK) or name it in PDF_FONT_FILES."),
   internal: (message = "Something went wrong on our side. Please try again.") => new ApiFail(500, "internal", message),
 };
 
@@ -68,10 +73,7 @@ export function fromPdfError(err: unknown): ApiFail | null {
   const code = (err as Error & { code?: unknown }).code;
   switch (code) {
     case "font_required":
-      return fail.notImplemented(
-        "pdf.font",
-        "This text needs a font that isn't installed on this server yet. The administrator can add one with PDF_FONT_FILES.",
-      );
+      return fail.font();
     case "invalid_pdf":
       return fail.validation("This file isn't a PDF we can read.", { pdfError: code });
     case "encrypted":

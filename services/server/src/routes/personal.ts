@@ -1,17 +1,18 @@
 import type { Hono } from "hono";
 import { z } from "zod";
-import { Box, IsoDate, IsoDateTime, LeadTime, MistakeCause, ProfileValue, type Locale } from "@freedomscan/schema";
+import { Box, IsoDate, IsoDateTime, LeadTime, MISTAKE_REVIEW_INTERVAL_DAYS, MistakeCause, ProfileValue, ReviewStatus, type Locale } from "@freedomscan/schema";
 import type { AppDeps } from "../context.ts";
 import type { AccountRow } from "../db/rows.ts";
 import { fail } from "../http/errors.ts";
 import { Id, idParam, jsonBody, qBool, qInt, query, requireAuth, type AppEnv, type Ctx } from "../http/util.ts";
-import { t } from "../i18n/messages.ts";
 import { resolveSession } from "../services/accounts.ts";
+import { patchReminder } from "../services/documents.ts";
 import { loadScope } from "../services/folders.ts";
-import { createMistake, createProfileCard, deleteProfileCard, listMistakes, listProfileCards, reviewMistake, updateProfileCard } from "../services/personal.ts";
-import { familyMemberIds, familyMembership, loadAccount } from "../services/plans.ts";
-import { listReminders, patchReminder, remindersIcs } from "../services/reminders.ts";
+import { createMistake, createProfileCard, deleteMistake, deleteProfileCard, listMistakes, listProfileCards, reviewMistake, updateProfileCard } from "../services/personal.ts";
+import { loadAccount } from "../services/plans.ts";
+import { listReminders, remindersIcs } from "../services/reminders.ts";
 import { safeEqual } from "../util/crypto.ts";
+import { userAuthor } from "./library.ts";
 
 /** ICS feed token: `<accountId>.<sig>` — HMAC over the account's rotating feed secret (§8.15). */
 export function feedToken(deps: AppDeps, a: AccountRow): string {
@@ -24,11 +25,6 @@ function accountFromFeed(deps: AppDeps, token: string): AccountRow | null {
   const a = loadAccount(deps, token.slice(0, dot));
   if (!a) return null;
   return safeEqual(feedToken(deps, a), token) ? a : null;
-}
-
-function allowedAssignees(deps: AppDeps, a: AccountRow): Set<string> {
-  const fam = familyMembership(deps, a.id);
-  return new Set(fam ? familyMemberIds(deps, fam.familyId) : [a.id]);
 }
 
 export function personalRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
@@ -50,8 +46,7 @@ export function personalRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
         dueDate: IsoDate.optional(),
       }),
     );
-    const a = c.var.auth.account;
-    return c.json(patchReminder(deps, a.id, idParam(c), body, allowedAssignees(deps, a)));
+    return c.json(await patchReminder(deps, loadScope(deps, c.var.auth.account), idParam(c), body, userAuthor(c)));
   });
 
   /** iCalendar: `Authorization: Bearer` or `?feed=<token>` (calendar apps can't send headers). */
@@ -66,12 +61,7 @@ export function personalRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     }
     if (!account) throw fail.unauthorized();
     const reminders = listReminders(deps, account.id, new Set(loadScope(deps, account).folders.keys()));
-    const body = remindersIcs(reminders, {
-      now: deps.clock.now(),
-      calendarName: t(account.locale as Locale, "brand"),
-      host: new URL(deps.config.publicBaseUrl).hostname,
-    });
-    return c.body(body, 200, { "Content-Type": "text/calendar; charset=utf-8", "Cache-Control": "private, max-age=300" });
+    return c.body(remindersIcs(deps, { id: account.id, locale: account.locale as Locale }, reminders), 200, { "Content-Type": "text/calendar; charset=utf-8", "Cache-Control": "private, max-age=300" });
   });
 
   // --- Study (§8.6) ----------------------------------------------------------------------------
@@ -91,6 +81,10 @@ export function personalRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
         cause: MistakeCause.optional(),
         difficulty: z.int().min(1).max(5).optional(),
         imageUrl: z.string().max(2000).optional(),
+        status: ReviewStatus.optional(),
+        step: z.int().min(0).max(MISTAKE_REVIEW_INTERVAL_DAYS.length).optional(),
+        nextReviewDate: IsoDate.nullable().optional(),
+        createdAt: IsoDateTime.optional(),
       }),
     );
     return c.json(createMistake(deps, loadScope(deps, c.var.auth.account), body));
@@ -99,12 +93,17 @@ export function personalRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     const body = await jsonBody(c, z.object({ outcome: z.enum(["again", "good", "mastered"]) }));
     return c.json(reviewMistake(deps, c.var.auth.account.id, idParam(c), body.outcome));
   });
+  app.delete("/v1/mistakes/:id", auth, (c) => {
+    deleteMistake(deps, c.var.auth.account.id, idParam(c));
+    return c.json({ ok: true as const });
+  });
 
   // --- Profile cards (§8.14) -------------------------------------------------------------------
   const Values = z.array(ProfileValue).max(60);
   const CardBody = z.object({
     relation: z.enum(["self", "spouse", "child", "parent", "other"]),
-    displayName: z.string().trim().min(1).max(120),
+    /** Empty until the card has a name on it: an address alone is a card, too. */
+    displayName: z.string().trim().max(120),
     values: Values,
     sensitiveConsentAt: IsoDateTime.nullable().optional(),
   });

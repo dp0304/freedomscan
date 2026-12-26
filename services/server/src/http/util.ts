@@ -1,7 +1,9 @@
+import { isIPv6 } from "node:net";
 import type { Context, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import type { AppDeps } from "../context.ts";
 import { resolveSession, type AuthInfo } from "../services/accounts.ts";
+import { readBody } from "./body.ts";
 import { fail } from "./errors.ts";
 
 export type AppEnv = { Variables: { auth: AuthInfo; requestId: string } };
@@ -18,8 +20,12 @@ export function parseOrFail<T extends z.ZodType>(schema: T, data: unknown, what 
   return r.data;
 }
 
+/** Signing in, opening a link, handing something in: that is short. Who has an account sends lists too: of papers to file, of values. */
+const MOST_FROM_ANYBODY = 64 * 1024;
+const MOST_FROM_AN_ACCOUNT = 16 * 1024 * 1024;
+
 export async function jsonBody<T extends z.ZodType>(c: Ctx, schema: T): Promise<z.infer<T>> {
-  const text = await c.req.text();
+  const text = new TextDecoder().decode(await readBody(c, c.get("auth") ? MOST_FROM_AN_ACCOUNT : MOST_FROM_ANYBODY));
   let data: unknown = undefined;
   if (text.trim() !== "") {
     try {
@@ -59,15 +65,30 @@ export function requireAuth(deps: AppDeps): MiddlewareHandler<AppEnv> {
   };
 }
 
+/**
+ * Whose limits count. Each proxy adds the address it was called from to the end of `X-Forwarded-For`; what stands
+ * before those of one's own proxies, anybody can have written there.
+ */
 export function clientIp(c: Ctx, deps: AppDeps): string {
   if (deps.config.trustProxy) {
-    const xff = c.req.header("x-forwarded-for");
-    if (xff) return xff.split(",")[0]!.trim().slice(0, 64);
-    const real = c.req.header("x-real-ip");
-    if (real) return real.trim().slice(0, 64);
+    const told = c.req.header("x-forwarded-for")?.split(",") ?? [];
+    const from = (told.at(-deps.config.trustProxy) ?? told[0] ?? "").trim() || c.req.header("x-real-ip")?.trim();
+    if (from) return network(from);
   }
   const incoming = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming;
-  return incoming?.socket?.remoteAddress ?? "local";
+  return network(incoming?.socket?.remoteAddress ?? "local");
+}
+
+/** A home has one address of the old kind and 2^64 of the new: these count as one, by their first half. */
+function network(address: string): string {
+  const [, inBrackets, withPort] = /^\[(.*)\]|^([\d.]+):\d+$/.exec(address) ?? [];
+  const ip = inBrackets ?? withPort ?? address;
+  if (!isIPv6(ip)) return ip.slice(0, 64);
+  const old = /^::ffff:([\d.]+)$/i.exec(ip);
+  if (old) return old[1]!;
+  const [head, tail] = ip.toLowerCase().split("::").map((half) => half.split(":").filter(Boolean));
+  const groups = tail ? [...head!, ...Array<string>(Math.max(0, 8 - head!.length - tail.length)).fill("0"), ...tail] : head!;
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
 /** Approximate region only ("US-CA" / "DE"), from CDN geo headers — IPs are never stored (§8.11). */

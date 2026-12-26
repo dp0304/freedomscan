@@ -1,12 +1,14 @@
 import {
-  PERMISSION_ORDER,
+  appLink,
   type AiClient,
   type AiClientKind,
   type AiGrant,
   type AuditEvent,
   type FolderGrant,
   type GrantDuration,
+  Locale,
   type Page,
+  PERMISSION_ORDER,
   type PermissionLevel,
   type Proposal,
 } from "@freedomscan/schema";
@@ -18,6 +20,7 @@ import { newId } from "../util/ids.ts";
 import { addDays, addMs, iso, isoDate } from "../util/time.ts";
 import { decodeCursor, encodeCursor } from "./documents.ts";
 import type { Scope } from "./folders.ts";
+import { markRead } from "./notifications.ts";
 import { effectivePlan, loadAccount } from "./plans.ts";
 
 /** AI connections (§8.18): clients, per-folder grants, audit log, proposals. */
@@ -57,6 +60,7 @@ export interface ProposalRow {
   created_at: string;
   decided_at: string | null;
   result_version: number | null;
+  result_document_id: string | null;
 }
 
 export const toAiClient = (r: AiClientRow): AiClient => ({
@@ -137,6 +141,7 @@ export function revokeAiClient(deps: AppDeps, accountId: string, id: string): vo
     deps.db.run("UPDATE ai_clients SET revoked_at = coalesce(revoked_at, ?) WHERE id = ?", now, id);
     deps.db.run("UPDATE oauth_tokens SET revoked_at = coalesce(revoked_at, ?) WHERE ai_client_id = ?", now, id);
     deps.db.run("UPDATE proposals SET status = 'expired', decided_at = ? WHERE client_id = ? AND status = 'pending'", now, id);
+    forgetAnswered(deps, accountId);
   });
 }
 
@@ -157,6 +162,7 @@ export function mcpContextFor(deps: AppDeps, client: AiClientRow): McpContext {
     plan: effectivePlan(deps, account),
     region: deps.config.region,
     now: deps.clock.now(),
+    locale: Locale.catch("en").parse(account.locale),
   };
 }
 
@@ -221,6 +227,7 @@ export const toProposal = (r: ProposalRow): Proposal => ({
   createdAt: r.created_at,
   decidedAt: r.decided_at,
   ...(r.result_version !== null ? { resultVersion: r.result_version } : {}),
+  ...(r.result_document_id ? { resultDocumentId: r.result_document_id } : {}),
 });
 
 export function listProposals(deps: AppDeps, accountId: string, status?: Proposal["status"]): Proposal[] {
@@ -240,5 +247,13 @@ export function claimProposal(deps: AppDeps, accountId: string, id: string, stat
     accountId,
   );
   if (!r.changes) return null;
+  forgetAnswered(deps, accountId);
   return toProposal(deps.db.get<ProposalRow>("SELECT * FROM proposals WHERE id = ?", id)!);
+}
+
+/** A request that waits for nobody any more is no news, wherever it was answered. */
+export function forgetAnswered(deps: AppDeps, accountId: string): void {
+  const waiting = new Set(deps.db.all<{ id: string }>("SELECT id FROM proposals WHERE account_id = ? AND status = 'pending'", accountId).map((p) => appLink.request(p.id)));
+  const unread = deps.db.all<{ id: string; link: string }>("SELECT id, link FROM notifications WHERE account_id = ? AND kind = 'ai_write_request' AND read_at IS NULL", accountId);
+  markRead(deps, accountId, unread.filter((n) => !waiting.has(n.link)).map((n) => n.id));
 }

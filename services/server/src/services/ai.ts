@@ -8,6 +8,7 @@
  */
 import type { AiTask, QuotaStore } from "@freedomscan/ai";
 import {
+  appLink,
   DOCUMENT_SCHEMA_VERSION,
   type AiAnswer,
   type AiEstimate,
@@ -22,14 +23,14 @@ import {
 import type { AppDeps } from "../context.ts";
 import type { AccountRow, DocumentRow } from "../db/rows.ts";
 import { ApiFail, fail, fromPdfError } from "../http/errors.ts";
-import { LibraryUnavailable } from "../lib/adapt.ts";
+import { t } from "../i18n/messages.ts";
 import type { AiRouterLike } from "../lib/ai.ts";
 import { newId } from "../util/ids.ts";
 import { iso, monthKey } from "../util/time.ts";
 import { createDocumentFromPdf, documentText, requireDocument } from "./documents.ts";
-import { canWrite, ensureSystemFolder, loadScope, requireFolder, type Scope } from "./folders.ts";
-import { folderSubtree } from "./library.ts";
-import { aiPagesUsed, limitsFor, loadAccount, usagePool } from "./plans.ts";
+import { canWrite, ensureSystemFolder, folderSubtree, loadScope, requireFolder, type Scope } from "./folders.ts";
+import { notify } from "./notifications.ts";
+import { aiPagesUsed, ALMOST, limitsFor, loadAccount, usagePool } from "./plans.ts";
 
 /** Most recently changed documents considered for folder/library scopes (the router then picks relevant pages). */
 const MAX_SCOPE_DOCUMENTS = 100;
@@ -87,6 +88,15 @@ export function createQuotaStore(deps: AppDeps): QuotaStore {
         if (limit === null) return;
         const beyond = Math.max(0, used + n - limit) - Math.max(0, used - limit);
         if (beyond > 0) deps.db.run("UPDATE accounts SET ai_topup_pages = max(0, ai_topup_pages - ?) WHERE id = ?", beyond, account.id);
+        if (used + n < limit * ALMOST || account.ai_topup_pages > beyond) return;
+        const locale = account.locale as Locale;
+        notify(deps, account.id, {
+          kind: "ai_quota_almost_used",
+          title: t(locale, "ai.quota.title"),
+          body: t(locale, "ai.quota.body", { left: Math.max(0, limit - used - n) }),
+          link: appLink.plans,
+          dedupeKey: `ai-quota:${monthKey(deps.clock.now())}`,
+        });
       });
     },
   };
@@ -273,19 +283,6 @@ export async function askAi(
   return { text: r.text, citations: r.citations, notFound: r.notFound, pagesUsed: r.pagesUsed, provider: r.provider, aiGenerated: true };
 }
 
-const TASK_TITLE: Record<Exclude<AiTaskKind, "ask">, string> = {
-  summarize: "Summary",
-  translate: "Translation",
-  outline: "Outline",
-  explain: "Explanation",
-  compare: "Comparison",
-  table_extract: "Tables",
-  hq_convert: "Converted",
-  split_questions: "Questions",
-  suggest_organization: "Organization suggestions",
-  draft_reply: "Draft reply",
-};
-
 export async function runAiTask(
   deps: AppDeps,
   account: AccountRow,
@@ -308,10 +305,11 @@ export async function runAiTask(
   else if (body.scope.kind === "folder" && body.scope.id && canWrite(requireFolder(scope, body.scope.id).role)) folderId = body.scope.id;
   else folderId = ensureSystemFolder(deps, scope.personalLibraryId, "inbox", account.locale as Locale).id;
 
-  const label = TASK_TITLE[body.task];
+  const theirs = account.locale as Locale;
+  const label = t(theirs, `ai.task.${body.task}`);
   const title = (source ? `${label} - ${source.row.title}` : label).slice(0, 200);
   const sensitive = docs.some((d) => d.ctx.sensitive) || !!other?.ctx.sensitive;
-  const markdown = `*AI-generated (${r.provider}), may contain mistakes.*\n\n${r.text}`;
+  const markdown = `*${deps.libs.i18n.word("ai.disclaimer", theirs)} (${r.provider})*\n\n${r.text}`;
   const now = deps.clock.now();
   const meta: DocumentMeta = {
     schema: DOCUMENT_SCHEMA_VERSION,
@@ -338,7 +336,7 @@ export async function runAiTask(
   } catch (err) {
     // The pages are already billed: never lose the answer because saving failed (font missing,
     // storage full, …). Return it with the reason instead.
-    const f = err instanceof ApiFail ? err : err instanceof LibraryUnavailable ? fail.notImplemented(err.feature, err.message) : fromPdfError(err);
+    const f = err instanceof ApiFail ? err : fromPdfError(err);
     if (!f) throw err;
     deps.log.warn("ai result not saved", { status: f.status, code: f.code });
     return { ...out, saveError: f.body().error };

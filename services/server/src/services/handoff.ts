@@ -2,7 +2,7 @@ import type { HandoffEvent, HandoffSession } from "@freedomscan/schema";
 import type { AppDeps } from "../context.ts";
 import { ApiFail, fail } from "../http/errors.ts";
 import { HOUR, MINUTE } from "../http/rate-limit.ts";
-import { safeEqual, tokenHash } from "../util/crypto.ts";
+import { safeEqual, sha256Hex, tokenHash } from "../util/crypto.ts";
 import { newId, randomToken } from "../util/ids.ts";
 import { addMs, iso } from "../util/time.ts";
 import { signedTempUrl, sniffUpload } from "./files.ts";
@@ -12,13 +12,17 @@ import { signedTempUrl, sniffUpload } from "./files.ts";
  * (app or apps/portal) uploads scans; the desktop follows along over SSE with the secret.
  *
  * Works without an account for one-time use ("只用一次時不需要帳號，傳輸加密"):
- *  - anonymous sessions live 10 minutes, are single-use (closed for good once the phone says "done")
- *    and creation is rate-limited per IP;
+ *  - an anonymous code can be scanned for 10 minutes, is single-use (closed for good once the phone
+ *    says "done") and creation is rate-limited per IP;
  *  - only the holder of the secret sees events, and download links only travel inside that stream;
  *  - files are encrypted at rest like every blob, and an anonymous session keeps nothing once it
  *    ends: downloads stop at the end (expiry, or a short grace after "done") and the files and
- *    events are purged by the jobs runner.
+ *    events are purged by the jobs runner;
+ *  - it ends after six hours, all of them together get 2 GB of the disk, and a server that says who may
+ *    have an account (`SIGN_UP_ALLOWED`) keeps nothing for the others.
  * Signed-in sessions behave as before (15 minutes, files kept for an hour after expiry).
+ * Once a phone is there, a session lasts an hour from its last sign of life: whoever scans a long
+ * contract sends everything at the end, and lost all of it when the code ran out in the meantime.
  */
 interface HandoffRow {
   id: string;
@@ -33,10 +37,13 @@ interface HandoffRow {
 
 const TTL_MS = 15 * MINUTE;
 const ANON_TTL_MS = 10 * MINUTE;
+const CONNECTED_TTL_MS = HOUR;
 /** After "done", the desktop still has this long to fetch the last files of an anonymous session. */
 export const ANON_DONE_GRACE_MS = 2 * MINUTE;
 const MAX_FILES = 30;
 const ANON_MAX_BYTES = 100 * 1024 * 1024;
+const ANON_ALL_BYTES = 2 * 1024 * 1024 * 1024;
+const ANON_LONGEST_MS = 6 * HOUR;
 
 export const handoffChannel = (id: string) => `handoff:${id}`;
 
@@ -44,6 +51,7 @@ export const handoffChannel = (id: string) => `handoff:${id}`;
 export function createHandoff(deps: AppDeps, accountId: string | null, ip: string): HandoffSession {
   if (accountId) deps.limiter.enforce(`handoff:create:${accountId}`, 30, HOUR);
   else {
+    if (deps.config.signUpAllowed.length) throw fail.unauthorized("Sign in to receive files from your phone on this server.");
     // generous enough for an office behind one NAT address, tight enough to stop scripted abuse
     deps.limiter.enforce(`handoff:anon:min:${ip}`, 5, MINUTE);
     deps.limiter.enforce(`handoff:anon:hour:${ip}`, 30, HOUR);
@@ -111,10 +119,29 @@ export function openHandoffStream(deps: AppDeps, id: string, secret: string | un
   return { row: h, past };
 }
 
+/** The phone is there: the session goes on, and with it what was sent already. */
+function goOn(deps: AppDeps, h: HandoffRow): void {
+  const last = h.account_id ? Infinity : Date.parse(h.created_at) + ANON_LONGEST_MS;
+  const end = iso(new Date(Math.min(deps.clock.now().getTime() + CONNECTED_TTL_MS, last)));
+  if (end <= h.expires_at) return;
+  h.expires_at = end;
+  deps.db.run("UPDATE handoffs SET expires_at = ? WHERE id = ?", h.expires_at, h.id);
+  deps.db.run("UPDATE temp_blobs SET expires_at = ? WHERE key IN (SELECT blob_key FROM handoff_files WHERE handoff_id = ?)", blobEnd(h), h.id);
+}
+
+/** Anonymous: downloadable only while the session lasts. Signed-in: an hour longer. */
+const blobEnd = (h: HandoffRow) => (h.account_id ? iso(addMs(new Date(h.expires_at), HOUR)) : h.expires_at);
+
+/** When the stream to the computer may end: the session goes on while the phone is at work. */
+export function handoffEnd(deps: AppDeps, id: string): number {
+  return Date.parse(find(deps, id)?.expires_at ?? "") || 0;
+}
+
 export function publicHandoff(deps: AppDeps, id: string): { valid: boolean; expiresAt: string } {
   const h = find(deps, id);
   if (!h) throw fail.notFound("This link");
   const valid = live(deps, h);
+  if (valid) goOn(deps, h);
   if (valid && !h.connected_at) {
     const at = iso(deps.clock.now());
     deps.db.run("UPDATE handoffs SET connected_at = ? WHERE id = ?", at, id);
@@ -123,36 +150,42 @@ export function publicHandoff(deps: AppDeps, id: string): { valid: boolean; expi
   return { valid, expiresAt: h.expires_at };
 }
 
-function requireLive(deps: AppDeps, id: string): HandoffRow {
+export function assertHandoffOpen(deps: AppDeps, id: string): HandoffRow {
   const h = find(deps, id);
   if (!h) throw fail.notFound("This link");
   if (!live(deps, h)) throw fail.gone("This hand-off has ended. Scan the QR code again.");
   return h;
 }
 
-export async function addHandoffFile(deps: AppDeps, id: string, file: { name: string; bytes: Uint8Array }, ip: string): Promise<{ fileId: string }> {
-  const h = requireLive(deps, id);
-  deps.limiter.enforce(`handoff:upload:${ip}`, 120, HOUR);
+export async function addHandoffFile(deps: AppDeps, id: string, file: { name: string; bytes: Uint8Array }): Promise<{ fileId: string }> {
+  const h = assertHandoffOpen(deps, id);
+  // Sent again because the answer was lost on the way: it is here already.
+  const sha = sha256Hex(file.bytes);
+  const again = deps.db.get<{ id: string }>("SELECT id FROM handoff_files WHERE handoff_id = ? AND sha256 = ?", id, sha);
+  if (again) return { fileId: again.id };
   const totals = deps.db.get<{ n: number; bytes: number }>("SELECT COUNT(*) AS n, COALESCE(SUM(size_bytes), 0) AS bytes FROM handoff_files WHERE handoff_id = ?", id);
   if ((totals?.n ?? 0) >= MAX_FILES) throw fail.validation(`Send up to ${MAX_FILES} files per hand-off.`);
   if (!h.account_id && Number(totals?.bytes ?? 0) + file.bytes.byteLength > ANON_MAX_BYTES) {
     throw new ApiFail(413, "validation", "This hand-off is full. Sign in to send more, or start a new one.", { maxBytes: ANON_MAX_BYTES });
   }
+  if (!h.account_id) {
+    const all = deps.db.get<{ bytes: number }>("SELECT COALESCE(SUM(f.size_bytes), 0) AS bytes FROM handoff_files f JOIN handoffs h ON h.id = f.handoff_id WHERE h.account_id IS NULL");
+    if (Number(all?.bytes ?? 0) + file.bytes.byteLength > ANON_ALL_BYTES) throw new ApiFail(507, "quota_exceeded", "This server has no room for more files without an account right now. Sign in, or try again later.");
+  }
   const mime = sniffUpload(file.bytes);
   if (!mime) throw new ApiFail(415, "validation", "Only PDF, JPEG and PNG files are accepted.");
+  goOn(deps, h);
   const scan = await deps.scanner.scan(file.bytes, { fileName: file.name, mime });
   if (!scan.clean) throw new ApiFail(422, "validation", "This file didn't pass the safety check.");
-  const pages = mime === "application/pdf" ? ((await deps.libs.pdf.pageCount(file.bytes)) ?? 0) : 1;
+  const pages = mime === "application/pdf" ? ((await deps.libs.pdf.strangers.pageCount(file.bytes)) ?? 0) : 1;
   const fileId = newId();
   const fileName = file.name.replace(/[\\/\u0000-\u001f]/g, "_").slice(0, 200) || (mime === "application/pdf" ? "scan.pdf" : "scan.jpg");
   const blobKey = `tmp/handoff/${id}/${fileId}`;
   await deps.blobs.put(blobKey, file.bytes);
   const now = deps.clock.now();
-  // Anonymous: downloadable only while the session lasts. Signed-in: an hour longer, as before.
-  const blobExpiry = h.account_id ? addMs(new Date(h.expires_at), HOUR) : new Date(h.expires_at);
   deps.db.tx(() => {
     deps.db.run(
-      "INSERT INTO handoff_files (id, handoff_id, file_name, mime, pages, size_bytes, blob_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO handoff_files (id, handoff_id, file_name, mime, pages, size_bytes, blob_key, sha256, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       fileId,
       id,
       fileName,
@@ -160,9 +193,10 @@ export async function addHandoffFile(deps: AppDeps, id: string, file: { name: st
       pages,
       file.bytes.byteLength,
       blobKey,
+      sha,
       iso(now),
     );
-    deps.db.run("INSERT INTO temp_blobs (key, account_id, expires_at, created_at) VALUES (?, ?, ?, ?)", blobKey, h.account_id, iso(blobExpiry), iso(now));
+    deps.db.run("INSERT INTO temp_blobs (key, account_id, expires_at, created_at) VALUES (?, ?, ?, ?)", blobKey, h.account_id, blobEnd(h), iso(now));
   });
   emit(deps, id, { kind: "file", at: iso(now), fileId, fileName, pages });
   return { fileId };

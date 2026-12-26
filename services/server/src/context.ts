@@ -2,13 +2,16 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ServerConfig } from "./config.ts";
 import { Db } from "./db/db.ts";
+import { uploadSize } from "./http/multipart.ts";
 import { RateLimiter } from "./http/rate-limit.ts";
-import { setFallbackWarner } from "./lib/adapt.ts";
+import { Room } from "./http/room.ts";
 import { createLibs, type Libs } from "./lib/index.ts";
 import type { RegionPolicy } from "./lib/regions.ts";
 import { createTransports, type Mailer, type PushSender, type SmsSender } from "./notify/transports.ts";
 import { createScanHooks, type ContentModerator, type VirusScanner } from "./scan/hooks.ts";
+import { refreshSearchIndex } from "./services/search.ts";
 import { EncryptedBlobStore, LocalDiskBlobStore, S3BlobStore, type BlobStore } from "./storage/blobs.ts";
+import { PackedBlobStore } from "./storage/packed.ts";
 import { Keyring } from "./util/crypto.ts";
 import { createLogger, errorFields, type Logger } from "./util/logger.ts";
 import { systemClock, type Clock } from "./util/time.ts";
@@ -53,7 +56,7 @@ export class Background {
 export interface AppDeps {
   config: ServerConfig;
   db: Db;
-  blobs: BlobStore;
+  blobs: PackedBlobStore;
   keyring: Keyring;
   mailer: Mailer;
   sms: SmsSender;
@@ -64,6 +67,8 @@ export interface AppDeps {
   libs: Libs;
   log: Logger;
   limiter: RateLimiter;
+  /** For the files of people without an account. */
+  strangersRoom: Room;
   policy: RegionPolicy;
   bus: EventBus;
   background: Background;
@@ -71,7 +76,7 @@ export interface AppDeps {
   autoFlush: boolean;
 }
 
-export type DepsOverrides = Partial<Omit<AppDeps, "libs">> & { libs?: Partial<Libs> };
+export type DepsOverrides = Partial<Omit<AppDeps, "libs" | "blobs">> & { libs?: Partial<Libs>; blobs?: BlobStore };
 
 /** Dev/self-host convenience: a generated key in DATA_DIR/keys (back it up together with the data!). */
 function localKeyring(config: ServerConfig, log: Logger): Keyring {
@@ -87,10 +92,11 @@ function localKeyring(config: ServerConfig, log: Logger): Keyring {
 
 export function createDeps(config: ServerConfig, o: DepsOverrides = {}): AppDeps {
   const log = o.log ?? createLogger(config.logLevel);
-  setFallbackWarner((msg, fields) => log.warn(msg, fields));
   const keyring = o.keyring ?? (config.encryptionKeys ? Keyring.parse(config.encryptionKeys, config.signingSecret) : localKeyring(config, log));
   const clock = o.clock ?? systemClock;
   const db = o.db ?? new Db(config.databasePath);
+  const refolded = refreshSearchIndex(db);
+  if (refolded) log.info("search index folded again", { pages: refolded });
   let blobs = o.blobs;
   if (!blobs) {
     const inner =
@@ -99,11 +105,11 @@ export function createDeps(config: ServerConfig, o: DepsOverrides = {}): AppDeps
   }
   const transports = createTransports(config, log);
   const hooks = createScanHooks(config);
-  const libs = createLibs(config, o.libs);
+  const libs = createLibs(config, log, o.libs);
   return {
     config,
     db,
-    blobs,
+    blobs: new PackedBlobStore(blobs),
     keyring,
     mailer: o.mailer ?? transports.mailer,
     sms: o.sms ?? transports.sms,
@@ -114,6 +120,7 @@ export function createDeps(config: ServerConfig, o: DepsOverrides = {}): AppDeps
     libs,
     log,
     limiter: o.limiter ?? new RateLimiter(clock),
+    strangersRoom: o.strangersRoom ?? new Room(2 * uploadSize(config.maxUploadBytes)),
     policy: o.policy ?? libs.regions.policy(config.region),
     bus: o.bus ?? new EventBus(),
     background: o.background ?? new Background(log),

@@ -1,10 +1,12 @@
 import type { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
-import { FamilyRole, StorageKind } from "@freedomscan/schema";
+import { FamilyRole, LIMITS, StorageKind } from "@freedomscan/schema";
 import type { AppDeps } from "../context.ts";
 import { fail } from "../http/errors.ts";
-import { fileBytes, formFile, readForm, uploadLimit } from "../http/multipart.ts";
+import { toldSize } from "../http/body.ts";
+import { formFile, readForm, uploadSize } from "../http/multipart.ts";
+import { HOUR } from "../http/rate-limit.ts";
 import { clientIp, Id, idParam, jsonBody, requireAuth, type AppEnv } from "../http/util.ts";
 import { connectTarget, deleteTarget, exportStatus, listTargets, startExport, updateTarget } from "../services/exports.ts";
 import {
@@ -21,7 +23,7 @@ import {
 } from "../services/family.ts";
 import { loadScope } from "../services/folders.ts";
 import { resolveSession } from "../services/accounts.ts";
-import { addHandoffFile, createHandoff, finishHandoff, handoffChannel, hydrate, openHandoffStream, publicHandoff } from "../services/handoff.ts";
+import { addHandoffFile, assertHandoffOpen, createHandoff, finishHandoff, handoffChannel, handoffEnd, hydrate, openHandoffStream, publicHandoff } from "../services/handoff.ts";
 import { createPacket, deletePacket, exportPacket, getPacket, listPackets, refreshPacket } from "../services/packets.ts";
 
 export function moreRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
@@ -63,7 +65,7 @@ export function moreRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
   // --- Packets (§8.13) -------------------------------------------------------------------------
   app.get("/v1/packets", auth, (c) => c.json(listPackets(deps, c.var.auth.account.id)));
   app.post("/v1/packets", auth, async (c) => {
-    const body = await jsonBody(c, z.union([z.object({ templateId: z.string().min(1).max(100) }), z.object({ purpose: z.string().trim().min(3).max(500), title: z.string().max(200).optional() })]));
+    const body = await jsonBody(c, z.union([z.object({ templateId: z.string().min(1).max(100) }), z.object({ purpose: z.string().trim().min(LIMITS.purpose.min).max(LIMITS.purpose.max), title: z.string().max(200).optional() })]));
     return c.json(createPacket(deps, loadScope(deps, c.var.auth.account), body));
   });
   app.get("/v1/packets/:id", auth, (c) => c.json(getPacket(deps, c.var.auth.account.id, idParam(c))));
@@ -86,7 +88,7 @@ export function moreRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
   });
 
   // --- Export & storage (§8.9) -------------------------------------------------------------------
-  app.post("/v1/export", auth, async (c) => c.json(await startExport(deps, loadScope(deps, c.var.auth.account))));
+  app.post("/v1/export", auth, async (c) => c.json(startExport(deps, c.var.auth.account.id)));
   app.get("/v1/export/:jobId", auth, (c) => c.json(exportStatus(deps, c.var.auth.account.id, idParam(c, "jobId"))));
   app.get("/v1/storage/targets", auth, (c) => c.json(listTargets(deps, c.var.auth.account.id)));
   app.post("/v1/storage/targets", auth, async (c) => {
@@ -127,6 +129,8 @@ export function moreRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
   /** SSE stream of HandoffEvent; `?secret=` (EventSource can't send headers). */
   app.get("/v1/handoff/:id/events", (c) => {
     const { row, past } = openHandoffStream(deps, c.req.param("id"), c.req.query("secret"));
+    // nginx collects an answer before it hands it on; here every event counts at once.
+    c.header("X-Accel-Buffering", "no");
     return streamSSE(c, async (stream) => {
       let closed = false;
       const queue: Record<string, unknown>[] = [];
@@ -144,8 +148,7 @@ export function moreRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
           await stream.writeSSE({ event: e.kind, data: JSON.stringify(e) });
           if (e.kind === "done") return;
         }
-        const deadline = Date.parse(row.expires_at);
-        while (!closed && Date.now() < deadline + 60_000) {
+        while (!closed && deps.clock.now().getTime() < handoffEnd(deps, row.id) + 60_000) {
           if (!queue.length) {
             await new Promise<void>((resolve) => {
               wake = resolve;
@@ -170,11 +173,16 @@ export function moreRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     await next();
   });
   app.get("/v1/public/handoff/:id", (c) => c.json(publicHandoff(deps, c.req.param("id"))));
-  app.post("/v1/public/handoff/:id/files", uploadLimit(deps.config.maxUploadBytes), async (c) => {
-    const form = await readForm(c);
-    const file = formFile(form, "file");
-    if (!file) throw fail.validation('The "file" part is required.');
-    return c.json(await addHandoffFile(deps, c.req.param("id"), { name: file.name, bytes: await fileBytes(file, deps.config.maxUploadBytes) }, clientIp(c, deps)));
+  app.post("/v1/public/handoff/:id/files", async (c) => {
+    const [id, ip, most] = [c.req.param("id"), clientIp(c, deps), deps.config.maxUploadBytes];
+    // Before anything of the file is read: is there anybody who waits for it?
+    assertHandoffOpen(deps, id);
+    deps.limiter.enforce(`handoff:upload:${ip}`, 120, HOUR);
+    return deps.strangersRoom.within(ip, toldSize(c) ?? uploadSize(most), async () => {
+      const file = formFile(await readForm(c, most), most, "file");
+      if (!file) throw fail.validation('The "file" part is required.');
+      return c.json(await addHandoffFile(deps, id, file));
+    });
   });
   app.post("/v1/public/handoff/:id/done", (c) => {
     finishHandoff(deps, c.req.param("id"));

@@ -3,8 +3,8 @@ import { z } from "zod";
 import { Locale, PlanId, UseCase } from "@freedomscan/schema";
 import type { AppDeps } from "../context.ts";
 import { fail } from "../http/errors.ts";
-import { Id, jsonBody, requireAuth, type AppEnv } from "../http/util.ts";
-import { listDevices, meResponse, patchMe, revokeDevice, scheduleDeletion } from "../services/accounts.ts";
+import { Id, jsonBody, qBool, query, requireAuth, type AppEnv } from "../http/util.ts";
+import { keepAccount, listDevices, meResponse, patchMe, revokeDevice, scheduleDeletion } from "../services/accounts.ts";
 import { listNotifications, markRead, savePushToken } from "../services/notifications.ts";
 import { startTrial, usage } from "../services/plans.ts";
 import { planPrices } from "./system.ts";
@@ -20,6 +20,7 @@ export function accountRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
       z.object({
         displayName: z.string().max(200).optional(),
         locale: Locale.optional(),
+        timeZone: z.string().max(64).optional(),
         useProfile: z.object({ uses: z.array(UseCase).max(32) }).optional(),
       }),
     );
@@ -27,6 +28,7 @@ export function accountRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
   });
 
   app.delete("/v1/me", auth, (c) => c.json({ deletionScheduledAt: scheduleDeletion(deps, c.var.auth.account) }));
+  app.post("/v1/me/keep", auth, (c) => c.json(meResponse(deps, keepAccount(deps, c.var.auth.account))));
 
   app.get("/v1/devices", auth, (c) => c.json(listDevices(deps, c.var.auth.account.id, c.var.auth.deviceId)));
   app.delete("/v1/devices/:id", auth, (c) => {
@@ -47,9 +49,17 @@ export function accountRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
   });
   app.post("/v1/billing/trial", auth, (c) => c.json(startTrial(deps, c.var.auth.account)));
 
-  app.get("/v1/notifications", auth, (c) => c.json(listNotifications(deps, c.var.auth.account.id)));
+  app.get("/v1/notifications", auth, (c) => {
+    const { unread } = query(c, z.object({ unread: qBool }));
+    return c.json(listNotifications(deps, c.var.auth.account.id, { unread }));
+  });
+  app.post("/v1/notifications/read", auth, async (c) => {
+    const { ids } = await jsonBody(c, z.object({ ids: z.array(Id).max(100) }));
+    markRead(deps, c.var.auth.account.id, ids);
+    return c.json({ ok: true as const });
+  });
   app.post("/v1/notifications/:id/read", auth, (c) => {
-    markRead(deps, c.var.auth.account.id, Id.parse(c.req.param("id")));
+    if (!markRead(deps, c.var.auth.account.id, [Id.parse(c.req.param("id"))])) throw fail.notFound("Notification");
     return c.json({ ok: true as const });
   });
   app.post("/v1/push-tokens", auth, async (c) => {

@@ -7,13 +7,13 @@ import type { ApiError } from "@freedomscan/schema";
 import type { AppDeps } from "./context.ts";
 import { ApiFail, fail, fromPdfError } from "./http/errors.ts";
 import { parseOrFail, type AppEnv } from "./http/util.ts";
-import { LibraryUnavailable } from "./lib/adapt.ts";
 import { accountRoutes } from "./routes/account.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { extraRoutes } from "./routes/extras.ts";
 import { fileRoutes } from "./routes/files.ts";
 import { libraryRoutes } from "./routes/library.ts";
 import { personalRoutes } from "./routes/personal.ts";
+import { siteRoutes } from "./routes/site.ts";
 import { systemRoutes } from "./routes/system.ts";
 import { RegionCode } from "@freedomscan/schema";
 import { randomToken } from "./util/ids.ts";
@@ -24,7 +24,6 @@ const OPEN_CORS = [/^\/v1\/files\//, /^\/mcp(\/|$)/, /^\/oauth\/(register|token)
 
 function toFail(err: unknown): ApiFail | null {
   if (err instanceof ApiFail) return err;
-  if (err instanceof LibraryUnavailable) return fail.notImplemented(err.feature, err.message);
   const pdfFail = fromPdfError(err);
   if (pdfFail) return pdfFail;
   if (err instanceof ZodError) {
@@ -46,11 +45,22 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   // Served over HTTPS (behind TLS termination): tell browsers to never use plain HTTP (§8.2.3, §9.5).
   const hsts = deps.config.publicBaseUrl.startsWith("https://");
+  /** Said once each, for whoever sets a server up: the browser only says that it could not reach the server. */
+  const strangers = new Set<string>();
   const appCors = cors({
-    origin: (origin) => (deps.config.corsOrigins.includes(origin) ? origin : null),
+    origin: (origin, c) => {
+      if (deps.config.corsOrigins.includes(origin)) return origin;
+      // (a page that came from this server itself needs no permission, by whatever address somebody opened it)
+      const own = origin.replace(/^https?:\/\//, "") === c.req.header("host");
+      if (origin && !own && strangers.size < 20 && !strangers.has(origin)) {
+        strangers.add(origin);
+        deps.log.warn("a web page at another address was refused: name it in APP_BASE_URL, PORTAL_BASE_URL or CORS_ORIGINS if it is yours", { origin });
+      }
+      return null;
+    },
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowHeaders: ["Authorization", "Content-Type", "X-Upload-Token", "X-Freedomscan-Region", "Accept-Language"],
-    exposeHeaders: ["Retry-After", "X-Request-Id", "X-Feed-Url"],
+    allowHeaders: ["Authorization", "Content-Type", "If-Match", "X-Upload-Token", "X-Freedomscan-Region", "Accept-Language"],
+    exposeHeaders: ["ETag", "Retry-After", "X-Request-Id", "X-Feed-Url"],
     maxAge: 600,
   });
   const openCors = cors({ origin: "*", allowHeaders: ["Authorization", "Content-Type", "Mcp-Session-Id", "Mcp-Protocol-Version"], exposeHeaders: ["WWW-Authenticate", "Mcp-Session-Id"], maxAge: 600 });
@@ -81,10 +91,11 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     return OPEN_CORS.some((re) => re.test(path)) ? openCors(c, next) : appCors(c, next);
   });
 
-  // One deployment = one region (§4.1): a client pinned to another region gets 409, never data.
+  // One deployment = one region (§4.1): a client pinned to another region gets 409, never data. A server that somebody
+  // runs for themselves is there for every edition of the app.
   app.use("/v1/*", async (c, next) => {
     const want = c.req.header("x-freedomscan-region");
-    if (want && want !== deps.config.region) {
+    if (want && want !== deps.config.region && !deps.config.selfHosted) {
       const code = parseOrFail(RegionCode, want, "X-Freedomscan-Region header");
       throw fail.regionMismatch(deps.config.region, code);
     }
@@ -98,6 +109,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   personalRoutes(app, deps);
   fileRoutes(app, deps);
   extraRoutes(app, deps);
+  siteRoutes(app, deps);
 
   app.notFound((c) => c.json<ApiError>(fail.notFound("This endpoint").body(), 404));
 

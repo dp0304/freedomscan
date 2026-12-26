@@ -671,6 +671,132 @@ CREATE TABLE handoff_files (
 CREATE INDEX handoff_files_handoff ON handoff_files(handoff_id);
 `,
   },
+  {
+    version: 6,
+    name: "proposals: the document that came out",
+    sql: /* sql */ `ALTER TABLE proposals ADD COLUMN result_document_id TEXT;`,
+  },
+  {
+    version: 7,
+    name: "the text of every version",
+    // Written only by versions whose text is new; text_version names the one it was written with.
+    sql: /* sql */ `
+ALTER TABLE document_versions ADD COLUMN text_version INTEGER;
+CREATE TABLE version_texts (
+  document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  number INTEGER NOT NULL,
+  pages TEXT NOT NULL,
+  PRIMARY KEY (document_id, number)
+);
+`,
+  },
+  {
+    version: 8,
+    name: "the file as it arrived",
+    // Storing a PDF embeds document.json: by its own hash nobody would know the same file again.
+    sql: /* sql */ `
+ALTER TABLE documents ADD COLUMN source_sha256 TEXT;
+CREATE INDEX documents_source_sha ON documents(owner_account_id, source_sha256);
+`,
+  },
+  {
+    version: 9,
+    name: "whose pages a version has",
+    // A new name or a tag is a new version, too, with the pages of the one before.
+    sql: /* sql */ `ALTER TABLE document_versions ADD COLUMN pages_version INTEGER;`,
+  },
+  {
+    version: 10,
+    name: "the same file sent twice",
+    // A phone that lost the answer sends the file again.
+    sql: /* sql */ `
+ALTER TABLE inbox_files ADD COLUMN sha256 TEXT;
+ALTER TABLE handoff_files ADD COLUMN sha256 TEXT;
+`,
+  },
+  {
+    version: 11,
+    name: "what the files of the versions take",
+    // One row for each file of a document that is stored. base_key: the file it is built on (storage/packed.ts); null: whole.
+    // looked = 0: from before this table, and one of several versions: packOldVersions (services/stored.ts) goes over it.
+    sql: /* sql */ `
+CREATE TABLE stored_files (
+  key TEXT PRIMARY KEY,
+  base_key TEXT,
+  bytes INTEGER NOT NULL,
+  looked INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX stored_files_base ON stored_files(base_key) WHERE base_key IS NOT NULL;
+CREATE INDEX stored_files_new ON stored_files(looked) WHERE looked = 0;
+INSERT INTO stored_files (key, base_key, bytes, looked)
+  SELECT v.blob_key, NULL, MAX(v.size_bytes),
+    COUNT(*) = 1 AND NOT EXISTS (SELECT 1 FROM document_versions o WHERE o.document_id = v.document_id AND o.number <> v.number)
+  FROM document_versions v GROUP BY v.blob_key;
+`,
+  },
+  {
+    version: 12,
+    name: "what changed in the list",
+    // listChanges (services/documents.ts) looks up where a document has been.
+    sql: /* sql */ `CREATE INDEX sync_changes_document ON sync_changes(document_id, folder_id);`,
+  },
+  {
+    version: 13,
+    name: "small pictures of the first pages",
+    // services/pictures.ts. The picture itself lies beside the files; drawn = 0: this server can't make one.
+    sql: /* sql */ `
+ALTER TABLE documents ADD COLUMN pages_version INTEGER;
+UPDATE documents SET pages_version = COALESCE((SELECT v.pages_version FROM document_versions v WHERE v.document_id = documents.id AND v.number = documents.current_version), current_version);
+CREATE TABLE document_pictures (
+  document_id TEXT PRIMARY KEY,
+  pages_version INTEGER,
+  drawn INTEGER NOT NULL DEFAULT 0
+);
+`,
+  },
+  {
+    version: 14,
+    name: "messages that wait to go out",
+    // Mails and text messages to somebody who has no account here, or about the account itself: kept until they are out,
+    // tried again like those of a notification (services/notifications.ts). Every notification leads somewhere now.
+    sql: /* sql */ `
+CREATE TABLE outgoing_messages (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  channel TEXT NOT NULL,
+  address TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  text TEXT NOT NULL,
+  link TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at TEXT NOT NULL
+);
+CREATE INDEX outgoing_messages_due ON outgoing_messages(next_attempt_at);
+CREATE INDEX notifications_link ON notifications(link);
+UPDATE notifications SET link = '/reminders' WHERE link IS NULL AND kind = 'reminder_due';
+UPDATE notifications SET link = '/settings/plans' WHERE link IS NULL AND kind = 'auto_renew_notice';
+`,
+  },
+  {
+    version: 15,
+    name: "where somebody lives",
+    // A name like Asia/Taipei. NULL: neither browser nor phone has said yet, and the server's own clock counts (services/days.ts).
+    sql: /* sql */ `
+ALTER TABLE accounts ADD COLUMN time_zone TEXT;
+`,
+  },
+  {
+    version: 16,
+    name: "papers that nobody has read yet",
+    // Came by link, and the server can't read pictures: an app does (services/inbox.ts). Those that came before are all
+    // still "other", with text or without.
+    sql: /* sql */ `
+ALTER TABLE documents ADD COLUMN needs_reading INTEGER NOT NULL DEFAULT 0;
+UPDATE documents SET needs_reading = 1 WHERE type = 'other' AND pages > 0 AND EXISTS (
+  SELECT 1 FROM document_versions v WHERE v.document_id = documents.id AND v.number = documents.current_version
+    AND json_valid(v.meta) AND json_extract(v.meta, '$.source.kind') = 'inbox_link');
+`,
+  },
 ];
 
 /** Optional full-text index (FTS5 trigram, contentless) kept in sync with document_pages by triggers. */

@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { z } from "zod";
 import { LoginMethod, RegionCode, editionOf, type Edition } from "@freedomscan/schema";
+import { isTimeZone, ownTimeZone } from "./util/time.ts";
 
 /**
  * Typed environment loader. Every variable is documented in `infra/.env.example`.
@@ -34,12 +35,27 @@ const int = (def: number, min = 0, max = Number.MAX_SAFE_INTEGER) =>
       return n;
     });
 
-const url = (def: string) =>
+/** How many proxies of one's own stand before the server: `true` for one, or their number. */
+const proxies = z
+  .string()
+  .optional()
+  .transform((v, ctx) => {
+    const s = (v ?? "").trim().toLowerCase();
+    if (["", "0", "false", "no", "off"].includes(s)) return 0;
+    if (["true", "yes", "on"].includes(s)) return 1;
+    if (/^[1-9]$/.test(s)) return Number(s);
+    ctx.addIssue({ code: "custom", message: `expected true, false or a number up to 9, got "${v}"` });
+    return z.NEVER;
+  });
+
+/** Without a default an empty one stays "": what it is then depends on the other settings. */
+const url = (def = "") =>
   z
     .string()
     .optional()
     .transform((v, ctx) => {
       const s = (v ?? "").trim() || def;
+      if (!s) return "";
       try {
         const u = new URL(s);
         if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error("protocol");
@@ -63,16 +79,18 @@ const list = z
 const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).optional().default("development"),
   REGION: RegionCode.optional().default("intl-us"),
-  SELF_HOSTED: bool(false),
+  SELF_HOSTED: bool(true),
   HOST: z.string().optional().default("0.0.0.0"),
   PORT: int(8787, 1, 65535),
   DATA_DIR: z.string().optional().default("./data"),
   DATABASE_PATH: z.string().optional(),
   PUBLIC_BASE_URL: url("http://localhost:8787"),
-  APP_BASE_URL: url("http://localhost:5173"),
-  PORTAL_BASE_URL: url("http://localhost:5174"),
+  SITE_DIR: z.string().optional(),
+  APP_BASE_URL: url(),
+  PORTAL_BASE_URL: url(),
   CORS_ORIGINS: list,
-  TRUST_PROXY: bool(false),
+  PRIVACY_URL: url(),
+  TRUST_PROXY: proxies,
   /** Comma list of headers carrying an approximate country / subdivision (CDN geo headers). */
   GEO_COUNTRY_HEADERS: list,
   GEO_SUBDIVISION_HEADERS: list,
@@ -101,6 +119,7 @@ const EnvSchema = z.object({
   MODERATION: z.enum(["none", "webhook"]).optional().default("none"),
   MODERATION_WEBHOOK_URL: z.string().optional(),
   LOGIN_METHODS: list,
+  SIGN_UP_ALLOWED: list,
   MAX_UPLOAD_MB: int(100, 1, 2048),
   PDF_FONT_FILES: list,
   INBOX_MAX_FILE_MB: int(25, 1, 512),
@@ -116,7 +135,14 @@ const EnvSchema = z.object({
   KIMI_API_KEY: z.string().optional(),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error", "silent"]).optional().default("info"),
   JOBS_INTERVAL_SECONDS: int(60, 0, 86_400),
+  TZ: z
+    .string()
+    .optional()
+    .transform((v) => (v && isTimeZone(v) ? v : ownTimeZone())),
 });
+
+/** Names of all settings. */
+export const SETTINGS = Object.keys(EnvSchema.shape);
 
 export interface ServerConfig {
   env: "development" | "production" | "test";
@@ -128,10 +154,15 @@ export interface ServerConfig {
   dataDir: string;
   databasePath: string;
   publicBaseUrl: string;
+  /** Folder with `web/` and `portal/`, built to be served by this server (`scripts/site.mjs`). null = only the API. */
+  siteDir: string | null;
   appBaseUrl: string;
   portalBaseUrl: string;
   corsOrigins: string[];
-  trustProxy: boolean;
+  /** What the people behind this server say about personal data. null = they gave no address. */
+  privacyUrl: string | null;
+  /** How many of the addresses at the end of `X-Forwarded-For` proxies of one's own have written. */
+  trustProxy: number;
   geo: { countryHeaders: string[]; subdivisionHeaders: string[] };
   /** Raw key material; resolved into a keyring by `crypto/keys.ts`. */
   encryptionKeys: string | undefined;
@@ -155,6 +186,8 @@ export interface ServerConfig {
   moderation: { kind: "none" | "webhook"; webhookUrl?: string };
   /** Explicit override of the region profile's login methods (self-hosters). Empty = use profile. */
   loginMethods: LoginMethod[];
+  /** Who may open an account: addresses, `*@example.org`, phone numbers. Empty = everybody who can reach the server. */
+  signUpAllowed: string[];
   maxUploadBytes: number;
   /** TTF/OTF/TTC files used when PDF text (textToPdf, watermarks) needs more than Latin glyphs. */
   pdfFontFiles: string[];
@@ -167,6 +200,8 @@ export interface ServerConfig {
   };
   logLevel: "debug" | "info" | "warn" | "error" | "silent";
   jobsIntervalSeconds: number;
+  /** Counts for accounts that haven't said where they are. */
+  timeZone: string;
 }
 
 export class ConfigError extends Error {
@@ -217,7 +252,22 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new ConfigError("DATA_ENCRYPTION_KEY is required in production (hosted). Self-hosters get a generated key in DATA_DIR.");
   }
 
-  const corsOrigins = e.CORS_ORIGINS.length ? e.CORS_ORIGINS : [e.APP_BASE_URL, e.PORTAL_BASE_URL];
+  const siteDir = e.SITE_DIR && e.SITE_DIR !== "none" ? resolve(e.SITE_DIR) : null;
+  // A server that brings its pages along has them at its own address; otherwise the development servers of both apps.
+  const appBaseUrl = e.APP_BASE_URL || (siteDir ? e.PUBLIC_BASE_URL : "http://localhost:5173");
+  const portalBaseUrl = e.PORTAL_BASE_URL || (siteDir ? e.PUBLIC_BASE_URL : "http://localhost:5175");
+
+  // CORS_ORIGINS names further addresses of the web app, e.g. the one in the home network. Browsers send an origin without a path.
+  const originOf = (address: string): string => {
+    try {
+      const { protocol, origin } = new URL(address);
+      if (protocol === "http:" || protocol === "https:") return origin;
+    } catch {
+      // Said below.
+    }
+    throw new ConfigError(`CORS_ORIGINS: "${address}" is not an address like https://docs.example.org`);
+  };
+  const corsOrigins = [...new Set([appBaseUrl, portalBaseUrl, ...e.CORS_ORIGINS].map(originOf))];
 
   return {
     env: e.NODE_ENV,
@@ -229,9 +279,11 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     dataDir,
     databasePath: e.DATABASE_PATH ? resolve(e.DATABASE_PATH) : resolve(dataDir, "freedomscan.db"),
     publicBaseUrl: e.PUBLIC_BASE_URL,
-    appBaseUrl: e.APP_BASE_URL,
-    portalBaseUrl: e.PORTAL_BASE_URL,
+    siteDir,
+    appBaseUrl,
+    portalBaseUrl,
     corsOrigins,
+    privacyUrl: e.PRIVACY_URL || null,
     trustProxy: e.TRUST_PROXY,
     geo: {
       countryHeaders: e.GEO_COUNTRY_HEADERS.length
@@ -253,6 +305,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     maxUploadBytes: e.MAX_UPLOAD_MB * 1024 * 1024,
     pdfFontFiles: e.PDF_FONT_FILES,
     inboxMaxFileBytes: e.INBOX_MAX_FILE_MB * 1024 * 1024,
+    signUpAllowed: e.SIGN_UP_ALLOWED.map((x) => x.toLowerCase()),
     sessionTtlDays: e.SESSION_TTL_DAYS,
     ai: {
       order: e.AI_PROVIDER_ORDER,
@@ -269,5 +322,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     },
     logLevel: e.LOG_LEVEL,
     jobsIntervalSeconds: e.JOBS_INTERVAL_SECONDS,
+    timeZone: e.TZ,
   };
 }

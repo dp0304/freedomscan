@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import type { Hono } from "hono";
-import { getCookie, setCookie } from "hono/cookie";
+import { bodyLimit } from "hono/body-limit";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
-import { PermissionLevel, type FolderGrant, type GrantDuration, type Locale } from "@freedomscan/schema";
+import { appLink, PermissionLevel, type FolderGrant, type Locale } from "@freedomscan/schema";
 import type { AppDeps } from "../context.ts";
 import type { AccountRow } from "../db/rows.ts";
 import { HOUR, MINUTE } from "../http/rate-limit.ts";
@@ -10,15 +11,18 @@ import { ApiFail } from "../http/errors.ts";
 import { clientIp, type AppEnv, type Ctx } from "../http/util.ts";
 import { t } from "../i18n/messages.ts";
 import { mcpResourceUrl } from "../mcp/index.ts";
-import { createSession, findOrCreateAccount, resolveSession } from "../services/accounts.ts";
+import { createSession, findOrCreateAccount, resolveSession, revokeSession, sendLoginCode } from "../services/accounts.ts";
 import { saveGrant, type AiClientRow } from "../services/aiclients.ts";
-import { checkCode, issueCode, normalizeEmail, normalizePhone } from "../services/codes.ts";
+import { checkCode, normalizeEmail, normalizePhone } from "../services/codes.ts";
 import { listFolders, loadScope } from "../services/folders.ts";
 import { notify } from "../services/notifications.ts";
 import { safeEqual, tokenHash } from "../util/crypto.ts";
 import { newId, randomToken } from "../util/ids.ts";
+import { errorFields } from "../util/logger.ts";
 import { addDays, addMs, iso } from "../util/time.ts";
-import { loginMethods } from "../routes/system.ts";
+import { dayFor } from "../services/days.ts";
+import { codesInLog, loginMethods } from "../routes/system.ts";
+import { brokenMain, consentMain, pageOf, signInMain, type Applicant, type SignInState } from "./pages.ts";
 
 /**
  * OAuth 2.1 for remote MCP (§8.18.2): RFC 8414 metadata, RFC 9728 protected-resource metadata,
@@ -30,6 +34,9 @@ const ACCESS_TTL_MS = HOUR;
 const REFRESH_TTL_DAYS = 90;
 const CODE_TTL_MS = 5 * MINUTE;
 const REQUEST_TTL_MS = 15 * MINUTE;
+/** What apps and browsers send here is short, but for the list of all folders with what an app may do in each. */
+const MOST_SENT = 64 * 1024;
+const MOST_FOLDERS = 2 * 1024 * 1024;
 const SESSION_COOKIE = "fs_oauth";
 const CSRF_COOKIE = "fs_csrf";
 
@@ -55,8 +62,6 @@ interface RequestRow {
   expires_at: string;
 }
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
-
 export function isAllowedRedirect(raw: string): boolean {
   let u: URL;
   try {
@@ -66,23 +71,41 @@ export function isAllowedRedirect(raw: string): boolean {
   }
   if (u.hash || u.username || u.password) return false;
   if (u.protocol === "https:") return true;
-  return u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+  return u.protocol === "http:" && LOCAL.includes(u.hostname);
 }
 
-function clientKind(name: string, uris: string[]): "claude" | "chatgpt" | "other" {
-  const s = `${name} ${uris.join(" ")}`.toLowerCase();
-  if (/claude|anthropic/.test(s)) return "claude";
-  if (/chatgpt|openai/.test(s)) return "chatgpt";
+/** Told by where the answers go. The name says nothing: any app may call itself "Claude". */
+function clientKind(uris: string[]): "claude" | "chatgpt" | "other" {
+  const all = (...domains: string[]) => uris.every((u) => domains.some((d) => `.${new URL(u).hostname}`.endsWith(`.${d}`)));
+  if (all("claude.ai", "claude.com", "anthropic.com")) return "claude";
+  if (all("chatgpt.com", "openai.com")) return "chatgpt";
   return "other";
+}
+
+const LOCAL = ["localhost", "127.0.0.1", "[::1]"];
+
+function applicant(client: ClientRow, redirectUri: string): Applicant {
+  const { host, hostname } = new URL(redirectUri);
+  return { name: client.name, host: LOCAL.includes(hostname) ? null : host, known: clientKind([redirectUri]) !== "other" };
 }
 
 const pkceS256 = (verifier: string) => createHash("sha256").update(verifier).digest("base64url");
 
-function oauthError(status: number, error: string, description?: string): Response {
+function oauthError(status: number, error: string, description?: string, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify({ error, ...(description ? { error_description: description } : {}) }), {
     status,
-    headers: { "content-type": "application/json", "cache-control": "no-store", pragma: "no-cache" },
+    headers: { "content-type": "application/json", "cache-control": "no-store", pragma: "no-cache", ...headers },
   });
+}
+
+/** The two names in an `Authorization: Basic …` header (RFC 6749 §2.3.1); null when it is broken. */
+function basicAuth(header: string): { id: string; secret: string } | null {
+  const [id, ...secret] = Buffer.from(header, "base64").toString("utf8").split(":");
+  try {
+    return { id: decodeURIComponent(id!), secret: decodeURIComponent(secret.join(":")) };
+  } catch {
+    return null;
+  }
 }
 
 function redirectWith(uri: string, params: Record<string, string | null | undefined>): string {
@@ -94,6 +117,11 @@ function redirectWith(uri: string, params: Record<string, string | null | undefi
 export function oauthRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
   const issuer = deps.config.publicBaseUrl;
   const secureCookies = issuer.startsWith("https://");
+
+  app.use("/oauth/*", (c, next) => {
+    const maxSize = c.req.path === "/oauth/consent" && webAccount(c) ? MOST_FOLDERS : MOST_SENT;
+    return bodyLimit({ maxSize, onError: () => oauthError(413, "invalid_request", "The request is too large.") })(c, next);
+  });
 
   // --- Metadata --------------------------------------------------------------------------------
   app.get("/.well-known/oauth-authorization-server", (c) =>
@@ -158,7 +186,7 @@ export function oauthRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
       id,
       secret ? tokenHash(secret) : null,
       name,
-      clientKind(name, r.data.redirect_uris),
+      clientKind(r.data.redirect_uris),
       JSON.stringify(r.data.redirect_uris),
       r.data.token_endpoint_auth_method,
       r.data.client_uri ?? null,
@@ -183,25 +211,19 @@ export function oauthRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
   const localeOf = (c: Ctx, account?: AccountRow | null): Locale =>
     (account?.locale as Locale | undefined) ?? deps.libs.i18n.negotiateLocale(c.req.header("accept-language"), deps.policy.locales);
 
-  const page = (c: Ctx, locale: Locale, title: string, inner: string, formOrigins: string[] = [], status = 200) => {
+  const page = (c: Ctx, locale: Locale, title: string, main: ReturnType<typeof brokenMain>, opts: { wide?: boolean; formOrigin?: string; status?: 200 | 400 | 429 } = {}) => {
     const nonce = randomToken(16);
-    const css = `body{font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:2rem auto;padding:0 1rem;color:#1b1b1b}h1{font-size:1.4rem}
-table{width:100%;border-collapse:collapse}td,th{padding:.4rem;border-bottom:1px solid #ddd;text-align:left}.muted{color:#666;font-size:.9rem}
-button{font:inherit;padding:.5rem 1.2rem;margin-right:.5rem}.err{color:#a00}input,select{font:inherit}`;
     c.header(
       "Content-Security-Policy",
-      `default-src 'none'; style-src 'nonce-${nonce}'; form-action 'self' ${formOrigins.join(" ")}; frame-ancestors 'none'; base-uri 'none'`,
+      `default-src 'none'; style-src 'nonce-${nonce}'; img-src data:; form-action 'self'${opts.formOrigin ? ` ${opts.formOrigin}` : ""}; frame-ancestors 'none'; base-uri 'none'`,
     );
     c.header("X-Frame-Options", "DENY");
     c.header("Cache-Control", "no-store");
-    return c.html(
-      `<!doctype html><html lang="${esc(locale)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style nonce="${nonce}">${css}</style></head><body>${inner}</body></html>`,
-      status as 200,
-    );
+    return c.html(pageOf({ locale, title, host: new URL(issuer).host, nonce, wide: opts.wide, main }), opts.status ?? 200);
   };
 
-  const errorPage = (c: Ctx, locale: Locale, clientName: string) =>
-    page(c, locale, t(locale, "error.title"), `<h1>${esc(t(locale, "error.title"))}</h1><p>${esc(t(locale, "error.invalid_request", { client: clientName }))}</p>`, [], 400);
+  const errorPage = (c: Ctx, locale: Locale) => page(c, locale, t(locale, "error.title"), brokenMain(locale), { status: 400 });
+  const waitPage = (c: Ctx, locale: Locale) => page(c, locale, t(locale, "error.title"), brokenMain(locale, deps.libs.i18n.word("error.rateLimited", locale)), { status: 429 });
 
   const loadRequest = (id: string | undefined): { req: RequestRow; client: ClientRow } | null => {
     if (!id || !/^[A-Za-z0-9_-]{10,64}$/.test(id)) return null;
@@ -229,44 +251,25 @@ button{font:inherit;padding:.5rem 1.2rem;margin-right:.5rem}.err{color:#a00}inpu
     return !!v && !!form && safeEqual(v, form);
   };
 
-  const loginPage = (c: Ctx, r: { req: RequestRow; client: ClientRow }, locale: Locale, state: { target?: string; sent?: boolean; error?: boolean } = {}) => {
+  const loginPage = (c: Ctx, r: { req: RequestRow; client: ClientRow }, locale: Locale, state: SignInState = {}) => {
     const methods = loginMethods(deps);
-    const usePhone = methods.includes("phone_sms") && !methods.includes("email_link");
-    const label = t(locale, usePhone ? "login.phone" : "login.email");
-    const csrf = csrfToken(c);
-    const body = `<h1>${esc(t(locale, "login.title"))}</h1><p>${esc(t(locale, "login.intro", { client: r.client.name }))}</p>
-<form method="post" action="/oauth/login"><input type="hidden" name="request" value="${esc(r.req.id)}"><input type="hidden" name="csrf" value="${esc(csrf)}">
-<p><label>${esc(label)}<br><input name="target" required maxlength="254" value="${esc(state.target ?? "")}" ${state.sent ? "readonly" : ""} autocomplete="${usePhone ? "tel" : "email"}"></label></p>
-${state.sent ? `<p class="muted">${esc(t(locale, "login.code_sent", { target: state.target ?? "" }))}</p><p><label>${esc(t(locale, "login.code"))}<br><input name="code" required inputmode="numeric" maxlength="12" autocomplete="one-time-code"></label></p>` : ""}
-${state.error ? `<p class="err">${esc(t(locale, "login.bad_code"))}</p>` : ""}
-<p><button type="submit">${esc(t(locale, state.sent ? "login.verify" : "login.send"))}</button></p></form>`;
-    return page(c, locale, t(locale, "login.title"), body);
+    const by = { email: methods.includes("email_link"), phone: methods.includes("phone_sms") };
+    return page(c, locale, t(locale, "login.title"), signInMain(deps, { locale, app: applicant(r.client, r.req.redirect_uri), request: r.req.id, csrf: csrfToken(c), by, ...state }));
   };
 
   const consentPage = (c: Ctx, r: { req: RequestRow; client: ClientRow }, account: AccountRow) => {
     const locale = localeOf(c, account);
     const scope = loadScope(deps, account);
-    const folders = listFolders(scope);
-    const levels = PermissionLevel.options;
-    const opt = (lv: string, sel: string) => `<option value="${lv}"${lv === sel ? " selected" : ""}>${esc(deps.libs.i18n.permissionLabel(lv as never, locale))}</option>`;
-    const rows = folders
-      .map((f) => {
-        const sensitive = scope.folders.get(f.id)?.sensitive;
-        return `<tr><td>${esc(f.path)}${sensitive ? ` <span class="muted">(${esc(t(locale, "consent.sensitive"))})</span>` : ""}</td><td><select name="level_${esc(f.id)}">${levels.map((lv) => opt(lv, "hidden")).join("")}</select></td></tr>`;
-      })
-      .join("");
-    const durations: GrantDuration[] = ["1h", "30d", "forever"];
-    const csrf = csrfToken(c);
-    const redirectOrigin = new URL(r.req.redirect_uri).origin;
-    const body = `<h1>${esc(t(locale, "consent.title", { client: r.client.name }))}</h1><p>${esc(t(locale, "consent.intro", { client: r.client.name }))}</p>
-<p class="muted">${esc(t(locale, "consent.signed_in_as", { who: account.email ?? account.phone ?? account.display_name }))}</p>
-<form method="post" action="/oauth/consent"><input type="hidden" name="request" value="${esc(r.req.id)}"><input type="hidden" name="csrf" value="${esc(csrf)}">
-<h2>${esc(t(locale, "consent.folders"))}</h2>${folders.length ? `<table><tr><th>${esc(t(locale, "consent.folder"))}</th><th>${esc(t(locale, "consent.access"))}</th></tr>${rows}</table><p class="muted">${esc(t(locale, "consent.sensitive_hint"))}</p>` : `<p>${esc(t(locale, "consent.none"))}</p>`}
-<h2>${esc(t(locale, "consent.extra"))}</h2><p><label><input type="checkbox" name="profile_cards" value="1"> ${esc(t(locale, "consent.profile_cards"))}</label><br><label><input type="checkbox" name="share_links" value="1"> ${esc(t(locale, "consent.share_links"))}</label></p>
-<p><label>${esc(t(locale, "consent.duration"))} <select name="duration">${durations.map((d) => `<option value="${d}"${d === "30d" ? " selected" : ""}>${esc(t(locale, `consent.duration.${d}`))}</option>`).join("")}</select></label></p>
-<p class="muted">${esc(t(locale, "consent.rules"))}</p><p class="muted">${esc(t(locale, "consent.policy", { client: r.client.name }))}</p>
-<p><button type="submit" name="decision" value="allow">${esc(t(locale, "consent.allow"))}</button><button type="submit" name="decision" value="deny">${esc(t(locale, "consent.deny"))}</button></p></form>`;
-    return page(c, locale, t(locale, "consent.title", { client: r.client.name }), body, [redirectOrigin]);
+    const main = consentMain(deps, {
+      locale,
+      app: applicant(r.client, r.req.redirect_uri),
+      request: r.req.id,
+      csrf: csrfToken(c),
+      who: account.email ?? account.phone ?? account.display_name,
+      folders: listFolders(scope).map((f) => ({ id: f.id, path: f.path, sensitive: !!scope.folders.get(f.id)?.sensitive })),
+    });
+    // The answer leads back to the app, and a browser asks for that where the form is.
+    return page(c, locale, t(locale, "consent.title", { client: r.client.name }), main, { wide: true, formOrigin: new URL(r.req.redirect_uri).origin });
   };
 
   app.get("/oauth/authorize", (c) => {
@@ -275,7 +278,7 @@ ${state.error ? `<p class="err">${esc(t(locale, "login.bad_code"))}</p>` : ""}
     // Resuming after login: ?request=<id>
     if (q.request) {
       const r = loadRequest(q.request);
-      if (!r) return errorPage(c, locale, "");
+      if (!r) return errorPage(c, locale);
       const account = webAccount(c);
       return account ? consentPage(c, r, account) : loginPage(c, r, locale);
     }
@@ -283,14 +286,17 @@ ${state.error ? `<p class="err">${esc(t(locale, "login.bad_code"))}</p>` : ""}
     const uris = client ? (JSON.parse(client.redirect_uris) as string[]) : [];
     const redirectUri = q.redirect_uri ?? (uris.length === 1 ? uris[0] : undefined);
     // Never redirect to an unregistered URI: show an error page instead.
-    if (!client || !redirectUri || !uris.includes(redirectUri)) return errorPage(c, locale, client?.name ?? "");
+    if (!client || !redirectUri || !uris.includes(redirectUri)) return errorPage(c, locale);
     const back = (error: string, description: string) => c.redirect(redirectWith(redirectUri, { error, error_description: description, state: q.state, iss: issuer }), 302);
     if (q.response_type !== "code") return back("unsupported_response_type", "response_type must be code");
     if (!q.code_challenge || q.code_challenge_method !== "S256" || !/^[A-Za-z0-9_-]{43,128}$/.test(q.code_challenge)) {
       return back("invalid_request", "PKCE with S256 is required");
     }
-    const resource = q.resource ? q.resource.replace(/\/+$/, "") : null;
-    if (resource && resource !== mcpResourceUrl(deps) && resource !== issuer) return back("invalid_target", "Unknown resource");
+    // (some apps name the server instead of its /mcp; there is nothing else here that a token could be for)
+    const wanted = q.resource?.replace(/\/+$/, "");
+    if (wanted && wanted !== mcpResourceUrl(deps) && wanted !== issuer) return back("invalid_target", "Unknown resource");
+    // Every one of these is written down, and anybody may ask.
+    if (!deps.limiter.hit(`oauth:authorize:${clientIp(c, deps)}`, 60, HOUR).allowed) return waitPage(c, locale);
     const id = randomToken(24);
     const now = deps.clock.now();
     deps.db.run(
@@ -300,7 +306,7 @@ ${state.error ? `<p class="err">${esc(t(locale, "login.bad_code"))}</p>` : ""}
       redirectUri,
       q.state?.slice(0, 500) ?? null,
       q.code_challenge,
-      resource ?? mcpResourceUrl(deps),
+      mcpResourceUrl(deps),
       q.scope?.slice(0, 200) ?? null,
       iso(now),
       iso(addMs(now, REQUEST_TTL_MS)),
@@ -315,34 +321,53 @@ ${state.error ? `<p class="err">${esc(t(locale, "login.bad_code"))}</p>` : ""}
     const str = (k: string) => (typeof form[k] === "string" ? (form[k] as string).trim() : undefined);
     const locale = localeOf(c);
     const r = loadRequest(str("request"));
-    if (!r) return errorPage(c, locale, "");
-    if (!csrfOk(c, str("csrf"))) return errorPage(c, locale, r.client.name);
+    if (!r || !csrfOk(c, str("csrf"))) return errorPage(c, locale);
+    if (str("other")) {
+      // Somebody else is signed in here.
+      const tok = getCookie(c, SESSION_COOKIE);
+      const old = tok ? resolveSession(deps, tok, ["oauth_web"]) : null;
+      if (old) revokeSession(deps, old.sessionHash);
+      deleteCookie(c, SESSION_COOKIE, { secure: secureCookies, path: "/oauth" });
+      return loginPage(c, r, locale);
+    }
     const raw = str("target") ?? "";
-    const phoneLogin = !raw.includes("@");
+    const methods = loginMethods(deps);
+    const phoneLogin = methods.includes("phone_sms") && (!raw.includes("@") || !methods.includes("email_link"));
+    const by = phoneLogin ? "phone" : "email";
+    const sent = codesInLog(deps).includes(phoneLogin ? "phone_sms" : "email_link") ? "log" : "message";
     let target: string;
     try {
       target = phoneLogin ? normalizePhone(raw, deps.config.region) : normalizeEmail(raw);
-      if (!loginMethods(deps).includes(phoneLogin ? "phone_sms" : "email_link")) throw new Error("method");
-      deps.limiter.enforce(`oauth:login:${clientIp(c, deps)}`, 30, HOUR);
     } catch {
-      return loginPage(c, r, locale, { target: raw, error: true });
+      return loginPage(c, r, locale, { target: raw, trouble: by });
     }
-    const code = str("code");
-    if (!code) {
+    const code = str("again") ? undefined : str("code");
+    const allowed = (key: string, times: number, ms: number) => {
       try {
-        deps.limiter.enforce(`auth:start:to:${tokenHash(target)}`, 5, 15 * MINUTE);
+        deps.limiter.enforce(key, times, ms);
+        return true;
       } catch {
-        return loginPage(c, r, locale, { target: raw, error: true });
+        return false;
       }
-      const otp = issueCode(deps, "login", target, { locale });
-      if (phoneLogin) await deps.sms.send({ to: target, text: t(locale, "login.sms", { code: otp }), meta: { code: otp } });
-      else await deps.mailer.send({ to: target, subject: t(locale, "login.subject"), text: t(locale, "login.body", { code: otp }), meta: { code: otp } });
-      return loginPage(c, r, locale, { target: raw, sent: true });
+    };
+    if (!allowed(`oauth:login:${clientIp(c, deps)}`, 30, HOUR)) return loginPage(c, r, locale, { target: raw, ...(code ? { sent } : {}), trouble: "wait" });
+    if (!code) {
+      // An empty code, where one was asked for: nothing to send once more.
+      if (form.code !== undefined && !str("again")) return loginPage(c, r, locale, { target: raw, sent, trouble: "code" });
+      if (!allowed(`auth:start:to:${tokenHash(target)}`, 5, 15 * MINUTE)) return loginPage(c, r, locale, { target: raw, ...(str("again") ? { sent } : {}), trouble: "wait" });
+      try {
+        await sendLoginCode(deps, phoneLogin ? { phone: target } : { email: target }, locale, clientIp(c, deps));
+      } catch (err) {
+        if (err instanceof ApiFail && err.code === "rate_limited") return loginPage(c, r, locale, { target: raw, trouble: "wait" });
+        deps.log.error("sign-in code not sent", errorFields(err));
+        return loginPage(c, r, locale, { target: raw, ...(str("again") ? { sent } : {}), trouble: "failed" });
+      }
+      return loginPage(c, r, locale, { target: raw, sent });
     }
-    const check = checkCode(deps, "login", target, code);
-    if (!check.ok) return loginPage(c, r, locale, { target: raw, sent: true, error: true });
+    const check = checkCode(deps, "login", target, code, clientIp(c, deps));
+    if (!check.ok) return loginPage(c, r, locale, { target: raw, sent, trouble: check.reason === "wait" ? "wait" : "code" });
     const { account } = findOrCreateAccount(deps, phoneLogin ? { phone: target } : { email: target }, locale);
-    const s = createSession(deps, account, { name: `Web sign-in for ${r.client.name}`.slice(0, 80), platform: "web" }, "oauth_web");
+    const s = createSession(deps, account, { name: t(account.locale as Locale, "session.connect", { client: r.client.name }), platform: "web" }, "oauth_web");
     setCookie(c, SESSION_COOKIE, s.token, { httpOnly: true, secure: secureCookies, sameSite: "Lax", path: "/oauth", maxAge: 86_400 });
     return c.redirect(`/oauth/authorize?request=${encodeURIComponent(r.req.id)}`, 303);
   });
@@ -352,9 +377,8 @@ ${state.error ? `<p class="err">${esc(t(locale, "login.bad_code"))}</p>` : ""}
     const str = (k: string) => (typeof form[k] === "string" ? (form[k] as string) : undefined);
     const locale = localeOf(c);
     const r = loadRequest(str("request"));
-    if (!r) return errorPage(c, locale, "");
     const account = webAccount(c);
-    if (!account || !csrfOk(c, str("csrf"))) return errorPage(c, locale, r.client.name);
+    if (!r || !account || !csrfOk(c, str("csrf"))) return errorPage(c, locale);
     deps.db.run("DELETE FROM oauth_requests WHERE id = ?", r.req.id); // single use
     if (str("decision") !== "allow") {
       return c.redirect(redirectWith(r.req.redirect_uri, { error: "access_denied", state: r.req.state, iss: issuer }), 303);
@@ -401,22 +425,24 @@ ${state.error ? `<p class="err">${esc(t(locale, "login.bad_code"))}</p>` : ""}
       r.req.scope,
       iso(addMs(now, CODE_TTL_MS)),
     );
+    const theirs = account.locale as Locale;
+    const date = grant.expiresAt ? deps.libs.i18n.formatDay(dayFor(deps, account.id, grant.expiresAt), theirs) : "";
     notify(deps, account.id, {
       kind: "ai_connected",
-      title: t(account.locale as Locale, "ai.connected.title", { client: client.name }),
-      body: t(account.locale as Locale, "ai.connected.body", { client: client.name, until: grant.expiresAt?.slice(0, 10) ?? t(account.locale as Locale, "consent.duration.forever") }),
-      link: "/settings/ai",
+      title: t(theirs, "ai.connected.title", { client: client.name }),
+      body: t(theirs, "ai.connected.body", { client: client.name, duration, date }),
+      link: appLink.ai,
     });
     return c.redirect(redirectWith(r.req.redirect_uri, { code, state: r.req.state, iss: issuer }), 303);
   });
 
   // --- Token endpoint --------------------------------------------------------------------------
   app.post("/oauth/token", async (c) => {
-    let p: Record<string, string> = {};
+    const p: Record<string, string> = {};
     const ct = c.req.header("content-type") ?? "";
     try {
-      if (ct.includes("application/json")) p = (await c.req.json()) as Record<string, string>;
-      else for (const [k, v] of Object.entries(await c.req.parseBody())) if (typeof v === "string") p[k] = v;
+      const sent: unknown = ct.includes("application/json") ? await c.req.json() : await c.req.parseBody();
+      for (const [k, v] of Object.entries(sent as object)) if (typeof v === "string") p[k] = v;
     } catch {
       return oauthError(400, "invalid_request");
     }
@@ -426,17 +452,12 @@ ${state.error ? `<p class="err">${esc(t(locale, "login.bad_code"))}</p>` : ""}
       return oauthError(429, "slow_down");
     }
     // client authentication: none (public, PKCE) / client_secret_post / client_secret_basic
-    let clientId = p.client_id;
-    let clientSecret = p.client_secret;
-    const basic = /^Basic\s+(\S+)$/i.exec(c.req.header("authorization") ?? "");
-    if (basic) {
-      const [id, secret] = Buffer.from(basic[1]!, "base64").toString("utf8").split(":");
-      clientId = decodeURIComponent(id ?? "");
-      clientSecret = decodeURIComponent(secret ?? "");
+    const header = /^Basic\s+(\S+)$/i.exec(c.req.header("authorization") ?? "")?.[1];
+    const said = header ? basicAuth(header) : { id: p.client_id, secret: p.client_secret };
+    const client = said?.id ? deps.db.get<ClientRow>("SELECT * FROM oauth_clients WHERE id = ?", said.id) : undefined;
+    if (!client || (client.secret_hash && !(said?.secret && safeEqual(tokenHash(said.secret), client.secret_hash)))) {
+      return oauthError(401, "invalid_client", undefined, header ? { "www-authenticate": 'Basic realm="Freedomscan"' } : {});
     }
-    const client = clientId ? deps.db.get<ClientRow>("SELECT * FROM oauth_clients WHERE id = ?", clientId) : undefined;
-    if (!client) return oauthError(401, "invalid_client");
-    if (client.secret_hash && !(clientSecret && safeEqual(tokenHash(clientSecret), client.secret_hash))) return oauthError(401, "invalid_client");
 
     const now = deps.clock.now();
     const issue = (aiClientId: string, accountId: string, chainId: string, resource: string | null, scope: string | null) => {

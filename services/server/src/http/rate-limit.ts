@@ -24,6 +24,13 @@ export class RateLimiter {
     return { allowed, remaining: Math.max(0, limit - b.count), retryAfterSeconds: Math.ceil((b.resetAt - now) / 1000) };
   }
 
+  /** How many seconds until there are fewer than `limit` again; counts nothing. */
+  wait(key: string, limit: number): number {
+    const b = this.buckets.get(key);
+    const left = b ? b.resetAt - this.clock.now().getTime() : 0;
+    return b && b.count >= limit && left > 0 ? Math.ceil(left / 1000) : 0;
+  }
+
   /** Throws 429 `rate_limited` when over the limit. */
   enforce(key: string, limit: number, windowMs: number): void {
     const r = this.hit(key, limit, windowMs);
@@ -43,3 +50,4 @@ export class RateLimiter {
 
 export const MINUTE = 60_000;
 export const HOUR = 3_600_000;
+export const DAY = 24 * HOUR;

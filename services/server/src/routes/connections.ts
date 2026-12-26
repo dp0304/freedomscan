@@ -2,9 +2,8 @@ import type { Hono } from "hono";
 import { z } from "zod";
 import { FolderGrant, GrantDuration, PermissionLevel } from "@freedomscan/schema";
 import type { AppDeps } from "../context.ts";
-import { fail } from "../http/errors.ts";
 import { Id, idParam, jsonBody, query, requireAuth, type AppEnv } from "../http/util.ts";
-import { approveProposal, createMcpEndpoint, rejectProposal } from "../mcp/index.ts";
+import { approveProposal, createMcpEndpoint, proposalPreview, rejectProposal } from "../mcp/index.ts";
 import { listAiClients, listAudit, listProposals, revokeAiClient, revokeAllAiClients, saveGrant } from "../services/aiclients.ts";
 import { loadScope } from "../services/folders.ts";
 
@@ -40,13 +39,14 @@ export function connectionRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     const q = query(c, z.object({ status: z.enum(["pending", "approved", "rejected", "expired"]).optional() }));
     return c.json(listProposals(deps, c.var.auth.account.id, q.status));
   });
+  app.get("/v1/proposals/:id/preview", auth, async (c) => {
+    const bytes = await proposalPreview(deps, loadScope(deps, c.var.auth.account), idParam(c));
+    return c.body(bytes as Uint8Array<ArrayBuffer>, 200, { "content-type": "application/pdf", "cache-control": "no-store" });
+  });
   app.post("/v1/proposals/:id/approve", auth, async (c) => c.json(await approveProposal(deps, c.var.auth.account.id, idParam(c))));
   app.post("/v1/proposals/:id/reject", auth, (c) => c.json(rejectProposal(deps, c.var.auth.account.id, idParam(c))));
 
   // --- Remote MCP (Streamable HTTP, stateless; bearer = OAuth access token) ---------------------------
   const handler = createMcpEndpoint(deps);
-  app.all("/mcp", async (c) => {
-    if (!handler) throw fail.notImplemented("mcp", "The remote MCP endpoint is not available on this server yet.");
-    return handler(c.req.raw);
-  });
+  app.all("/mcp", (c) => handler(c.req.raw));
 }

@@ -9,6 +9,8 @@
     "dev": "tsx watch src/main.ts",
     "start": "node dist/main.js",
     "build": "node build.mjs",
+    "build:site": "node scripts/site.mjs",
+    "smoke": "node --no-warnings scripts/smoke.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --maxWorkers=2 --passWithNoTests"
   },
@@ -17,11 +19,12 @@
     "@freedomscan/core": "workspace:*",
     "@freedomscan/i18n": "workspace:*",
     "@freedomscan/mcp": "workspace:*",
+    "@freedomscan/ocr": "workspace:*",
     "@freedomscan/pdf": "workspace:*",
     "@freedomscan/regions": "workspace:*",
     "@freedomscan/schema": "workspace:*",
     "@freedomscan/sync": "workspace:*",
-    "@hono/node-server": "latest",
+    "@hono/node-server": "2.1.13",
     "hono": "5.0.4",
     "zod": "4.6.7"
   },

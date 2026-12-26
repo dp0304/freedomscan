@@ -1,15 +1,16 @@
-import { FAMILY_MAX_MEMBERS, type EmergencyAccess, type Family, type FamilyRole, type Locale } from "@freedomscan/schema";
+import { appLink, FAMILY_MAX_MEMBERS, type EmergencyAccess, type Family, type FamilyRole, type Locale } from "@freedomscan/schema";
 import type { AppDeps } from "../context.ts";
-import { parseJson, type AccountRow } from "../db/rows.ts";
+import { parseJson, type AccountRow, type FolderRow } from "../db/rows.ts";
 import { fail } from "../http/errors.ts";
 import { t } from "../i18n/messages.ts";
 import { safeEqual, tokenHash } from "../util/crypto.ts";
 import { newId, randomToken } from "../util/ids.ts";
-import { addDays, iso } from "../util/time.ts";
+import { addDays, iso, isoDate } from "../util/time.ts";
+import { dayFor } from "./days.ts";
 import { normalizeEmail, normalizePhone } from "./codes.ts";
-import { insertFolder, loadScope } from "./folders.ts";
-import { notify } from "./notifications.ts";
-import { familyMembership, limitsFor, loadAccount } from "./plans.ts";
+import { insertFolder, loadScope, type Scope } from "./folders.ts";
+import { notify, sendLater } from "./notifications.ts";
+import { familyMemberIds, familyMembership, limitsFor, loadAccount } from "./plans.ts";
 
 /**
  * Family (§8.16, App. G): up to 6 members, a shared family library, folders members share from their
@@ -56,6 +57,7 @@ export function familyView(deps: AppDeps, familyId: string, viewerId: string): F
   return {
     id: f.id,
     libraryId: f.library_id,
+    ownerAccountId: f.owner_account_id,
     members: members.map((m) => ({
       accountId: m.account_id,
       displayName: m.display_name,
@@ -111,7 +113,7 @@ export function createFamily(deps: AppDeps, a: AccountRow): FamilyView {
   return familyView(deps, familyId, a.id);
 }
 
-function capacity(deps: AppDeps, familyId: string, ownerId: string): number {
+function capacity(deps: AppDeps, ownerId: string): number {
   const owner = loadAccount(deps, ownerId)!;
   return Math.min(limitsFor(deps, owner).limits.members, FAMILY_MAX_MEMBERS);
 }
@@ -121,7 +123,7 @@ const memberCount = (deps: AppDeps, familyId: string) => deps.db.get<{ n: number
 export async function inviteMember(deps: AppDeps, a: AccountRow, emailOrPhone: string, role: FamilyRole): Promise<{ inviteUrl: string }> {
   const fam = requireFamily(deps, a);
   requireManager(fam.role);
-  if (memberCount(deps, fam.familyId) >= capacity(deps, fam.familyId, fam.ownerId)) throw fail.planLimit(`A family can have up to ${FAMILY_MAX_MEMBERS} members.`);
+  if (memberCount(deps, fam.familyId) >= capacity(deps, fam.ownerId)) throw fail.planLimit(`A family can have up to ${FAMILY_MAX_MEMBERS} members.`);
   const raw = emailOrPhone.trim();
   const isEmail = raw.includes("@");
   const target = isEmail ? normalizeEmail(raw) : normalizePhone(raw, deps.config.region);
@@ -138,14 +140,38 @@ export async function inviteMember(deps: AppDeps, a: AccountRow, emailOrPhone: s
     iso(now),
     iso(addDays(now, 7)),
   );
-  const inviteUrl = `${deps.config.appBaseUrl}/family/join?token=${token}`;
+  const inviteUrl = deps.config.appBaseUrl + appLink.familyInvite(token);
   const locale = a.locale as Locale;
-  if (isEmail) {
-    await deps.mailer.send({ to: target, subject: t(locale, "family.invite.subject", { inviter: a.display_name }), text: t(locale, "family.invite.body", { inviter: a.display_name, url: inviteUrl }) });
-  } else {
-    await deps.sms.send({ to: target, text: t(locale, "family.invite.sms", { inviter: a.display_name, url: inviteUrl }) });
-  }
+  // The invitation stands, whatever becomes of the message: the address is in the answer.
+  sendLater(deps, a.id, {
+    channel: isEmail ? "email" : "sms",
+    address: target,
+    subject: t(locale, "family.invite.subject", { inviter: a.display_name }),
+    text: t(locale, isEmail ? "family.invite.body" : "family.invite.sms", { inviter: a.display_name, url: inviteUrl }),
+    link: appLink.family,
+  });
   return { inviteUrl };
+}
+
+/** The others in the family hear of a new document in a folder they share: once a day for each folder and person, however many there are. */
+export function tellFamily(deps: AppDeps, scope: Scope, folder: FolderRow): void {
+  const { account, family } = scope;
+  if (!family || (folder.library_id !== family.libraryId && !scope.folders.get(folder.id)?.shared)) return;
+  const now = deps.clock.now();
+  for (const id of familyMemberIds(deps, family.familyId)) {
+    if (id === account.id) continue;
+    const locale = loadAccount(deps, id)!.locale as Locale;
+    const dedupeKey = `family:${folder.id}:${account.id}:${isoDate(now)}`;
+    const first = notify(deps, id, {
+      kind: "family_new_document",
+      title: t(locale, "family.new.title", { folder: folder.name }),
+      body: t(locale, "family.new.body", { name: account.display_name }),
+      link: appLink.folder(folder.id),
+      dedupeKey,
+    });
+    // Somebody who has looked already finds more there now.
+    if (!first) deps.db.run("UPDATE notifications SET read_at = NULL, created_at = ? WHERE account_id = ? AND dedupe_key = ? AND read_at IS NOT NULL", iso(now), id, dedupeKey);
+  }
 }
 
 export function joinFamily(deps: AppDeps, a: AccountRow, inviteToken: string): FamilyView {
@@ -161,7 +187,7 @@ export function joinFamily(deps: AppDeps, a: AccountRow, inviteToken: string): F
   if (familyMembership(deps, a.id)) throw fail.conflict("You are already in a family. Leave it first.");
   const f = deps.db.get<FamilyRow>("SELECT * FROM families WHERE id = ?", inv.family_id);
   if (!f) throw fail.gone("This family no longer exists.");
-  if (memberCount(deps, f.id) >= capacity(deps, f.id, f.owner_account_id)) throw fail.planLimit(`A family can have up to ${FAMILY_MAX_MEMBERS} members.`);
+  if (memberCount(deps, f.id) >= capacity(deps, f.owner_account_id)) throw fail.planLimit(`A family can have up to ${FAMILY_MAX_MEMBERS} members.`);
   const now = iso(deps.clock.now());
   deps.db.tx(() => {
     deps.db.run("UPDATE family_invites SET used_at = ?, used_by = ? WHERE id = ? AND used_at IS NULL", now, a.id, inv.id);
@@ -256,8 +282,8 @@ export function requestEmergencyAccess(deps: AppDeps, a: AccountRow, ownerAccoun
   notify(deps, owner.id, {
     kind: "emergency_access_requested",
     title: t(locale, "emergency.requested.title", { trustee: a.display_name }),
-    body: t(locale, "emergency.requested.body", { date: grantsAt.slice(0, 10) }),
-    link: "/family",
+    body: t(locale, "emergency.requested.body", { date: deps.libs.i18n.formatDay(dayFor(deps, owner.id, grantsAt), locale) }),
+    link: appLink.family,
     channels: ["push", "email", "sms", "in_app"],
   });
   return familyView(deps, fam.familyId, a.id);

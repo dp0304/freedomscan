@@ -22,6 +22,17 @@ export function planPrices(deps: AppDeps): PlanPrice[] {
   return deps.policy.plans;
 }
 
+/** Ways to sign in whose code is written to the log, for whoever runs the server, because nothing sends it. */
+export function codesInLog(deps: AppDeps): LoginMethod[] {
+  return loginMethods(deps).filter((m) => (m === "email_link" && deps.config.mail.transport === "console") || (m === "phone_sms" && deps.config.sms.transport === "console"));
+}
+
+/** Where the people behind this server say what they promise. What we promise counts for no other server. */
+export function legalLinks(deps: AppDeps): { privacyUrl: string | null; termsUrl: string | null } {
+  const ours = deps.config.selfHosted ? null : deps.policy.legal;
+  return { privacyUrl: deps.config.privacyUrl ?? ours?.privacyUrl ?? null, termsUrl: ours?.termsUrl ?? null };
+}
+
 export function systemRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
   app.get("/v1/health", (c) => c.json({ ok: true as const, region: deps.config.region, version: SERVER_VERSION }));
 
@@ -31,8 +42,10 @@ export function systemRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
       edition: deps.config.edition,
       selfHosted: deps.config.selfHosted,
       loginMethods: loginMethods(deps),
+      codesInLog: codesInLog(deps),
       storageKinds: deps.policy.storageKinds,
       plans: planPrices(deps),
+      ...legalLinks(deps),
     }),
   );
 }

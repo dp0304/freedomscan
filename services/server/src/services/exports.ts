@@ -1,76 +1,70 @@
-import type { DocumentMeta, Locale, StorageConnectRequest, StorageTarget } from "@freedomscan/schema";
+import type { DocumentMeta, StorageConnectRequest, StorageTarget } from "@freedomscan/schema";
 import type { AppDeps } from "../context.ts";
 import { parseJson, type DocumentRow } from "../db/rows.ts";
 import { fail } from "../http/errors.ts";
-import { t } from "../i18n/messages.ts";
 import { newId } from "../util/ids.ts";
 import { addDays, iso } from "../util/time.ts";
-import { currentMeta, getVersion } from "./documents.ts";
-import { signedTempUrl, tempBlobAlive } from "./files.ts";
-import { loadScope, type Scope } from "./folders.ts";
+import type { ZipFile } from "../util/zip-stream.ts";
+import { currentMeta, getVersion, signFileUrl } from "./documents.ts";
+import { loadScope } from "./folders.ts";
 import { loadAccount } from "./plans.ts";
 
 // ---------------------------------------------------------------------------------------------
 // "Export everything" (§8.9.7): ZIP with every PDF (document.json embedded), JSON + CSV index.
 // ---------------------------------------------------------------------------------------------
-export async function startExport(deps: AppDeps, scope: Scope): Promise<{ jobId: string }> {
-  if (!(await deps.libs.sync.available("createZip"))) throw fail.notImplemented("sync.createZip", "Export is not available on this server yet.");
-  const running = deps.db.get<{ id: string }>("SELECT id FROM exports WHERE account_id = ? AND status = 'pending'", scope.account.id);
-  if (running) return { jobId: running.id };
+/** The ZIP is made while it is downloaded, so there is nothing to wait for and nothing to keep. */
+export function startExport(deps: AppDeps, accountId: string): { jobId: string } {
   const id = newId();
   const now = deps.clock.now();
-  deps.db.run("INSERT INTO exports (id, account_id, status, created_at, expires_at) VALUES (?, ?, 'pending', ?, ?)", id, scope.account.id, iso(now), iso(addDays(now, 7)));
-  deps.background.run("export", () => buildExport(deps, scope.account.id, id));
+  deps.db.run("INSERT INTO exports (id, account_id, status, created_at, expires_at) VALUES (?, ?, 'ready', ?, ?)", id, accountId, iso(now), iso(addDays(now, 7)));
   return { jobId: id };
 }
 
-async function buildExport(deps: AppDeps, accountId: string, jobId: string): Promise<void> {
-  try {
-    const account = loadAccount(deps, accountId)!;
-    const scope = loadScope(deps, account);
-    const ids = [...scope.folders.keys()];
-    const docs = ids.length
-      ? deps.db.all<DocumentRow>(`SELECT * FROM documents WHERE trashed_at IS NULL AND folder_id IN (${ids.map(() => "?").join(", ")}) ORDER BY created_at`, ...ids)
-      : [];
-    const files: { path: string; bytes: Uint8Array }[] = [];
-    const metas: DocumentMeta[] = [];
-    const taken = new Set<string>();
-    for (const d of docs) {
-      const path = scope.folders.get(d.folder_id)!.path;
-      const meta = currentMeta(deps, d, path);
-      const bytes = await deps.blobs.get(getVersion(deps, d.id, d.current_version)!.blob_key);
-      if (!bytes) continue;
-      const base = `${path ? `${path}/` : ""}${deps.libs.core.sanitizeFileName(d.title, 120) || "document"}.pdf`;
-      const name = deps.libs.core.uniqueFileName(base, taken);
-      taken.add(name);
-      files.push({ path: `Freedomscan/${name}`, bytes });
-      metas.push(meta);
-    }
-    files.push({ path: "Freedomscan/index.json", bytes: new TextEncoder().encode(JSON.stringify(metas, null, 2)) });
-    files.push({ path: "Freedomscan/index.csv", bytes: new TextEncoder().encode(deps.libs.core.toCsvIndex(metas)) });
-    const zip = await deps.libs.sync.createZip(files);
-    const key = `tmp/export/${accountId}/${jobId}.zip`;
-    await deps.blobs.put(key, zip);
-    const expires = deps.db.get<{ expires_at: string }>("SELECT expires_at FROM exports WHERE id = ?", jobId)!.expires_at;
-    deps.db.run("INSERT INTO temp_blobs (key, account_id, expires_at, created_at) VALUES (?, ?, ?, ?)", key, accountId, expires, iso(deps.clock.now()));
-    deps.db.run("UPDATE exports SET status = 'ready', blob_key = ?, finished_at = ? WHERE id = ?", key, iso(deps.clock.now()), jobId);
-    if (account.email) {
-      const locale = account.locale as Locale;
-      await deps.mailer.send({ to: account.email, subject: t(locale, "export.ready.title"), text: t(locale, "export.ready.body") });
-    }
-  } catch (err) {
-    deps.db.run("UPDATE exports SET status = 'failed', error = ?, finished_at = ? WHERE id = ?", err instanceof Error ? err.name : "error", iso(deps.clock.now()), jobId);
-    throw err;
-  }
+export function exportStatus(deps: AppDeps, accountId: string, jobId: string): { status: "pending" | "ready" | "failed"; downloadUrl?: string } {
+  if (!deps.db.get("SELECT 1 AS x FROM exports WHERE id = ? AND account_id = ? AND expires_at > ?", jobId, accountId, iso(deps.clock.now()))) throw fail.notFound("Export");
+  return { status: "ready", downloadUrl: signFileUrl(deps, { k: "export", a: accountId }).url };
 }
 
-export function exportStatus(deps: AppDeps, accountId: string, jobId: string): { status: "pending" | "ready" | "failed"; downloadUrl?: string } {
-  const r = deps.db.get<{ status: "pending" | "ready" | "failed"; blob_key: string | null }>("SELECT status, blob_key FROM exports WHERE id = ? AND account_id = ?", jobId, accountId);
-  if (!r) throw fail.notFound("Export");
-  if (r.status === "ready" && r.blob_key && tempBlobAlive(deps, r.blob_key)) {
-    return { status: "ready", downloadUrl: signedTempUrl(deps, r.blob_key, "Freedomscan export.zip", "application/zip").url };
+/** Everything the account can see, one document at a time. */
+export async function* exportFiles(deps: AppDeps, accountId: string): AsyncGenerator<ZipFile> {
+  const account = loadAccount(deps, accountId);
+  if (!account) throw fail.notFound("Account");
+  const scope = loadScope(deps, account);
+  const ids = [...scope.folders.keys()];
+  const docs = ids.length
+    ? deps.db.all<DocumentRow>(`SELECT * FROM documents WHERE trashed_at IS NULL AND folder_id IN (${ids.map(() => "?").join(", ")}) ORDER BY created_at`, ...ids)
+    : [];
+  const metas: DocumentMeta[] = [];
+  const missing: string[] = [];
+  /** Names by folder, as a disk compares them. */
+  const taken = new Map<string, Set<string>>();
+  const same = (name: string) => name.normalize("NFC").toLowerCase();
+  for (const d of docs) {
+    const path = scope.folders.get(d.folder_id)!.path;
+    const names = taken.get(path) ?? new Set<string>();
+    taken.set(path, names);
+    const wanted = `${deps.libs.core.sanitizeFileName(d.title, 120) || "document"}.pdf`;
+    const own = names.has(same(wanted)) ? deps.libs.core.uniqueFileName(wanted, names) : wanted;
+    names.add(same(own));
+    const name = `${path ? `${path}/` : ""}${own}`;
+    const version = getVersion(deps, d.id, d.current_version);
+    const bytes = version && (await deps.blobs.get(version.blob_key));
+    if (!bytes) {
+      missing.push(name);
+      continue;
+    }
+    metas.push(currentMeta(deps, d, path));
+    yield { path: `Freedomscan/${name}`, bytes, modified: new Date(d.updated_at) };
   }
-  return { status: r.status === "ready" ? "failed" : r.status };
+  const modified = deps.clock.now();
+  const text = (name: string, content: string): ZipFile => ({ path: `Freedomscan/${name}`, bytes: new TextEncoder().encode(content), modified });
+  yield text("index.json", JSON.stringify(metas, null, 2));
+  yield text("index.csv", deps.libs.core.toCsvIndex(metas));
+  // Whoever takes everything along has to know when something is not in it.
+  if (missing.length) {
+    deps.log.error("export: files are missing from the storage", { count: missing.length });
+    yield text("MISSING.txt", missing.join("\n"));
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -124,11 +118,7 @@ export async function connectTarget(deps: AppDeps, accountId: string, body: Stor
   if (!deps.policy.storageKinds.includes(body.kind)) throw fail.validation("This storage is not available in this edition.");
   if (SERVER_SIDE.has(body.kind)) throw fail.validation("This storage is managed by the app, not the server.");
   const rootPath = (body.rootPath ?? "/Freedomscan").slice(0, 500);
-  const test = await deps.libs.sync.testConnection(body.kind, rootPath, body.credentials);
-  if (!test.ok) {
-    if (test.reason === "unavailable") throw fail.notImplemented(`sync.${body.kind}`, test.message);
-    throw fail.validation(test.message);
-  }
+  if (!(await deps.libs.sync.testConnection(body.kind, rootPath, body.credentials))) throw fail.validation("Could not connect with these credentials.");
   const id = newId();
   const now = iso(deps.clock.now());
   // Remote access is off by default (§8.9.5): credentials are only kept while it is on.

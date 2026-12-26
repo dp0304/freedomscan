@@ -1,13 +1,16 @@
 import type { Hono } from "hono";
 import { z } from "zod";
-import { InboxItem } from "@freedomscan/schema";
+import { InboxItem, LIMITS } from "@freedomscan/schema";
 import type { AppDeps } from "../context.ts";
 import { fail } from "../http/errors.ts";
-import { fileBytes, formFile, formText, readForm, uploadLimit } from "../http/multipart.ts";
+import { toldSize } from "../http/body.ts";
+import { formFile, formText, readForm, uploadSize } from "../http/multipart.ts";
+import { HOUR } from "../http/rate-limit.ts";
 import { clientIp, Id, idParam, jsonBody, requireAuth, type AppEnv } from "../http/util.ts";
 import { loadScope } from "../services/folders.ts";
 import {
   addSubmissionFile,
+  assertSubmissionOpen,
   createInboxLink,
   createSubmission,
   listInboxLinks,
@@ -26,11 +29,11 @@ export function inboxRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     const body = await jsonBody(
       c,
       z.object({
-        name: z.string().trim().min(1).max(200),
+        name: z.string().trim().min(1).max(LIMITS.requestName),
         items: z
-          .array(InboxItem.extend({ id: z.string().min(1).max(64), name: z.string().trim().min(1).max(200), description: z.string().max(1000).optional() }))
+          .array(InboxItem.extend({ id: z.string().min(1).max(64), name: z.string().trim().min(1).max(LIMITS.requestItemName), description: z.string().max(1000).optional() }))
           .min(1)
-          .max(30),
+          .max(LIMITS.requestItems),
         destinationFolderId: Id,
         expiresAt: z.iso.datetime({ offset: true }),
         maxSubmissions: z.int().min(1).max(10_000).nullable().optional(),
@@ -64,7 +67,7 @@ export function inboxRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     const body = await jsonBody(
       c,
       z.object({
-        senderName: z.string().trim().min(1).max(100),
+        senderName: z.string().trim().min(1).max(LIMITS.senderName),
         email: z.string().max(254).optional(),
         phone: z.string().max(32).optional(),
         verificationCode: z.string().max(12).optional(),
@@ -73,23 +76,20 @@ export function inboxRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     return c.json(createSubmission(deps, c.req.param("token"), body, clientIp(c, deps)));
   });
   /** (multipart) `file`, `itemId`; header `X-Upload-Token`. */
-  app.post("/v1/public/inbox/:token/submissions/:submissionId/files", uploadLimit(deps.config.inboxMaxFileBytes), async (c) => {
-    deps.limiter.enforce(`inbox:upload:${clientIp(c, deps)}`, 200, 60 * 60_000);
-    const form = await readForm(c);
-    const file = formFile(form, "file");
-    if (!file) throw fail.validation('The "file" part is required.');
-    const itemId = (await formText(form, "itemId", 100))?.trim();
-    if (!itemId) throw fail.validation('The "itemId" part is required.');
-    return c.json(
-      await addSubmissionFile(
-        deps,
-        c.req.param("token"),
-        idParam(c, "submissionId"),
-        c.req.header("x-upload-token"),
-        { name: file.name, bytes: await fileBytes(file, deps.config.inboxMaxFileBytes) },
-        itemId,
-      ),
-    );
+  app.post("/v1/public/inbox/:token/submissions/:submissionId/files", async (c) => {
+    const [ip, most] = [clientIp(c, deps), deps.config.inboxMaxFileBytes];
+    const session = [c.req.param("token"), idParam(c, "submissionId"), c.req.header("x-upload-token")] as const;
+    deps.limiter.enforce(`inbox:upload:${ip}`, 200, HOUR);
+    // Before anything of the file is read: did somebody ask for it?
+    assertSubmissionOpen(deps, ...session);
+    return deps.strangersRoom.within(ip, toldSize(c) ?? uploadSize(most), async () => {
+      const form = await readForm(c, most);
+      const file = formFile(form, most, "file");
+      if (!file) throw fail.validation('The "file" part is required.');
+      const itemId = formText(form, "itemId", 100)?.trim();
+      if (!itemId) throw fail.validation('The "itemId" part is required.');
+      return c.json(await addSubmissionFile(deps, ...session, file, itemId));
+    });
   });
   /** Header `X-Upload-Token` (the same token as for uploads). */
   app.post("/v1/public/inbox/:token/submissions/:submissionId/submit", async (c) => {

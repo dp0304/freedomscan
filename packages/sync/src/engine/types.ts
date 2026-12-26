@@ -60,7 +60,10 @@ export interface SyncEngineOptions {
   deviceName: string;
   locale?: Locale;
   now?: () => Date;
-  /** Reads the document id embedded in a PDF (inject @freedomscan/pdf readDocumentMeta). */
+  /**
+   * Reads the document id embedded in a PDF (inject @freedomscan/pdf readDocumentId). Null, or any error, means a
+   * file of somebody else. When the reader itself could not run, throw a SyncError: the file waits for the next pass.
+   */
   readDocumentId: (pdf: Uint8Array) => Promise<string | null>;
   /** Hash used to detect content changes (default SHA-256 via WebCrypto). */
   hash?: (bytes: Uint8Array) => Promise<string>;
@@ -89,4 +92,13 @@ export interface SyncOnceOptions {
    * files with the Google Picker ("加入文件庫", limited-scope drives §8.9.4) or to repair state.
    */
   fullRescan?: boolean;
+  /** Files done so far, for a progress bar. Called only while there is something to fetch or to send. */
+  onProgress?: (progress: SyncProgress) => void;
+}
+
+export interface SyncProgress {
+  /** "down": files that are new here; "up": documents that wait to be sent. */
+  direction: "down" | "up";
+  done: number;
+  total: number;
 }

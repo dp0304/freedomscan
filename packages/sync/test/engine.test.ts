@@ -4,10 +4,13 @@
  */
 import { SYSTEM_DIR_README } from "@freedomscan/schema";
 import { describe, expect, it } from "vitest";
+import { LIBRARY_GONE } from "../src/engine/engine.ts";
+import type { SyncProgress } from "../src/engine/types.ts";
 import { SyncError } from "../src/errors.ts";
+import type { LocalStore } from "../src/local-store.ts";
 import { MemoryProvider } from "../src/providers/memory.ts";
 import type { RemoteEntry, StorageProvider, WriteOptions } from "../src/types.ts";
-import { Clock, Device, fakePdf, pageHashes, text } from "./helpers.ts";
+import { Clock, Device, fakePdf, pageHashes, readDocumentId, text } from "./helpers.ts";
 
 const ROOT = "/Freedomscan";
 const remoteText = (p: MemoryProvider, path: string) => p.files()[`${ROOT}/${path}`];
@@ -168,10 +171,211 @@ describe("§8.9.3 renamed or moved in the drive → follow it (same document, no
   });
 });
 
+describe("the library's folder is not there: a disk that is not connected, a folder that was renamed or deleted", () => {
+  it.each([true, false])("nothing is deleted here and nothing is written there; when it is back, everything goes on (stable ids: %s)", async (stableIds) => {
+    const provider = new MemoryProvider({ stableIds });
+    const clock = new Clock();
+    const a = new Device(provider, clock);
+    await a.create("DOC1", "Inbox/a.pdf", "first");
+    await a.create("DOC2", "b.pdf", "second");
+    await a.sync();
+    await provider.move(ROOT, "/away");
+    await a.create("DOC3", "c.pdf", "third");
+
+    // In this run of the app, and after a new start, which knows nothing of what the drive listed before.
+    const later = new Device(provider, clock, "iPhone", { store: a.store });
+    for (const d of [a, later, later]) {
+      const report = await d.sync();
+      expect(report.state).toBe("failed");
+      expect(report.errors).toEqual([LIBRARY_GONE]);
+      expect(a.store.snapshot().filter((r) => r.trashedAt)).toEqual([]);
+      expect(Object.keys(provider.files()).some((p) => p.startsWith(ROOT))).toBe(false);
+    }
+
+    await provider.move("/away", ROOT);
+    const back = await new Device(provider, clock, "iPhone", { store: a.store }).sync();
+    expect(back).toMatchObject({ state: "synced", uploaded: 1, downloaded: 0, errors: [] });
+    expect(a.store.snapshot().filter((r) => !r.trashedAt).map((r) => r.documentId).sort()).toEqual(["DOC1", "DOC2", "DOC3"]);
+  });
+
+  it("the user emptied it by hand, and the app's own folder is still in it: that is meant", async () => {
+    const provider = new MemoryProvider({ stableIds: false });
+    const a = new Device(provider, new Clock());
+    await a.create("DOC1", "a.pdf", "first");
+    await a.create("DOC2", "b.pdf", "second");
+    await a.sync();
+    await provider.remove(`${ROOT}/a.pdf`);
+    await provider.remove(`${ROOT}/b.pdf`);
+
+    expect((await a.sync()).state).toBe("synced");
+    expect(a.store.snapshot().every((r) => r.trashedAt)).toBe(true);
+  });
+
+  it("only the app's own folder was deleted: it is made again", async () => {
+    const provider = new MemoryProvider({ stableIds: false });
+    const clock = new Clock();
+    const a = new Device(provider, clock);
+    await a.create("DOC1", "a.pdf", "first");
+    await a.sync();
+    await provider.remove(`${ROOT}/.freedomscan`);
+
+    expect((await new Device(provider, clock, "iPhone", { store: a.store }).sync()).state).toBe("synced");
+    expect(a.store.snapshot().some((r) => r.trashedAt)).toBe(false);
+    expect(remoteText(provider, ".freedomscan/README.txt")).toBeDefined();
+  });
+});
+
+describe("a drive or a phone that is wrong for a moment", () => {
+  it("a listing that leaves a file out: it is asked for once more before the document goes to the trash", async () => {
+    const provider = new MemoryProvider({ stableIds: false, changeFeed: "poll" });
+    const clock = new Clock();
+    const a = new Device(provider, clock);
+    await a.create("DOC1", "a.pdf", "first");
+    await a.create("DOC2", "b.pdf", "second");
+    await a.sync();
+    const changes = provider.changes.bind(provider);
+    provider.changes = async () => {
+      const all = await changes(null);
+      return { ...all, changes: all.changes.filter((c) => c.type !== "upsert" || c.entry.name !== "a.pdf") };
+    };
+    await a.sync();
+    expect(a.store.snapshot().filter((r) => r.trashedAt)).toEqual([]);
+
+    // It is the next listing that is right, and by then the file is really gone.
+    provider.changes = changes;
+    await provider.remove(`${ROOT}/a.pdf`);
+    await a.sync();
+    expect(a.store.snapshot().filter((r) => r.trashedAt).map((r) => r.documentId)).toEqual(["DOC1"]);
+  });
+
+  it("a phone whose clock is ten years ahead empties nobody's trash", async () => {
+    const clock = new Clock();
+    const provider = new MemoryProvider({ serverSideTrash: false, now: clock.now });
+    const a = new Device(provider, clock);
+    await a.create("DOC1", "a.pdf", "first");
+    await a.create("DOC2", "b.pdf", "second");
+    await a.sync();
+    const rec = (await a.record("DOC1"))!;
+    await a.store.put({ ...rec, trashedAt: clock.now().toISOString(), trashOrigin: "local" });
+    await a.sync();
+    const trashed = () => Object.keys(provider.files()).filter((p) => p.includes("/trash/"));
+    expect(trashed()).toHaveLength(1);
+
+    const ahead = new Clock(new Date("2036-12-21T10:00:00Z"));
+    const b = new Device(provider, ahead, "Pixel", { store: a.store });
+    expect((await b.sync()).state).toBe("synced");
+    expect(trashed()).toHaveLength(1);
+    expect(await a.content("DOC1")).toContain("first");
+
+    // Thirty days later for everybody.
+    clock.advanceDays(31);
+    await new Device(provider, clock, "iPhone", { store: a.store }).sync();
+    expect(trashed()).toEqual([]);
+    expect(await a.record("DOC1")).toBeNull();
+  });
+});
+
+describe("drives that know files only by their path: who is at a path is told by the file", () => {
+  const pathIds = () => new MemoryProvider({ stableIds: false });
+
+  it("two documents exchanged their names", async () => {
+    const provider = pathIds();
+    const a = new Device(provider, new Clock());
+    await a.create("DOC1", "one.pdf", "first");
+    await a.create("DOC2", "two.pdf", "second");
+    await a.sync();
+    await provider.move(`${ROOT}/one.pdf`, `${ROOT}/x.pdf`);
+    await provider.move(`${ROOT}/two.pdf`, `${ROOT}/one.pdf`);
+    await provider.move(`${ROOT}/x.pdf`, `${ROOT}/two.pdf`);
+
+    await a.sync();
+
+    expect(a.store.snapshot().map((r) => [r.documentId, r.path, r.versionNumber, r.trashedAt])).toEqual([
+      ["DOC2", "one.pdf", 1, undefined],
+      ["DOC1", "two.pdf", 1, undefined],
+    ]);
+    expect(await a.content("DOC1")).toContain("first");
+    expect(await a.content("DOC2")).toContain("second");
+    expect(Object.keys(provider.files()).filter((p) => p.endsWith(".pdf"))).toHaveLength(2);
+  });
+
+  it("deleted and scanned again under the same name: a new document, the old one is in the trash", async () => {
+    const provider = pathIds();
+    const [a, b] = [new Device(provider, new Clock()), new Device(provider, new Clock(), "Pixel")];
+    await a.create("DOC1", "lease.pdf", "blurred");
+    await a.sync();
+    await b.sync();
+    await a.store.put({ ...(await a.record("DOC1"))!, trashedAt: a.clock.now().toISOString(), trashOrigin: "local" });
+    await a.sync();
+    await a.create("DOC2", "lease.pdf", "sharp");
+    await a.sync();
+
+    await b.sync();
+
+    expect(await b.record("DOC1")).toMatchObject({ trashOrigin: "remote", versionNumber: 1 });
+    expect(await b.content("DOC1")).toContain("blurred");
+    expect(await b.record("DOC2")).toMatchObject({ path: "lease.pdf", syncState: "synced" });
+    expect(await b.content("DOC2")).toContain("sharp");
+  });
+
+  it("another document has the place, and this one was changed here: both stay", async () => {
+    const provider = pathIds();
+    const a = new Device(provider, new Clock());
+    await a.create("DOC1", "lease.pdf", "v1");
+    await a.sync();
+    await provider.write(`${ROOT}/lease.pdf`, fakePdf("DOC2", "somebody else's"));
+    await a.edit("DOC1", "v2 edited here");
+
+    await a.sync();
+    await a.sync();
+
+    expect((await a.record("DOC1"))!.trashedAt).toBeUndefined();
+    const texts = Object.entries(provider.files()).filter(([p]) => p.endsWith(".pdf") && !p.includes(".freedomscan"));
+    expect(texts.map(([, t]) => t).join()).toMatch(/somebody else's/);
+    expect(texts.map(([, t]) => t).join()).toMatch(/v2 edited here/);
+    expect(a.store.snapshot().filter((r) => !r.trashedAt)).toHaveLength(2);
+  });
+
+  it("a duplicate that is renamed stays the document it was", async () => {
+    const provider = pathIds();
+    const a = new Device(provider, new Clock());
+    await a.create("DOC1", "a.pdf", "v1");
+    await a.sync();
+    await provider.write(`${ROOT}/a copy.pdf`, fakePdf("DOC1", "v1"));
+    await a.sync();
+    const copy = a.store.snapshot().find((r) => r.path === "a copy.pdf")!;
+    await provider.move(`${ROOT}/a copy.pdf`, `${ROOT}/b.pdf`);
+
+    await a.sync();
+
+    expect(await a.record(copy.documentId)).toMatchObject({ path: "b.pdf", syncState: "synced" });
+    expect(a.store.snapshot()).toHaveLength(2);
+  });
+
+  it("trashed here, restored by another device: the same document is back", async () => {
+    const provider = pathIds();
+    const [a, b] = [new Device(provider, new Clock()), new Device(provider, new Clock(), "Pixel")];
+    await a.create("DOC1", "lease.pdf", "v1");
+    await a.sync();
+    await b.sync();
+    await a.store.put({ ...(await a.record("DOC1"))!, trashedAt: a.clock.now().toISOString(), trashOrigin: "local" });
+    await a.sync();
+    await b.sync();
+    const back = (await b.record("DOC1"))!;
+    delete back.trashedAt;
+    await b.store.put(back);
+    await b.sync();
+
+    await a.sync();
+
+    expect(a.store.snapshot().map((r) => [r.documentId, r.path, r.trashedAt])).toEqual([["DOC1", "lease.pdf", undefined]]);
+  });
+});
+
 describe("§8.9.3 deleted in the drive → trash for 30 days (§8.8.5)", () => {
   it("moves the document to the local trash, keeps the bytes, purges only after 30 days", async () => {
-    const provider = new MemoryProvider();
     const clock = new Clock();
+    const provider = new MemoryProvider({ now: clock.now });
     const a = new Device(provider, clock);
     await a.create("DOC1", "inbox/a.pdf", "v1");
     await a.sync();
@@ -212,6 +416,30 @@ describe("§8.9.3 deleted in the drive → trash for 30 days (§8.8.5)", () => {
     expect(rec.trashedAt).toBeUndefined();
     expect(rec.remoteTrashed).toBe(false);
     expect(a.events.some((e) => e.type === "downloaded" && e.detail === "restored")).toBe(true);
+  });
+
+  it("restored in the drive after it was deleted for good here: its file comes in again", async () => {
+    const provider = new MemoryProvider();
+    const a = new Device(provider, new Clock());
+    await a.create("DOC1", "inbox/a.pdf", "v1");
+    await a.sync();
+    const id = (await a.record("DOC1"))!.remoteId!;
+    await provider.remove(id);
+    await a.sync();
+    const readFile = a.store.readFile.bind(a.store);
+    let gone = true;
+    a.store.readFile = async (doc) => (gone ? null : readFile(doc));
+    const writeFile = a.store.writeFile.bind(a.store);
+    a.store.writeFile = async (doc, bytes) => {
+      gone = false;
+      return writeFile(doc, bytes);
+    };
+
+    provider.restore(id);
+    expect((await a.sync()).downloaded).toBe(1);
+
+    expect(await a.content("DOC1")).toContain("v1");
+    expect(await a.record("DOC1")).toMatchObject({ syncState: "synced", dirty: false, versionNumber: 1 });
   });
 
   it("deleted remotely while edited locally: the edit is uploaded again, nothing is lost", async () => {
@@ -289,6 +517,25 @@ describe("§8.9.3 user dropped new files into the folder → import", () => {
     expect(a.eventsOf("downloaded")).toEqual([
       { type: "downloaded", documentId: "01JFZ6Q8K3V5W7X9Y2Z4A6B8C0", path: "Tax/2026/w2.pdf" },
     ]);
+  });
+
+  it("a PDF that could not be looked at waits for the next pass instead of becoming a second document", async () => {
+    const provider = new MemoryProvider();
+    let awake = false;
+    const a = new Device(provider, new Clock(), "Android", {
+      readDocumentId: async (pdf) => {
+        if (!awake) throw new SyncError("server", "the reader is not running");
+        return readDocumentId(pdf);
+      },
+    });
+    await provider.write(`${ROOT}/Tax/2026/w2.pdf`, fakePdf("01JFZ6Q8K3V5W7X9Y2Z4A6B8C0", "w-2"));
+
+    await a.sync();
+    expect(a.store.snapshot()).toEqual([]);
+
+    awake = true;
+    await a.sync();
+    expect(a.store.snapshot().map((r) => r.documentId)).toEqual(["01JFZ6Q8K3V5W7X9Y2Z4A6B8C0"]);
   });
 
   it("a duplicated document in the drive becomes its own document (id derived identically on every device)", async () => {
@@ -638,6 +885,27 @@ describe("crash safety: idempotent re-runs (upload temp → verify → rename / 
   });
 });
 
+describe("a place that is taken by something without a record", () => {
+  it("a new file gets a free name beside it, here and in the drive", async () => {
+    const provider = new MemoryProvider();
+    const [a, b] = [new Device(provider, new Clock()), new Device(provider, new Clock(), "Pixel")];
+    await a.create("DOC1", "Home/scan.pdf", "from the other phone");
+    await a.sync();
+    // A scan of the same name is being saved on this one.
+    (b.store as LocalStore).taken = async (path, id) => path === "Home/scan.pdf" && id !== "DOC2";
+
+    await b.sync();
+
+    expect((await b.record("DOC1"))!.path).toBe("Home/scan (2).pdf");
+    expect(remoteText(provider, "Home/scan (2).pdf")).toContain("from the other phone");
+    await b.create("DOC2", "Home/scan.pdf", "from this one");
+    await b.sync();
+    expect(remoteText(provider, "Home/scan.pdf")).toContain("from this one");
+    await a.sync();
+    expect((await a.record("DOC1"))!.path).toBe("Home/scan (2).pdf");
+  });
+});
+
 describe("app-side trash, restore and moves", () => {
   it("trash in the app → provider trash; restore in the app → back in storage", async () => {
     const provider = new MemoryProvider();
@@ -661,8 +929,8 @@ describe("app-side trash, restore and moves", () => {
   });
 
   it("providers without a (30-day) trash: moves to .freedomscan/trash/<date>/ and purges after 30 days", async () => {
-    const provider = new MemoryProvider({ serverSideTrash: false });
     const clock = new Clock();
+    const provider = new MemoryProvider({ serverSideTrash: false, now: clock.now });
     const a = new Device(provider, clock);
     await a.create("DOC1", "Work/a.pdf", "v1");
     await a.sync();
@@ -759,6 +1027,31 @@ describe("limits and robustness", () => {
     const [r1, r2] = await Promise.all([a.sync(), a.sync()]);
     expect(r1).toBe(r2);
     expect(r1.uploaded).toBe(1);
+  });
+
+  it("tells how far it is: documents to send, then files to fetch on the next device", async () => {
+    const provider = new MemoryProvider();
+    const clock = new Clock();
+    const a = new Device(provider, clock);
+    for (const n of [1, 2, 3]) await a.create(`DOC${n}`, `inbox/${n}.pdf`, `page ${n}`);
+    const seen: string[] = [];
+    const onProgress = (p: SyncProgress) => void seen.push(`${p.direction} ${p.done}/${p.total}`);
+
+    await a.sync({ onProgress });
+    expect(seen).toEqual(["up 0/3", "up 1/3", "up 2/3", "up 3/3"]);
+    // Nothing to do: nothing to tell.
+    seen.length = 0;
+    await a.sync({ onProgress });
+    expect(seen).toEqual([]);
+
+    await provider.write(`${ROOT}/inbox/.DS_Store`, new Uint8Array([1]));
+    await new Device(provider, clock, "iPad").sync({
+      onProgress: (p) => {
+        onProgress(p);
+        throw new Error("the screen is gone");
+      },
+    });
+    expect(seen).toEqual(["down 0/3", "down 1/3", "down 2/3", "down 3/3"]);
   });
 
   it("a broken listener does not break sync", async () => {

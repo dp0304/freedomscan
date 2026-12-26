@@ -122,6 +122,23 @@ describe("WebDAV", () => {
     expect(isSyncError(await dav.move("/A/x.pdf", "/B/新.pdf").catch((e) => e), "conflict")).toBe(true);
   });
 
+  it("knows a missing network by what every fetch says, that of the phone app, too", async () => {
+    // Expo's: a plain Error, also for a request that took too long.
+    class FetchError extends Error {
+      constructor(message: string) {
+        super(`fetch failed: ${message}`);
+      }
+    }
+    const offline = [new TypeError("fetch failed"), new TypeError("Failed to fetch"), new TypeError("Network request failed"), new FetchError("Unable to resolve host \"dav.example\""), new FetchError("The operation was aborted.")];
+    for (const e of offline) {
+      const dav = new WebDavProvider({ url: BASE, username: "u", password: "p", ...fast, fetch: (() => Promise.reject(e)) as unknown as typeof fetch });
+      expect(isSyncError(await dav.read("/a.pdf").catch((x) => x), "offline"), String(e)).toBe(true);
+    }
+    // Something else that went wrong is not the network.
+    const dav = new WebDavProvider({ url: BASE, username: "u", password: "p", ...fast, fetch: (() => Promise.reject(new Error("out of memory"))) as unknown as typeof fetch });
+    expect(isSyncError(await dav.read("/a.pdf").catch((x) => x), "offline")).toBe(false);
+  });
+
   it("maps 401 → auth_expired, 507 → quota_exceeded, network failure → offline; GET reads bytes", async () => {
     let mode = 0;
     const { fetch } = mockFetch(() => {

@@ -6,7 +6,9 @@
  * - Persist records LOSSLESSLY, including the optional engine bookkeeping fields below (e.g. store
  *   the whole record as a JSON column). Dropping them makes the engine forget what it synced.
  * - `put` must be durable before it resolves (the engine journals before remote writes).
- * - `delete` removes the record AND its file bytes (used only to purge trash after 30 days).
+ * - `delete` removes the record AND the document's file bytes (used only to purge trash after 30 days). Another
+ *   document may have its old path by then: that file stays.
+ * - `writeFile` comes before the `put` that names the path, so the bytes have to wait under the id.
  */
 import type { SyncState } from "@freedomscan/schema";
 
@@ -38,6 +40,11 @@ export interface LocalDocRecord {
   // ---- Engine bookkeeping (optional; written by SyncEngine, persist as-is) -------------------
   /** Path on the remote at the last sync. Differs from `path` while a local move is pending. */
   remotePath?: string;
+  /**
+   * `path` at the last sync, for services that know documents by their titles (`ProviderCapabilities.titles`): what is
+   * "Receipt (2).pdf" here is one of two "Receipt.pdf" there. A local move is pending while `path` differs from this.
+   */
+  syncedPath?: string;
   /** Provider checksum (RemoteEntry.contentHash) at the last sync. */
   remoteHash?: string;
   /** Engine hash of the content both sides agreed on at the last sync (3-way merge base). */
@@ -68,6 +75,11 @@ export interface LocalStore {
   writeFile(documentId: string, bytes: Uint8Array): Promise<void>;
   getCursor(): Promise<string | null>;
   setCursor(cursor: string | null): Promise<void>;
+  /**
+   * Whether something without a record has this place: a document whose PDF is still being made, a file of another
+   * program. What comes in then gets a free name beside it. `documentId` does not stand in its own way.
+   */
+  taken?(path: string, documentId?: string): Promise<boolean>;
 }
 
 /** Plain-JSON deep copy; drops `undefined` fields (same as a JSON column would). */

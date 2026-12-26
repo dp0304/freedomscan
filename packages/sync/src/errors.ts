@@ -22,6 +22,8 @@ export interface SyncErrorOptions {
   cause?: unknown;
   /** Provider-specific error code, e.g. "storageQuotaExceeded", "path/insufficient_space", errno -10. */
   providerCode?: string;
+  /** What else the provider said about it, for the provider's own use. */
+  details?: unknown;
 }
 
 export class SyncError extends Error {
@@ -30,6 +32,7 @@ export class SyncError extends Error {
   readonly status?: number;
   readonly retryAfterMs?: number;
   readonly providerCode?: string;
+  readonly details?: unknown;
 
   constructor(code: SyncErrorCode, message: string, opts: SyncErrorOptions = {}) {
     super(message, opts.cause === undefined ? undefined : { cause: opts.cause });
@@ -37,6 +40,7 @@ export class SyncError extends Error {
     if (opts.status !== undefined) this.status = opts.status;
     if (opts.retryAfterMs !== undefined) this.retryAfterMs = opts.retryAfterMs;
     if (opts.providerCode !== undefined) this.providerCode = opts.providerCode;
+    if (opts.details !== undefined) this.details = opts.details;
   }
 }
 
@@ -79,11 +83,12 @@ export function codeForStatus(status: number): SyncErrorCode {
 const NETWORK_MESSAGE =
   /fetch failed|failed to fetch|network ?request failed|networkerror|load failed|econn|enotfound|eai_again|etimedout|socket|network is unreachable/i;
 
-/** True for the shapes a rejected `fetch` takes in browsers, React Native and Node (undici). */
+/** True for the shapes a rejected `fetch` takes in browsers, React Native, Expo and Node (undici). */
 export function isNetworkFailure(e: unknown): boolean {
   if (!(e instanceof Error)) return false;
   if (e.name === "AbortError" || e.name === "TimeoutError" || e.name === "NetworkError") return true;
-  return e.name === "TypeError" && NETWORK_MESSAGE.test(e.message);
+  // Expo's fetch, the one of the phone app, rejects with a plain Error; one that took too long says so in the same words.
+  return /^fetch failed\b/i.test(e.message) || (e.name === "TypeError" && NETWORK_MESSAGE.test(e.message));
 }
 
 /** Normalize anything thrown into a SyncError. A rejected fetch means offline. */

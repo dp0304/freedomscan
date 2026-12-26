@@ -61,6 +61,12 @@ export interface ProviderCapabilities {
   atomicWrites?: boolean;
   /** Paths compare case-insensitively (Dropbox, OneDrive). */
   caseInsensitive?: boolean;
+  /**
+   * The service has documents with titles, not files with names (Freedomscan Cloud): any number of them in a folder may
+   * be called the same, and `RemoteEntry.path` is what the title makes of it. The library here still needs a name for
+   * each ("Receipt (2).pdf"), and that number is no business of the service. `stat` takes an id there, too.
+   */
+  titles?: boolean;
   /** The service keeps document versions itself (Freedomscan Cloud); no `.freedomscan/versions/`. */
   serverSideVersions?: boolean;
   /** Algorithm of `RemoteEntry.contentHash`; lets the engine verify uploads and skip downloads. */
@@ -71,7 +77,7 @@ export interface WriteOptions {
   /** Only replace the file if its current etag matches (optimistic concurrency); else `conflict`. */
   ifMatch?: string;
   contentType?: string;
-  /** "*" = create only; fail with `conflict` when something already exists at the path. */
+  /** "*" = create only; fail with `conflict` when something already exists at the path (never with `titles`: it gets a place beside it). */
   ifNoneMatch?: "*";
   /** Provider id of the file being replaced, when known (lets id-based providers update in place). */
   id?: string;
@@ -95,6 +101,8 @@ export interface StorageProvider {
    * to `.freedomscan/trash/` and only purges after 30 days.
    */
   remove(idOrPath: string): Promise<void>;
+  /** Takes a file out of the provider trash again. Without it the engine uploads what was restored as a new file. */
+  untrash?(id: string): Promise<RemoteEntry>;
   changes(cursor: string | null): Promise<ChangeSet>;
   quota?(): Promise<{ usedBytes: number; totalBytes: number | null }>;
   /** Server-side copy; never overwrites. Used to archive versions without a download. */

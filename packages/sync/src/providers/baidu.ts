@@ -8,7 +8,8 @@
 import { SyncError, type SyncErrorCode } from "../errors.ts";
 import { HttpClient, type HttpOptions, formBody, query, toIso } from "../http.ts";
 import type { ChangeSet, ProviderCapabilities, RemoteEntry, StorageProvider, WriteOptions } from "../types.ts";
-import { md5Hex } from "../util/hash.ts";
+import { toHex } from "../util/bytes.ts";
+import { md5Digest } from "../util/hash.ts";
 import { buildMultipart } from "../util/multipart.ts";
 import { basename, dirname, joinPath, normalizePath, relativeTo } from "../util/paths.ts";
 import { BearerToken } from "./auth.ts";
@@ -235,7 +236,9 @@ export class BaiduNetdiskProvider implements StorageProvider {
     const target = this.abs(p);
     const blocks: Uint8Array[] = [];
     for (let i = 0; i < Math.max(bytes.length, 1); i += BAIDU_BLOCK) blocks.push(bytes.subarray(i, i + BAIDU_BLOCK));
-    const blockList = JSON.stringify(blocks.map((b) => md5Hex(b)));
+    const prints: string[] = [];
+    for (const b of blocks) prints.push(toHex(await md5Digest(b)));
+    const blockList = JSON.stringify(prints);
     const rtype = opts.ifNoneMatch === "*" ? 0 : 3; // 0 = fail if the name exists, 3 = overwrite
     const pre = await this.call<BaiduReply & { uploadid?: string; return_type?: number; block_list?: number[] }>(
       `${API}/file`,

@@ -1,6 +1,6 @@
 import type { Locale, SyncState } from "@freedomscan/schema";
 import { SyncEngine } from "../src/engine/engine.ts";
-import type { SyncEngineOptions, SyncEvent } from "../src/engine/types.ts";
+import type { SyncEngineOptions, SyncEvent, SyncOnceOptions } from "../src/engine/types.ts";
 import type { LocalDocRecord } from "../src/local-store.ts";
 import { MemoryLocalStore } from "../src/local-store.ts";
 import type { StorageProvider } from "../src/types.ts";
@@ -70,7 +70,7 @@ export class Device {
     this.engine.on((e) => this.events.push(e));
   }
 
-  sync(opts?: { fullRescan?: boolean }) {
+  sync(opts?: SyncOnceOptions) {
     return this.engine.syncOnce(opts);
   }
 

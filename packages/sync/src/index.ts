@@ -6,7 +6,7 @@
  *
  * Providers are fetch-based (inject `fetch` for tests) so they run in browsers, RN and Node.
  *
- * CONTRACT: the exported names and signatures below are relied on by other workstreams.
+ * The names exported here are what the other packages and the apps rely on: change one together with its users.
  */
 
 // Provider contract
@@ -69,13 +69,14 @@ export type { LibraryPaths } from "./layout.ts";
 // Sync engine (§8.9.3, §14.3)
 export { MemoryLocalStore, cloneRecord } from "./local-store.ts";
 export type { LocalDocRecord, LocalStore, PendingOp } from "./local-store.ts";
-export { SyncEngine, copyDocumentId } from "./engine/engine.ts";
+export { LIBRARY_GONE, SyncEngine, copyDocumentId } from "./engine/engine.ts";
 export type {
   CleanupSuggestion,
   SyncEngineOptions,
   SyncEvent,
   SyncEventType,
   SyncOnceOptions,
+  SyncProgress,
   SyncReport,
 } from "./engine/types.ts";
 export { defaultImportFilter, isJunkPath } from "./util/filters.ts";
@@ -102,12 +103,14 @@ export {
   dropboxContentHash,
   hmacSha256,
   md5,
+  md5Digest,
   md5Hex,
+  setNativeDigest,
   sha1,
   sha256,
   sha256Hex,
 } from "./util/hash.ts";
-export type { ContentHashAlgorithm } from "./util/hash.ts";
+export type { ContentHashAlgorithm, NativeDigest } from "./util/hash.ts";
 export { ulid } from "./util/ids.ts";
 export {
   basename,
@@ -116,6 +119,9 @@ export {
   joinPath,
   normalizePath,
   relativeTo,
+  sameTitle,
   sanitizeFileName,
   numberedName,
 } from "./util/paths.ts";
+export { utf8Decode, utf8Encode } from "./util/bytes.ts";
+export { buildMultipart } from "./util/multipart.ts";

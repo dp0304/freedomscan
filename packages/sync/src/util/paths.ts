@@ -7,6 +7,7 @@
  *   (matters for Korean Hangul and accented Latin names).
  */
 import { MAX_FILE_NAME_LENGTH } from "@freedomscan/schema";
+import { utf8Encode } from "./bytes.ts";
 
 export function normalizePath(path: string): string {
   const segs: string[] = [];
@@ -87,12 +88,26 @@ export function encodePath(path: string): string {
     .reduce((acc, s) => `${acc}/${s}`, "") || "/";
 }
 
-const FORBIDDEN = /[\\/:*?"<>|\u0000-\u001f\u007f]/g;
+/** Not in a file name, and nobody sees them in a title either. */
+const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+const RESERVED = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/i;
 
-/** Remove characters most file systems reject; collapse whitespace; never empty. */
-export function sanitizeFileName(name: string, fallback = "untitled"): string {
-  const cleaned = name.normalize("NFC").replace(FORBIDDEN, " ").replace(/\s+/g, " ").trim().replace(/^\.+$/, "");
-  return cleaned || fallback;
+/**
+ * What a document called `name` is called as a file: "Offer A/B: 5% off?" is "Offer A-B- 5% off". Never empty.
+ * The very rule by which the apps name their files (`sanitizeFileName` in `@freedomscan/core`): with another one
+ * a server and a phone would go on renaming each other's files.
+ */
+export function sanitizeFileName(name: string, fallback = "Untitled"): string {
+  const cleaned = name
+    .normalize("NFC")
+    .replace(/[\t\n\r\u000b\u000c\u0085\u2028\u2029]/g, " ")
+    .replace(HIDDEN, "")
+    .replace(/"/g, "'")
+    .replace(/[\\/:|]/g, "-")
+    .replace(/[*?<>]/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/^[.\s]+|[.\s]+$/g, "");
+  return RESERVED.test(cleaned.split(".")[0]!.trim()) ? cleaned.replace(/^[^.]*/, (base) => `${base}_`) : cleaned || fallback;
 }
 
 /** Truncate a name (by code points) so it fits MAX_FILE_NAME_LENGTH, keeping the extension. */
@@ -110,6 +125,20 @@ export function numberedName(name: string, n: number): string {
   if (n <= 1) return name;
   const ext = extname(name);
   return `${name.slice(0, name.length - ext.length)} (${n})${ext}`;
+}
+
+/** Shorter names than these no device has to cut (the apps: 240 bytes or 120 characters with number and ending). */
+const CUT = { chars: 100, bytes: 200 };
+
+/**
+ * Whether two names can be one title, as documents and their files have it. A device gives the second "Receipt" of a
+ * folder a number and cuts a name that its disk has no room for: neither is another title.
+ */
+export function sameTitle(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((t) => sanitizeFileName(t).replace(/ \(\d+\)$/, "")) as [string, string];
+  if (x === y) return true;
+  const [cut, whole] = x.length < y.length ? [x, y] : [y, x];
+  return whole.startsWith(cut) && (cut.length >= CUT.chars || utf8Encode(cut).length >= CUT.bytes);
 }
 
 const MIME: Record<string, string> = {

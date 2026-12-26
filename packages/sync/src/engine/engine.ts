@@ -46,7 +46,7 @@ import {
 } from "../util/paths.ts";
 import { walkTree } from "../providers/feeds.ts";
 import { defaultImportFilter, isJunkPath } from "../util/filters.ts";
-import type { CleanupSuggestion, SyncEngineOptions, SyncEvent, SyncOnceOptions, SyncReport } from "./types.ts";
+import type { CleanupSuggestion, SyncEngineOptions, SyncEvent, SyncOnceOptions, SyncProgress, SyncReport } from "./types.ts";
 
 type Rec = LocalDocRecord;
 /** Remote entry with its library-relative path. */
@@ -67,6 +67,11 @@ export function copyDocumentId(originalId: string, contentHash: string): string 
   return `${originalId.slice(0, 50)}-${tag}`;
 }
 
+const isCopyOf = (documentId: string, originalId: string) => documentId.startsWith(`${originalId.slice(0, 50)}-`);
+
+/** The drive answers, but the library is not on it any more. Nothing is taken for deleted then. */
+export const LIBRARY_GONE = "the library folder is gone";
+
 const hasRemoteIdentity = (r: Rec) => r.remoteId !== undefined || r.remotePath !== undefined;
 const hasRemote = (r: Rec) => !r.remoteTrashed && hasRemoteIdentity(r);
 const needsUpload = (r: Rec) => !r.trashedAt && (r.dirty || !hasRemote(r));
@@ -77,6 +82,7 @@ const relJoin = (dir: string, name: string) => toRelative(joinPath(dir, name));
 function clearRemote(r: Rec) {
   delete r.remoteId;
   delete r.remotePath;
+  delete r.syncedPath;
   delete r.etag;
   delete r.remoteHash;
   delete r.remoteTrashPath;
@@ -100,6 +106,8 @@ interface EngineConfig {
   newId: () => string;
   importFilter: (entry: RemoteEntry) => boolean;
   maxChangePages: number;
+  /** `.freedomscan/` is made there (`initLibrary`). */
+  ownFolder: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -212,6 +220,7 @@ export class SyncEngine {
       newId: opts.newDocumentId ?? (() => ulid()),
       importFilter: opts.importFilter ?? defaultImportFilter,
       maxChangePages: opts.maxChangePages ?? 200,
+      ownFolder: opts.initLibrary ?? true,
     };
     this.initLibraryEnabled = opts.initLibrary ?? true;
   }
@@ -270,29 +279,42 @@ export class SyncEngine {
     }
   };
 
+  /** `.freedomscan/` with its README. Services that keep versions themselves (Freedomscan Cloud) have none. */
+  private async makeLibrary(report: SyncReport): Promise<void> {
+    if (!this.initLibraryEnabled || this.libraryReady || this.cfg.caps.serverSideVersions) return;
+    try {
+      await initLibrary(this.cfg.provider, this.cfg.root, this.cfg.locale);
+      this.libraryReady = true;
+    } catch (e) {
+      // The README is a courtesy (§8.9.2): never let it block syncing documents.
+      const err = toSyncError(e);
+      if (FATAL_CODES.has(err.code)) throw err;
+      report.errors.push(`library README: ${err.message}`);
+      if (PERMANENT_CODES.has(err.code)) this.libraryReady = true;
+    }
+  }
+
   private async runPass(opts: SyncOnceOptions): Promise<SyncReport> {
     const report: SyncReport = { state: "syncing", events: [], uploaded: 0, downloaded: 0, conflicts: 0, errors: [] };
     const emit = (e: SyncEvent) => {
       report.events.push(e);
       this.emit(e);
     };
-    const pass = new SyncPass(this.cfg, report, emit);
-    try {
-      // Services that keep versions themselves (Freedomscan Cloud) have no `.freedomscan/` folder.
-      if (this.initLibraryEnabled && !this.libraryReady && !this.cfg.caps.serverSideVersions) {
-        try {
-          await initLibrary(this.cfg.provider, this.cfg.root, this.cfg.locale);
-          this.libraryReady = true;
-        } catch (e) {
-          // The README is a courtesy (§8.9.2): never let it block syncing documents.
-          const err = toSyncError(e);
-          if (FATAL_CODES.has(err.code)) throw err;
-          report.errors.push(`library README: ${err.message}`);
-          if (PERMANENT_CODES.has(err.code)) this.libraryReady = true;
-        }
+    const progress = (p: SyncProgress) => {
+      try {
+        opts.onProgress?.(p);
+      } catch {
+        /* like a broken listener */
       }
+    };
+    const pass = new SyncPass(this.cfg, report, emit, progress);
+    try {
       await pass.load();
+      // Where a library was before, its folder is looked at first: none is made in the place of one that is missing.
+      const known = pass.knowsRemote();
+      if (!known) await this.makeLibrary(report);
       await pass.pull(opts.fullRescan === true);
+      if (known) await this.makeLibrary(report);
       await pass.push();
       const now = this.cfg.now().getTime();
       const sweep = now - this.lastSweep >= SWEEP_INTERVAL_MS;
@@ -326,6 +348,8 @@ export class SyncEngine {
 class SyncPass {
   private idx: RecordIndex;
   private readonly vanished = new Map<string, Rec>();
+  /** Downloaded, and looked at once more in the same pass (by remote id). */
+  private readonly fetched = new Map<string, Fetched>();
   private readonly touched = new Set<string>();
   private readonly skipArchive = new Set<string>();
   private readonly retentionQueue = new Set<string>();
@@ -338,6 +362,7 @@ class SyncPass {
     private readonly c: EngineConfig,
     private readonly report: SyncReport,
     private readonly emit: (e: SyncEvent) => void,
+    private readonly progress: (p: SyncProgress) => void = () => undefined,
   ) {
     this.idx = new RecordIndex(c.caps.caseInsensitive === true, c.caps.stableIds);
   }
@@ -370,9 +395,15 @@ class SyncPass {
     for (const r of await this.c.local.all()) {
       r.path = toRelative(r.path);
       if (r.remotePath !== undefined) r.remotePath = toRelative(r.remotePath);
+      if (r.syncedPath !== undefined) r.syncedPath = toRelative(r.syncedPath);
       this.idx.set(r);
     }
     this.loaded = true;
+  }
+
+  /** Documents were synced with this place before. */
+  knowsRemote(): boolean {
+    return this.idx.all().some((r) => !r.trashedAt && hasRemote(r));
   }
 
   pendingCount(): number {
@@ -442,13 +473,20 @@ class SyncPass {
     try {
       const id = await this.c.readDocumentId(bytes);
       return typeof id === "string" && id.length > 0 && id.length <= 64 ? id : null;
-    } catch {
+    } catch (e) {
+      // The reader itself could not run: taking the file for a foreign one would make a second document of it.
+      if (isSyncError(e)) throw e;
       return null; // not a Freedomscan PDF (or unreadable) — treat as a foreign file
     }
   }
 
   /** Download + verify (size, provider checksum) + hash. Never returns truncated bytes. */
   private async download(e: Up): Promise<Fetched> {
+    const had = this.fetched.get(e.id);
+    if (had) {
+      this.fetched.delete(e.id);
+      return had;
+    }
     const bytes = await this.c.provider.read(e.id);
     if (e.size > 0 && bytes.length !== e.size) {
       throw new SyncError("server", `incomplete download of ${e.rel}: ${bytes.length} of ${e.size} bytes`);
@@ -470,23 +508,58 @@ class SyncPass {
     }
   }
 
-  /** First free library-relative path ("name.pdf", "name (2).pdf", …), checking local and optionally remote. */
-  private async uniqueRel(rel: string, remoteCheck: boolean, self?: Rec): Promise<string> {
+  /** Whether nothing else has this place here. */
+  private async isFree(rel: string, documentId?: string): Promise<boolean> {
+    const holder = this.idx.byLocalPath(rel);
+    return (!holder || holder.documentId === documentId) && !(await this.c.local.taken?.(rel, documentId));
+  }
+
+  /** `rel` itself when it is free here (`remoteCheck`: and there), otherwise the first free "name (2)". */
+  private async uniqueRel(rel: string, remoteCheck: boolean, documentId?: string): Promise<string> {
     const dir = relDir(rel);
     const name = basename(`/${rel}`);
     for (let n = 1; n < 10_000; n++) {
       const cand = relJoin(dir, numberedName(name, n));
-      const holder = this.idx.byLocalPath(cand);
-      if (holder && holder !== self) continue;
-      if (remoteCheck && (await this.c.provider.stat(this.abs(cand)))) continue;
+      if (!(await this.isFree(cand, documentId))) continue;
+      if (remoteCheck && !this.c.caps.titles && (await this.c.provider.stat(this.abs(cand)))) continue;
       return cand;
     }
     throw new SyncError("conflict", `no free file name for ${rel}`);
   }
 
+  /**
+   * The place here of a document that has moved to `there`. Where several may have one name, each still needs its own
+   * here; and when only the folder is another one, the file keeps the name it had.
+   */
+  private async placeOf(rec: Rec, there: string): Promise<string> {
+    if (!this.c.caps.titles) return there;
+    if (rec.syncedPath !== undefined && rec.remotePath !== undefined && basename(`/${rec.remotePath}`) === basename(`/${there}`)) {
+      const kept = relJoin(relDir(there), basename(`/${rec.syncedPath}`));
+      if (await this.isFree(kept, rec.documentId)) return kept;
+    }
+    return this.uniqueRel(there, false, rec.documentId);
+  }
+
+  /** Both sides have it in the place that they want: `there`, and here where the record says. */
+  private inPlace(rec: Rec, there: string) {
+    rec.remotePath = there;
+    if (this.c.caps.titles) rec.syncedPath = rec.path;
+  }
+
+  /** It lies there now, and nothing was moved here for that: a difference is one that the push takes there. */
+  private liesAt(rec: Rec, there: string) {
+    if (this.c.caps.titles && rec.remotePath !== there) rec.syncedPath = there;
+    rec.remotePath = there;
+  }
+
+  /** The remote copy as it is now, by its id where a name does not tell which one it is. */
+  private current(rec: Rec): Promise<RemoteEntry | null> {
+    return this.c.provider.stat(this.c.caps.titles && rec.remoteId !== undefined ? rec.remoteId : this.abs(rec.remotePath ?? rec.path));
+  }
+
   private adopt(rec: Rec, e: Up, hash: string, size: number) {
     rec.remoteId = e.id;
-    rec.remotePath = e.rel;
+    if (rec.remotePath !== e.rel) this.inPlace(rec, e.rel);
     if (e.etag !== undefined) rec.etag = e.etag;
     if (e.contentHash !== undefined) rec.remoteHash = e.contentHash;
     rec.baseHash = hash;
@@ -554,7 +627,11 @@ class SyncPass {
       if (rec) {
         this.vanished.delete(rec.documentId);
         this.touched.add(rec.documentId);
-        await this.guard(rec, e.rel, "pull", () => this.applyKnown(rec, e));
+        await this.guard(rec, e.rel, "pull", async () => {
+          if ((await this.applyKnown(rec, e)) !== "another") return;
+          this.vanished.set(rec.documentId, rec);
+          unknown.push(e);
+        });
       } else unknown.push(e);
     }
 
@@ -570,11 +647,44 @@ class SyncPass {
 
     // 4. New paths: renamed/moved documents (path-id providers), replaced files, or new files.
     unknown.sort((a, b) => a.rel.localeCompare(b.rel));
-    for (const e of unknown) await this.guard(undefined, e.rel, "pull", () => this.applyUnknown(e));
+    const total = unknown.filter((e) => this.importable(e)).length;
+    let done = 0;
+    if (total) this.progress({ direction: "down", done, total });
+    for (const e of unknown) {
+      await this.guard(undefined, e.rel, "pull", () => this.applyUnknown(e));
+      if (this.importable(e)) this.progress({ direction: "down", done: ++done, total });
+    }
 
     // 5. Still vanished → the remote copy was deleted: local trash (30 days), never a purge.
-    for (const rec of [...this.vanished.values()]) await this.guard(rec, rec.path, "pull", () => this.applyVanished(rec));
+    if (this.vanished.size > 0 && (await this.libraryGone())) throw new SyncError("not_found", LIBRARY_GONE);
+    for (const rec of [...this.vanished.values()]) {
+      await this.guard(rec, rec.path, "pull", async () => {
+        if ((full || this.c.caps.changeFeed === "poll") && (await this.stillThere(rec))) this.pullTransientFailures++;
+        else await this.applyVanished(rec);
+      });
+    }
     this.vanished.clear();
+  }
+
+  /**
+   * Not one document is left on the drive, and our own folder isn't there either: a disk that is not connected, a
+   * folder that was renamed, an account that starts anew. Nobody deletes a library that way.
+   */
+  private async libraryGone(): Promise<boolean> {
+    if (this.c.caps.serverSideVersions) return false; // no folder of ours there
+    if (this.idx.all().some((r) => !r.trashedAt && hasRemote(r) && !this.vanished.has(r.documentId))) return false;
+    return (await this.c.provider.stat(this.c.ownFolder ? this.c.paths.readme : this.c.root)) === null;
+  }
+
+  /**
+   * A listing can be incomplete, and then it says the same as a deletion. What it leaves out is asked for once more;
+   * when it is there after all, the next pass lists again.
+   */
+  private async stillThere(rec: Rec): Promise<boolean> {
+    // Another document has its place by now.
+    if (rec.remotePath === undefined || (!this.c.caps.titles && (this.idx.byRemotePath(rec.remotePath) ?? rec) !== rec)) return false;
+    const cur = await this.current(rec);
+    return cur?.kind === "file" && (rec.remoteId === undefined || cur.id === rec.remoteId);
   }
 
   private async vanishRef(id: string | undefined, rel: string | undefined) {
@@ -619,39 +729,66 @@ class SyncPass {
     return false; // unknown → download and compare (safe)
   }
 
-  private async applyKnown(rec: Rec, e: Up, pre?: Fetched): Promise<void> {
+  /**
+   * With path ids a document is known by its place. Another one may have it by now: names were exchanged, or it was
+   * deleted and scanned again under the same name. The id in the file tells.
+   */
+  private async isAnother(rec: Rec, got: Fetched): Promise<boolean> {
+    if (this.c.caps.stableIds || !isPdfName(rec.path)) return false;
+    const now = await this.readDocId(got.bytes);
+    // A copy carries the id of its original until it is changed in the app.
+    if (now === null || now === rec.documentId || isCopyOf(rec.documentId, now)) return false;
+    const old = await this.c.local.readFile(rec.documentId);
+    const before = old && (await this.readDocId(old));
+    return before !== null && before !== now;
+  }
+
+  /** "another": this place belongs to another document now, `rec` was moved or deleted. Nothing was changed then. */
+  private async applyKnown(rec: Rec, e: Up, pre?: Fetched): Promise<"another" | void> {
     // Back from the trash?
     if (rec.trashedAt && !rec.remoteTrashed) {
       // Trashed in the app; the push step moves the remote copy to the trash (keeps it recoverable).
       rec.remoteId = e.id;
-      rec.remotePath = e.rel;
+      this.liesAt(rec, e.rel);
       await this.save(rec);
       return;
     }
+    const back = rec.remoteTrashed === true && rec.trashedAt !== undefined;
     if (rec.remoteTrashed) {
       // The remote copy was restored in the drive (or re-created with our id).
-      const wasTrashed = rec.trashedAt !== undefined;
       delete rec.trashedAt;
       delete rec.trashOrigin;
       delete rec.remoteTrashPath;
       rec.remoteTrashed = false;
-      if (wasTrashed) this.emit({ type: "downloaded", documentId: rec.documentId, path: e.rel, detail: "restored" });
+      if (back) this.emit({ type: "downloaded", documentId: rec.documentId, path: e.rel, detail: "restored" });
     }
 
     // Location: renamed or moved in the drive → follow it (§8.9.3). Remote location wins.
     const prevRemote = rec.remotePath;
     if (prevRemote !== e.rel) {
       const from = rec.path;
-      if (rec.path !== e.rel) {
-        rec.path = e.rel;
+      const to = await this.placeOf(rec, e.rel);
+      if (from !== to) {
+        rec.path = to;
         if (prevRemote !== undefined) {
-          const type = relDir(from) === relDir(e.rel) ? "renamed" : "moved";
-          this.emit({ type, documentId: rec.documentId, path: e.rel, fromPath: from, detail: from });
+          const type = relDir(from) === relDir(to) ? "renamed" : "moved";
+          this.emit({ type, documentId: rec.documentId, path: to, fromPath: from, detail: from });
         }
       }
-      rec.remotePath = e.rel;
+      this.inPlace(rec, e.rel);
     }
     rec.remoteId = e.id;
+
+    // Back, but deleted for good here: its file comes in again.
+    if (back && !(await this.c.local.readFile(rec.documentId))) {
+      const got = pre ?? (await this.download(e));
+      if (got.hash !== rec.contentHash) rec.versionNumber++;
+      await this.c.local.writeFile(rec.documentId, got.bytes);
+      this.adopt(rec, e, got.hash, got.bytes.length);
+      await this.save(rec);
+      this.report.downloaded++;
+      return;
+    }
 
     // Content.
     if (!pre && this.sameRemoteContent(rec, e)) {
@@ -671,6 +808,10 @@ class SyncPass {
       if (e.contentHash !== undefined) rec.remoteHash = e.contentHash;
       await this.save(rec);
       return;
+    }
+    if (!pre && (await this.isAnother(rec, got))) {
+      this.fetched.set(e.id, got);
+      return "another";
     }
     if (rec.dirty) return this.conflict(rec, e, got);
     return this.externalEdit(rec, e, got);
@@ -760,10 +901,14 @@ class SyncPass {
     }
   }
 
+  private importable(e: Up): boolean {
+    return !isJunkPath(e.path) && this.c.importFilter(e);
+  }
+
   private async applyUnknown(e: Up) {
     if (isJunkPath(e.path)) return;
     const atPath = this.idx.byLocalPath(e.rel);
-    const importable = this.c.importFilter(e);
+    const importable = this.importable(e);
     if (!importable && !atPath) return;
 
     const got = await this.download(e);
@@ -779,52 +924,42 @@ class SyncPass {
         }
         if (docId === atPath.documentId) {
           atPath.remoteId = e.id;
-          atPath.remotePath = e.rel;
+          this.inPlace(atPath, e.rel);
           atPath.dirty = true;
           return this.conflict(atPath, e, got);
         }
-        atPath.path = await this.uniqueRel(atPath.path, true, atPath); // different document: step aside
-        await this.save(atPath);
+        if (!this.c.caps.titles) {
+          atPath.path = await this.uniqueRel(atPath.path, true, atPath.documentId); // different document: step aside
+          await this.save(atPath);
+        }
       } else if (this.vanished.has(atPath.documentId)) {
         this.vanished.delete(atPath.documentId);
         if (docId === null || docId === atPath.documentId) {
           // Same file replaced under a new id (delete + create by an editor) → same document.
           atPath.remoteId = e.id;
-          return this.applyKnown(atPath, e, got);
+          await this.applyKnown(atPath, e, got);
+          return;
         }
         await this.applyVanished(atPath); // replaced by a different document
       }
     }
 
-    if (docId) {
-      const known = this.idx.get(docId);
-      if (known) {
-        const goneRemotely =
-          this.vanished.has(docId) ||
-          (known.remoteTrashed && known.trashOrigin === "remote") ||
-          (!hasRemote(known) && !known.trashedAt) ||
-          (await this.remoteGone(known));
-        if (goneRemotely) {
-          // Renamed/moved in the drive (path-id providers) or restored: same document, new place.
-          this.vanished.delete(docId);
-          known.remoteId = e.id;
-          if (known.remotePath === undefined) known.remotePath = known.path;
-          return this.applyKnown(known, e, got);
-        }
-        // The original still exists: this is a copy (duplicated in the drive, or a conflict copy
-        // made on another device) → its own document with an id every device derives the same way.
-        return this.importNew(e, got, copyDocumentId(docId, got.hash), "imported", `copy_of:${docId}`);
-      }
+    // Moved: the document of this id, or the one with these very bytes (a copy carries the id of its original).
+    const same = (r: Rec) => got.hash === r.contentHash || got.hash === r.baseHash;
+    const gone = (docId ? this.vanished.get(docId) : undefined) ?? [...this.vanished.values()].find(same);
+    if (gone) {
+      this.vanished.delete(gone.documentId);
+      return this.takeUp(gone, e, got);
+    }
+    const known = docId ? this.idx.get(docId) : undefined;
+    if (known) {
+      // Its remote copy is gone: renamed after the last listing, or back from the trash, whoever put it there.
+      if (known.remoteTrashed || (!hasRemote(known) && !known.trashedAt) || (await this.remoteGone(known))) return this.takeUp(known, e, got);
+      // The original still exists: this is a copy (duplicated in the drive, or a conflict copy
+      // made on another device) → its own document with an id every device derives the same way.
+      return this.importNew(e, got, copyDocumentId(known.documentId, got.hash), "imported", `copy_of:${known.documentId}`);
     }
 
-    // Files without an embedded id: content match against what just vanished (a move).
-    for (const rec of this.vanished.values()) {
-      if (got.hash === rec.contentHash || got.hash === rec.baseHash) {
-        this.vanished.delete(rec.documentId);
-        rec.remoteId = e.id;
-        return this.applyKnown(rec, e, got);
-      }
-    }
     if (!this.c.caps.stableIds) {
       for (const rec of this.idx.all()) {
         if (rec.contentHash !== got.hash || !hasRemote(rec) || this.touched.has(rec.documentId)) continue;
@@ -837,6 +972,13 @@ class SyncPass {
     if (!importable) return;
     if (docId) return this.importNew(e, got, docId, "downloaded"); // from another device
     return this.importNew(e, got, null, "imported"); // dropped in by the user (§8.9.3)
+  }
+
+  /** The same document in a new place. */
+  private async takeUp(rec: Rec, e: Up, got: Fetched): Promise<void> {
+    rec.remoteId = e.id;
+    rec.remotePath ??= rec.path;
+    await this.applyKnown(rec, e, got);
   }
 
   /**
@@ -856,12 +998,13 @@ class SyncPass {
       if (existing.remoteId === e.id) return; // already known (re-delivered change)
       documentId = this.c.newId();
     }
-    const localPath = this.idx.byLocalPath(e.rel) ? await this.uniqueRel(e.rel, false) : e.rel;
+    const localPath = await this.uniqueRel(e.rel, false, documentId);
     const rec: Rec = {
       documentId,
       path: localPath,
       remoteId: e.id,
       remotePath: e.rel,
+      ...(this.c.caps.titles ? { syncedPath: localPath } : {}),
       contentHash: got.hash,
       baseHash: got.hash,
       versionNumber: 1,
@@ -884,6 +1027,9 @@ class SyncPass {
   // =========================================================================
   async push() {
     const done = new Set<string>();
+    const waiting = new Set(this.idx.all().filter(needsUpload).map((r) => r.documentId));
+    let sent = 0;
+    if (waiting.size) this.progress({ direction: "up", done: sent, total: waiting.size });
     for (let round = 0; round < 3; round++) {
       const recs = this.idx
         .all()
@@ -893,6 +1039,7 @@ class SyncPass {
       for (const rec of recs) {
         done.add(rec.documentId);
         await this.pushRecord(rec);
+        if (waiting.has(rec.documentId)) this.progress({ direction: "up", done: ++sent, total: waiting.size });
       }
     }
     if (this.quotaHit) await this.reportQuota();
@@ -915,7 +1062,7 @@ class SyncPass {
 
   private async pushOne(rec: Rec) {
     if (rec.remoteTrashed) await this.restoreRemote(rec);
-    if (hasRemote(rec) && rec.remotePath !== undefined && rec.path !== rec.remotePath) await this.moveRemote(rec);
+    if (hasRemote(rec) && rec.remotePath !== undefined && rec.path !== (rec.syncedPath ?? rec.remotePath)) await this.moveRemote(rec);
     if (needsUpload(rec)) await this.upload(rec);
   }
 
@@ -970,7 +1117,20 @@ class SyncPass {
         if (!isSyncError(e, "not_found") && !isSyncError(e, "conflict")) throw e;
       }
     }
-    // Provider trash cannot be restored generically → upload a fresh copy.
+    if (!rec.remoteTrashPath && rec.remoteId !== undefined && this.c.provider.untrash) {
+      try {
+        const back = await this.c.provider.untrash(rec.remoteId);
+        rec.remoteId = back.id;
+        this.liesAt(rec, this.rel(back.path) ?? rec.path);
+        rec.remoteTrashed = false;
+        delete rec.trashOrigin;
+        await this.save(rec);
+        return; // changed there before it was deleted: the change feed tells
+      } catch (e) {
+        if (!isSyncError(e, "not_found")) throw e;
+      }
+    }
+    // The provider can't say it, or has it no more → upload a fresh copy.
     clearRemote(rec);
     delete rec.trashOrigin;
     await this.save(rec);
@@ -990,12 +1150,12 @@ class SyncPass {
         return;
       }
       if (!isSyncError(e, "conflict")) throw e;
-      target = await this.uniqueRel(target, true, rec);
+      target = await this.uniqueRel(target, true, rec.documentId);
       moved = await this.c.provider.move(ref, this.abs(target));
       rec.path = target;
     }
     rec.remoteId = moved.id;
-    rec.remotePath = this.rel(moved.path) ?? target;
+    this.inPlace(rec, this.rel(moved.path) ?? target);
     if (moved.etag !== undefined) rec.etag = moved.etag;
     await this.save(rec);
   }
@@ -1047,7 +1207,7 @@ class SyncPass {
       }
     }
     // The remote changed since our last look (or we cannot write conditionally): inspect it first.
-    const cur = await this.c.provider.stat(target);
+    const cur = await this.current(rec);
     const curRel = cur ? this.rel(cur.path) : null;
     if (!cur || cur.kind !== "file" || curRel === null) {
       clearRemote(rec);
@@ -1056,7 +1216,12 @@ class SyncPass {
     }
     rec.remoteId = cur.id;
     if (rec.etag === undefined) delete rec.remoteHash; // force a content comparison below
-    await this.applyKnown(rec, { ...cur, rel: curRel }); // dirty → conflict copy of the remote version
+    // dirty → conflict copy of the remote version
+    if ((await this.applyKnown(rec, { ...cur, rel: curRel })) === "another") {
+      clearRemote(rec); // the next pull brings the other one in; this one needs a place of its own
+      await this.save(rec);
+      return this.uploadCreate(rec, bytes, hash);
+    }
     if (!rec.dirty) return null;
     return this.c.provider.write(this.abs(rec.remotePath ?? rec.path), bytes, opts());
   }
@@ -1107,7 +1272,7 @@ class SyncPass {
     if (!cur) return "retry";
     const curRel = this.rel(cur.path);
     if (cur.kind !== "file" || curRel === null) {
-      rec.path = await this.uniqueRel(rec.path, true, rec);
+      rec.path = await this.uniqueRel(rec.path, true, rec.documentId);
       await this.save(rec);
       return "renamed";
     }
@@ -1121,11 +1286,11 @@ class SyncPass {
     const docId = isPdfName(cur.name) ? await this.readDocId(got.bytes) : null;
     if (docId === rec.documentId) {
       rec.remoteId = cur.id;
-      rec.remotePath = curRel;
+      this.inPlace(rec, curRel);
       await this.conflict(rec, up, got); // keep the remote version as a conflict copy
       return "linked";
     }
-    rec.path = await this.uniqueRel(rec.path, true, rec); // a different document: never overwrite it
+    rec.path = await this.uniqueRel(rec.path, true, rec.documentId); // a different document: never overwrite it
     await this.save(rec);
     return "renamed";
   }
@@ -1133,7 +1298,7 @@ class SyncPass {
   private async commitUpload(rec: Rec, entry: RemoteEntry, hash: string, size: number) {
     const fresh = await this.c.local.get(rec.documentId); // the app may have changed it meanwhile
     rec.remoteId = entry.id;
-    rec.remotePath = this.rel(entry.path) ?? rec.path;
+    this.inPlace(rec, this.rel(entry.path) ?? rec.path);
     if (entry.etag !== undefined) rec.etag = entry.etag;
     else delete rec.etag;
     if (entry.contentHash !== undefined) rec.remoteHash = entry.contentHash;
@@ -1274,13 +1439,12 @@ class SyncPass {
   // =========================================================================
   async housekeeping(sweep: boolean) {
     for (const id of this.retentionQueue) await this.guard(undefined, `versions/${id}`, "housekeeping", () => this.enforceRetention(id));
-    const cutoff = this.c.now().getTime() - this.c.trashDays * DAY_MS;
     for (const rec of this.idx.all()) {
       if (!rec.trashedAt) continue;
-      const t = Date.parse(rec.trashedAt);
-      if (Number.isNaN(t) || t > cutoff) continue; // never before 30 days
       if (!rec.remoteTrashed && hasRemoteIdentity(rec)) continue; // remote copy not in the trash yet
+      const t = Date.parse(rec.trashedAt);
       await this.guard(undefined, rec.path, "housekeeping", async () => {
+        if (!(await this.isOver(t))) return; // never before 30 days
         if (rec.remoteTrashPath) {
           try {
             await this.c.provider.remove(rec.remoteId ?? rec.remoteTrashPath);
@@ -1293,9 +1457,28 @@ class SyncPass {
       });
     }
     if (sweep) {
-      await this.guard(undefined, ".freedomscan/trash", "housekeeping", () => this.sweepTrash(cutoff));
+      await this.guard(undefined, ".freedomscan/trash", "housekeeping", () => this.sweepTrash());
       await this.guard(undefined, ".freedomscan/tmp", "housekeeping", () => this.sweepTmp());
     }
+  }
+
+  /** The drive's own clock, asked at most once in a pass. */
+  private driveTime: Promise<number> | null = null;
+
+  /**
+   * The 30 days since `t` are over, by the clock of this device and by that of the drive. One that is years ahead
+   * would empty the trash for everybody.
+   */
+  private async isOver(t: number): Promise<boolean> {
+    const days = this.c.trashDays * DAY_MS;
+    if (Number.isNaN(t) || t > this.c.now().getTime() - days) return false;
+    if (this.c.caps.serverSideVersions) return true; // nothing of ours lies there
+    this.driveTime ??= (async () => {
+      const probe = joinPath(this.c.paths.tmp, "clock.txt");
+      await this.c.provider.write(probe, new Uint8Array([10]), { contentType: "text/plain" });
+      return Date.parse((await this.c.provider.stat(probe))?.modifiedAt ?? "");
+    })();
+    return t <= (await this.driveTime) - days;
   }
 
   private async enforceRetention(docId: string) {
@@ -1321,7 +1504,7 @@ class SyncPass {
   }
 
   /** `.freedomscan/trash/<YYYY-MM-DD>/` folders older than the retention → permanent delete. */
-  private async sweepTrash(cutoff: number) {
+  private async sweepTrash() {
     let days: RemoteEntry[];
     try {
       days = await this.c.provider.list(this.c.paths.trash);
@@ -1331,7 +1514,7 @@ class SyncPass {
     }
     for (const d of days) {
       const t = /^\d{4}-\d{2}-\d{2}$/.test(d.name) ? Date.parse(`${d.name}T23:59:59Z`) : Number.NaN;
-      if (Number.isNaN(t) || t > cutoff) continue;
+      if (!(await this.isOver(t))) continue;
       const referenced = this.idx.all().some((r) => r.remoteTrashPath && normalizePath(r.remoteTrashPath).startsWith(`${d.path}/`) && !r.trashedAt);
       if (referenced) continue;
       await this.c.provider.remove(d.id);

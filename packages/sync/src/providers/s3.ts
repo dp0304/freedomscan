@@ -8,7 +8,7 @@ import { SyncError, codeForStatus, isSyncError } from "../errors.ts";
 import { HttpClient, type HttpOptions } from "../http.ts";
 import type { ChangeSet, ProviderCapabilities, RemoteEntry, StorageProvider, WriteOptions } from "../types.ts";
 import { base64Encode } from "../util/bytes.ts";
-import { md5, sha256Hex } from "../util/hash.ts";
+import { md5Digest, sha256Hex } from "../util/hash.ts";
 import { basename, dirname, normalizePath, splitPath } from "../util/paths.ts";
 import { childElements, childText, parseXml } from "../util/xml.ts";
 import { PollFeed } from "./feeds.ts";
@@ -291,7 +291,7 @@ export class S3Provider implements StorageProvider {
     const key = this.keyOf(path);
     const headers: Record<string, string> = {
       "content-type": opts.contentType ?? "application/octet-stream",
-      "content-md5": base64Encode(md5(bytes)),
+      "content-md5": base64Encode(await md5Digest(bytes)),
     };
     if (opts.ifMatch !== undefined) headers["if-match"] = opts.ifMatch;
     if (opts.ifNoneMatch === "*") headers["if-none-match"] = "*";

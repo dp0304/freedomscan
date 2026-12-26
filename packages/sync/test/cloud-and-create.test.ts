@@ -54,16 +54,22 @@ describe("Freedomscan Cloud / self-hosted", () => {
     expect(body).toContain('name="file"; filename="保險.pdf"');
     expect(body).toContain('name="meta"');
     expect(body).toContain('{"title":"保險","folderId":"F1"}');
+    // It lies where somebody (or a filing rule of theirs) has put it: the rules of the server would move it a second time.
+    expect(body).toContain('name="applyRules"\r\n\r\nfalse');
     expect(e).toMatchObject({ id: "D2", path: "/住家/保險.pdf", etag: "1" });
-    expect(isSyncError(await cloud.write("/住家/租約.pdf", new Uint8Array(1), { ifNoneMatch: "*" }).catch((x) => x), "conflict")).toBe(true);
+    // A second one of the same title is no conflict: it is another document.
+    await cloud.write("/住家/租約.pdf", new Uint8Array(1), { ifNoneMatch: "*" });
+    expect(posted).toHaveLength(2);
     expect(isSyncError(await cloud.write("/.freedomscan/README.txt", new Uint8Array(1)).catch((x) => x), "unsupported")).toBe(true);
   });
 
   it("new versions go to /versions with If-Match; stale version → conflict", async () => {
     const { fetch, calls } = mockFetch((req) => {
       const u = new URL(req.url);
-      if (u.pathname === "/v1/documents/D1" && req.method === "GET") return json(200, doc("D1", "", "a", 3));
-      if (u.pathname === "/v1/documents/D1/versions") return json(201, doc("D1", "", "a", 4, { sizeBytes: 2 }));
+      if (u.pathname === "/v1/documents/D1/versions") {
+        if (req.headers["if-match"] !== '"3"') return json(409, { error: { code: "conflict", message: "newer version", details: { currentVersion: 3 } } });
+        return json(201, doc("D1", "", "a", 4, { sizeBytes: 717 })); // with the server's own data in it
+      }
       return json(404, { error: { code: "not_found", message: "?" } });
     });
     const cloud = new FreedomscanCloudProvider({ baseUrl: BASE, accessToken: "S", fetch, ...fast });
@@ -73,6 +79,89 @@ describe("Freedomscan Cloud / self-hosted", () => {
     expect(bodyText(post)).toContain('name="reason"\r\n\r\nsync');
     expect(e).toMatchObject({ id: "D1", etag: "4", size: 2 });
     expect(isSyncError(await cloud.write("/a.pdf", new Uint8Array(1), { ifMatch: "2", id: "D1" }).catch((x) => x), "conflict")).toBe(true);
+  });
+
+  it("a copy that still carries the id of its original gets one of its own; what lies in the trash comes back", async () => {
+    const posted: string[] = [];
+    let trashed = false;
+    const { fetch, calls } = mockFetch((req) => {
+      const u = new URL(req.url);
+      if (u.pathname === "/v1/folders") return json(200, [{ id: "F1", libraryId: "L", parentId: null, name: "住家", path: "住家", sensitive: false }]);
+      if (u.pathname === "/v1/documents" && req.method === "GET") return json(200, { items: [doc("D1", "住家", "租約", 3)], nextCursor: null });
+      if (u.pathname === "/v1/documents") {
+        const body = bodyText(req);
+        posted.push(/\{.*\}/.exec(body)![0]);
+        return body.includes('"copy":true') ? json(201, doc("D9", "住家", "租約 (2)", 1)) : json(409, { error: { code: "conflict", message: "known", details: { id: "D1", trashed } } });
+      }
+      if (u.pathname === "/v1/documents/D1/restore") return json(200, doc("D1", "住家", "租約", 3));
+      if (u.pathname === "/v1/documents/D1/versions") return json(201, doc("D1", "住家", "租約", 4));
+      return json(404, { error: { code: "not_found", message: "?" } });
+    });
+    const cloud = new FreedomscanCloudProvider({ baseUrl: BASE, accessToken: "S", fetch, ...fast });
+    expect(await cloud.write("/住家/租約 (2).pdf", new Uint8Array(3), { ifNoneMatch: "*" })).toMatchObject({ id: "D9", etag: "1", size: 3 });
+    expect(posted).toEqual(['{"title":"租約 (2)","folderId":"F1"}', '{"title":"租約 (2)","folderId":"F1","copy":true}']);
+    trashed = true;
+    expect(await cloud.write("/住家/租約 (3).pdf", new Uint8Array(3), { ifNoneMatch: "*" })).toMatchObject({ id: "D1", etag: "4" });
+    expect(calls.slice(-2).map((c) => new URL(c.url).pathname)).toEqual(["/v1/documents/D1/restore", "/v1/documents/D1/versions"]);
+  });
+
+  it("asks for nothing else when it sends many documents", async () => {
+    let made = 0;
+    const { fetch, calls } = mockFetch((req) => {
+      const u = new URL(req.url);
+      if (u.pathname === "/v1/folders") return json(200, [{ id: "F1", libraryId: "L", parentId: null, name: "住家", path: "住家", sensitive: false }]);
+      if (u.pathname === "/v1/documents" && req.method === "GET") return json(200, { items: [], nextCursor: null });
+      return json(201, doc(`N${++made}`, "住家", `scan ${made}`, 1));
+    });
+    const cloud = new FreedomscanCloudProvider({ baseUrl: BASE, accessToken: "S", fetch, ...fast });
+    for (let n = 1; n <= 20; n++) await cloud.write(`/住家/scan ${n}.pdf`, new Uint8Array(1), { ifNoneMatch: "*" });
+    expect(calls.filter((c) => c.method === "GET").map((c) => new URL(c.url).pathname)).toEqual(["/v1/folders"]);
+  });
+
+  it("keeps to folders it can write in, one's own before a family's of the same name", async () => {
+    const folder = (id: string, path: string, extra: object = {}) => ({ id, libraryId: "L", parentId: null, name: path.split("/").at(-1), path, sensitive: false, ...extra });
+    const folders = [folder("FAM", "Car", { shared: true }), folder("OWN", "Car"), folder("SEE", "Will", { shared: true, readOnly: true }), folder("DEEP", "Mei/School", { shared: true })];
+    const posted: string[] = [];
+    const { fetch } = mockFetch((req) => {
+      const u = new URL(req.url);
+      if (u.pathname === "/v1/folders" && req.method === "GET") return json(200, folders);
+      if (u.pathname === "/v1/folders") return json(409, { error: { code: "conflict", message: "taken" } });
+      if (u.pathname === "/v1/documents" && req.method === "GET") {
+        const at = u.searchParams.get("folderId");
+        return json(200, { items: at === "OWN" ? [doc("D1", "Car", "Papers", 1)] : at === "FAM" ? [doc("D2", "Car", "Insurance", 1)] : at ? [] : [doc("D3", "Will", "Last will", 1)], nextCursor: null });
+      }
+      posted.push(/"folderId":"(\w+)"/.exec(bodyText(req))![1]!);
+      return json(201, doc("N", "Car", "New", 1));
+    });
+    const cloud = new FreedomscanCloudProvider({ baseUrl: BASE, accessToken: "S", fetch, ...fast });
+    expect((await cloud.list("/")).map((e) => e.path)).toEqual(["/Car"]);
+    expect((await cloud.list("/Car")).map((e) => e.path)).toEqual(["/Car/Papers.pdf", "/Car/Insurance.pdf"]);
+    expect(isSyncError(await cloud.list("/Will").catch((x) => x), "not_found")).toBe(true);
+    // A folder somebody shares lies in one that is hidden; and "car" is there as "Car".
+    for (const p of ["/Car/New.pdf", "/Mei/School/New.pdf", "/car/New.pdf"]) await cloud.write(p, new Uint8Array(1), { ifNoneMatch: "*" });
+    expect(posted).toEqual(["OWN", "DEEP", "OWN"]);
+  });
+
+  it("moving keeps a title that no file could be called by", async () => {
+    const sent: unknown[] = [];
+    const { fetch } = mockFetch((req) => {
+      const u = new URL(req.url);
+      if (u.pathname === "/v1/folders") return json(200, [{ id: "F1", libraryId: "L", parentId: null, name: "Work", path: "Work", sensitive: false }]);
+      if (u.pathname === "/v1/documents") return json(200, { items: [], nextCursor: null });
+      if (req.method === "PATCH") sent.push(JSON.parse(bodyText(req)));
+      return json(200, doc("D1", "", "A/B: C", 3));
+    });
+    const cloud = new FreedomscanCloudProvider({ baseUrl: BASE, accessToken: "S", fetch, ...fast });
+    await cloud.move("D1", cloudDocPath("Work", "A/B: C"));
+    await cloud.move("D1", "/Work/New.pdf");
+    expect(sent).toEqual([{ folderId: "F1" }, { title: "New", folderId: "F1" }]);
+  });
+
+  it("fetches files under the address the server was reached at", async () => {
+    const { fetch, calls } = mockFetch((req) => (req.url.endsWith("/file") ? json(200, { url: "https://scan.example.com/v1/files/abc.def?x=1", expiresAt: "2026-12-21T11:00:00Z" }) : bytesRes("%PDF")));
+    const cloud = new FreedomscanCloudProvider({ baseUrl: "http://nas.local:8787/scan", accessToken: "S", fetch, ...fast });
+    expect(new TextDecoder().decode(await cloud.read("D1"))).toBe("%PDF");
+    expect(calls.at(-1)).toMatchObject({ url: "http://nas.local:8787/scan/v1/files/abc.def?x=1" });
   });
 
   it("change feed maps upsert/restore → upsert and trash/purge → delete; errors map from ApiError codes", async () => {

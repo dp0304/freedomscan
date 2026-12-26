@@ -2,9 +2,9 @@
  * Hashing for sync: SHA-256 (content identity, SigV4), HMAC-SHA256 (SigV4), SHA-1 (OneDrive/Aliyun
  * content hashes), MD5 (Baidu block lists, Google/S3 checksums) and Dropbox's content_hash.
  *
- * WebCrypto (`crypto.subtle`) is used when available; otherwise — e.g. Hermes on React Native
- * without a polyfill — compact pure-JS implementations take over. MD5 is always pure JS
- * (WebCrypto does not offer it).
+ * WebCrypto (`crypto.subtle`) is used when available, or what the app hands in (`setNativeDigest`:
+ * Hermes has no WebCrypto). Otherwise compact pure-JS implementations take over, as for MD5, which
+ * WebCrypto does not offer.
  */
 import { concatBytes, toArrayBuffer, toHex, utf8Encode } from "./bytes.ts";
 
@@ -20,6 +20,28 @@ function subtle(): Subtle | undefined {
 }
 
 const asBytes = (data: Uint8Array | string): Uint8Array => (typeof data === "string" ? utf8Encode(data) : data);
+
+export type NativeDigest = (algorithm: "SHA-256" | "SHA-1" | "MD5", data: Uint8Array) => Promise<Uint8Array>;
+
+let native: NativeDigest | null = null;
+/**
+ * The platform's own digests, for engines without WebCrypto. On Hermes the versions in JavaScript below manage
+ * about one megabyte a second and hold up the screen for as long; `null` takes them back.
+ */
+export function setNativeDigest(digest: NativeDigest | null): void {
+  native = digest;
+}
+
+/** The platform's digest, else WebCrypto's; null when there is neither, or it failed. */
+async function platformDigest(algorithm: "SHA-256" | "SHA-1" | "MD5", bytes: Uint8Array): Promise<Uint8Array | null> {
+  try {
+    if (native) return await native(algorithm, bytes);
+    const s = algorithm === "MD5" ? undefined : subtle();
+    return s ? new Uint8Array(await s.digest(algorithm, toArrayBuffer(bytes))) : null;
+  } catch {
+    return null;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Pure-JS cores
@@ -231,15 +253,7 @@ export function hmacSha256Sync(key: Uint8Array | string, data: Uint8Array | stri
 // ---------------------------------------------------------------------------
 export async function sha256(data: Uint8Array | string): Promise<Uint8Array> {
   const bytes = asBytes(data);
-  const s = subtle();
-  if (s) {
-    try {
-      return new Uint8Array(await s.digest("SHA-256", toArrayBuffer(bytes)));
-    } catch {
-      /* fall back */
-    }
-  }
-  return sha256Sync(bytes);
+  return (await platformDigest("SHA-256", bytes)) ?? sha256Sync(bytes);
 }
 
 export async function sha256Hex(data: Uint8Array | string): Promise<string> {
@@ -248,15 +262,13 @@ export async function sha256Hex(data: Uint8Array | string): Promise<string> {
 
 export async function sha1(data: Uint8Array | string): Promise<Uint8Array> {
   const bytes = asBytes(data);
-  const s = subtle();
-  if (s) {
-    try {
-      return new Uint8Array(await s.digest("SHA-1", toArrayBuffer(bytes)));
-    } catch {
-      /* fall back */
-    }
-  }
-  return sha1Sync(bytes);
+  return (await platformDigest("SHA-1", bytes)) ?? sha1Sync(bytes);
+}
+
+/** MD5 of whole files: `md5` is the same in plain JavaScript. */
+export async function md5Digest(data: Uint8Array | string): Promise<Uint8Array> {
+  const bytes = asBytes(data);
+  return (await platformDigest("MD5", bytes)) ?? md5(bytes);
 }
 
 export async function hmacSha256(key: Uint8Array | string, data: Uint8Array | string): Promise<Uint8Array> {
@@ -298,7 +310,7 @@ export async function dropboxContentHash(bytes: Uint8Array): Promise<string> {
 export async function computeContentHash(algorithm: ContentHashAlgorithm, bytes: Uint8Array): Promise<string> {
   switch (algorithm) {
     case "md5":
-      return `md5:${md5Hex(bytes)}`;
+      return `md5:${toHex(await md5Digest(bytes))}`;
     case "sha1":
       return `sha1:${toHex(await sha1(bytes))}`;
     case "sha256":

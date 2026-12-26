@@ -107,7 +107,7 @@ export class WebDavProvider implements StorageProvider {
   private readonly baseUrl: string;
   private readonly feed: PollFeed;
 
-  constructor(private readonly opts: WebDavOptions) {
+  constructor(opts: WebDavOptions) {
     if (!opts.url) throw new SyncError("invalid", "webdav: url is required");
     this.kind = opts.kind ?? "webdav";
     this.baseUrl = opts.url.replace(/\/+$/, "");

@@ -10,8 +10,9 @@ import type { PDFDocumentProxy } from "pdfjs-dist/types/src/display/api";
 import type { PdfBytes, RasterImage, Rasterizer } from "../types.ts";
 import { openWithPdfjs } from "../pdfjs.ts";
 import { PdfError, invalidArg } from "../errors.ts";
+import { leftOut } from "./left-out.ts";
 
-export { setPdfjs, type PdfjsConfig } from "../pdfjs.ts";
+export { openWithPdfjs, setPdfjs, type PdfjsConfig, type PdfjsModule } from "../pdfjs.ts";
 
 export interface PdfjsRasterizerOptions {
   /** Upper bound on rendered pixels per page; larger renders are scaled down (default 50 MP). */
@@ -59,7 +60,7 @@ export function createPdfjsRasterizer(opts: PdfjsRasterizerOptions = {}): PdfjsR
     async pageCount(pdf) {
       return (await open(pdf)).numPages;
     },
-    async renderPage(pdf, pageIndex, { dpi }): Promise<RasterImage> {
+    async renderPage(pdf, pageIndex, { dpi, whole }): Promise<RasterImage> {
       if (!(dpi > 0 && dpi <= 2400)) throw invalidArg("dpi must be between 1 and 2400");
       const doc = await open(pdf);
       if (!Number.isInteger(pageIndex) || pageIndex < 0 || pageIndex >= doc.numPages) {
@@ -80,6 +81,7 @@ export function createPdfjsRasterizer(opts: PdfjsRasterizerOptions = {}): PdfjsR
           cc.context.fillStyle = "#ffffff";
           cc.context.fillRect(0, 0, width, height);
           await page.render({ canvas: cc.canvas as HTMLCanvasElement, viewport, background: "#ffffff" }).promise;
+          if (whole && (await leftOut(page))) throw new PdfError("unsupported_image", `Page ${pageIndex + 1} has a picture or a font that can't be read`);
           const data = cc.context.getImageData(0, 0, width, height).data;
           return { width, height, data: new Uint8ClampedArray(data) };
         } finally {

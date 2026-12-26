@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PDFDocument, PDFDict, PDFName } from "@cantoo/pdf-lib";
+import { PDFArray, PDFDocument, PDFDict, PDFName, type PDFStream } from "@cantoo/pdf-lib";
 import {
   addWatermark,
   annotate,
@@ -10,11 +10,16 @@ import {
   getPdfInfo,
   imagesToPdf,
   isPdfError,
+  listFormFields,
   mergePdfs,
+  readDocumentMeta,
   splitPdf,
   stampImage,
+  type TextPainter,
 } from "../src/index.ts";
+import { decodeStream } from "../src/textlayer.ts";
 import { pngImage, testFont } from "./helpers/fixtures.ts";
+import { LOCKED, RESTRICTED } from "./helpers/locked.ts";
 
 /** n pages, each with the searchable word "PageN" (and a distinct size per page). */
 async function numbered(n: number, prefix = "Page"): Promise<Uint8Array> {
@@ -83,6 +88,30 @@ describe("encrypt / decrypt", () => {
     expect((await getPdfInfo(unlocked)).encrypted).toBe(false);
     expect(await texts(unlocked)).toEqual(["Page1"]);
   });
+
+  it("opens files that other programs locked together with their structure, and keeps what they say about themselves", async () => {
+    // Nobody can count the pages of the first one without the password.
+    expect(await getPdfInfo(LOCKED)).toMatchObject({ encrypted: true, pageCount: 0, pages: [] });
+    await expect(decryptPdf(LOCKED, "Secret")).rejects.toSatisfy((e: unknown) => isPdfError(e, "wrong_password"));
+    const open = await decryptPdf(LOCKED, "secret");
+    expect(await getPdfInfo(open)).toMatchObject({ encrypted: false, pageCount: 1, title: "Lease 租約" });
+    expect((await listFormFields(open)).map((f) => [f.name, f.value])).toEqual([["Name", "Jane Doe"]]);
+    // The second one opens for everybody.
+    expect(await getPdfInfo(RESTRICTED)).toMatchObject({ encrypted: true, pageCount: 1, title: "Lease" });
+    expect((await getPdfInfo(await mergePdfs([RESTRICTED, open]))).pageCount).toBe(2);
+  });
+
+  it("says of a damaged file that it is damaged, whatever is to be done with it", async () => {
+    const damaged = new TextEncoder().encode(`%PDF-1.7\n${"x".repeat(4000)}`);
+    const round = new TextEncoder().encode("%PDF-1.7\n2 0 obj\n<< /Type /Catalog /Pages 3 0 R >>\nendobj\n3 0 obj\n<< /Type /Pages /Kids [3 0 R 3 0 R] /Count 2 >>\nendobj\ntrailer\n<< /Root 2 0 R /Size 4 >>\nstartxref\n0\n%%EOF\n");
+    // Twice the same pages that contain twice the same pages …, forty times: a million million of them.
+    const steps = Array.from({ length: 40 }, (_, i) => `${3 + i} 0 obj\n<< /Type /Pages /Kids [${4 + i} 0 R ${4 + i} 0 R] /Count 2 >>\nendobj\n`).join("");
+    const many = new TextEncoder().encode(`%PDF-1.7\n2 0 obj\n<< /Type /Catalog /Pages 3 0 R >>\nendobj\n${steps}43 0 obj\n<< /Type /Page /MediaBox [0 0 9 9] >>\nendobj\ntrailer\n<< /Root 2 0 R /Size 44 >>\nstartxref\n0\n%%EOF\n`);
+    for (const file of [damaged, round, many]) {
+      for (const use of [getPdfInfo, readDocumentMeta, listFormFields, (f: Uint8Array) => mergePdfs([f, f]), (f: Uint8Array) => encryptPdf(f, { userPassword: "x" }), (f: Uint8Array) => splitPdf(f, { everyN: 1 })])
+        await expect(use(file)).rejects.toSatisfy((e: unknown) => isPdfError(e, "invalid_pdf"));
+    }
+  });
 });
 
 describe("watermark / stamp / annotate", () => {
@@ -94,6 +123,30 @@ describe("watermark / stamp / annotate", () => {
     expect(withArtifacts.every((t) => t.replace(/\s+/g, "").includes("僅供租屋申請使用"))).toBe(true);
     expect(await texts(out)).toEqual(["Page1", "Page2"]);
     await expect(addWatermark(pdf, { text: "僅供" })).rejects.toSatisfy((e: unknown) => isPdfError(e, "font_required"));
+  });
+
+  it("draws a watermark no font covers as one picture, in the same places", async () => {
+    const pdf = await numbered(2);
+    const paint: TextPainter = async (text) => ({ ...pngImage(80, 13, { kind: "rgba" }), em: 80 / Array.from(text).length });
+    /** Pictures and drawings on each page. */
+    const count = async (bytes: Uint8Array) =>
+      (await PDFDocument.load(bytes)).getPages().map((p) => {
+        const res = p.node.Resources()!.lookup(PDFName.of("XObject"), PDFDict);
+        const contents = p.node.Contents();
+        const streams = contents instanceof PDFArray ? contents.asArray().map((_, i) => contents.lookup(i)) : [contents];
+        return {
+          images: new Set(res.keys().filter((k) => (res.lookup(k) as { dict?: PDFDict }).dict?.get(PDFName.of("Subtype"))?.toString() === "/Image").map((k) => res.get(k))).size,
+          drawn: streams.map((s) => new TextDecoder("latin1").decode(decodeStream(s as PDFStream))).join("\n").match(/ Do\b/g)!.length,
+        };
+      });
+    const before = await count(pdf);
+    const one = await count(await addWatermark(pdf, { text: "僅供租屋申請", paint }));
+    const many = await count(await addWatermark(pdf, { text: "僅供租屋申請", paint, tiled: true }));
+    before.forEach((b, i) => {
+      expect(one[i]).toEqual({ images: b.images + 1, drawn: b.drawn + 1 });
+      expect(many[i]!.images).toBe(b.images + 1);
+      expect(many[i]!.drawn).toBeGreaterThan(b.drawn + 8);
+    });
   });
 
   it("stamps a transparent PNG and flattens annotations", async () => {

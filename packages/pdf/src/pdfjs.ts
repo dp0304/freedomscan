@@ -31,6 +31,8 @@ export interface PdfjsConfig {
    */
   workerSrc?: string | URL;
   workerPort?: unknown;
+  /** More `getDocument` parameters, for places without a DOM (a worker's canvas and data factories). */
+  params?: Record<string, unknown>;
 }
 
 let config: PdfjsConfig = {};
@@ -98,19 +100,22 @@ function nodeAssetUrl(sub: string): string | undefined {
 }
 
 /** Open a PDF with pdf.js. The caller must `doc.loadingTask.destroy()` when done. */
-export async function openWithPdfjs(pdf: PdfBytes, opts: { password?: string } = {}): Promise<PDFDocumentProxy> {
+export async function openWithPdfjs(pdf: PdfBytes, opts: { password?: string; fontDetails?: boolean; own?: boolean } = {}): Promise<PDFDocumentProxy> {
   const pdfjs = await loadPdfjs();
   const cMapUrl = config.cMapUrl ?? nodeAssetUrl("cmaps");
   const standardFontDataUrl = config.standardFontDataUrl ?? nodeAssetUrl("standard_fonts");
   const wasmUrl = config.wasmUrl ?? nodeAssetUrl("wasm");
   const task = pdfjs.getDocument({
-    // pdf.js transfers (detaches) the buffer it is given — always pass a copy.
-    data: copyBytes(pdf),
+    // pdf.js transfers (detaches) the buffer it is given: a copy, unless the caller gives it away (`own`).
+    data: opts.own ? pdf : copyBytes(pdf),
     ...(opts.password !== undefined ? { password: opts.password } : {}),
+    // Names, weight and serif flags of the fonts (needed to rebuild a document, not to read its text).
+    ...(opts.fontDetails ? { fontExtraProperties: true } : {}),
     ...(cMapUrl ? { cMapUrl, cMapPacked: true } : {}),
     ...(standardFontDataUrl ? { standardFontDataUrl } : {}),
     ...(wasmUrl ? { wasmUrl } : {}),
     verbosity: 0,
+    ...config.params,
   });
   try {
     return await task.promise;

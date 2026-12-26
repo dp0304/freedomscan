@@ -36,7 +36,6 @@ export function sniffMime(bytes: Uint8Array): "image/jpeg" | "image/png" | null 
 function readExifOrientation(b: Uint8Array, start: number, end: number): number {
   // "Exif\0\0" then TIFF header
   if (end - start < 14) return 1;
-  if (!(b[start] === 0x45 && b[start + 1] === 0x78 && b[start + 2] === 0x69 && b[start + 3] === 0x66)) return 1;
   const tiff = start + 6;
   const little = b[tiff] === 0x49;
   const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
@@ -83,7 +82,8 @@ export function parseJpeg(b: Uint8Array): JpegInfo | null {
       const xd = (b[segStart + 8]! << 8) | b[segStart + 9]!;
       if (xd > 0 && units === 1) dpi = xd;
       else if (xd > 0 && units === 2) dpi = xd * 2.54;
-    } else if (marker === 0xe1) {
+    } else if (marker === 0xe1 && says(b, segStart, "Exif")) {
+      // Not the other kind of this segment (XMP), which phones write after it.
       orientation = readExifOrientation(b, segStart, segEnd);
     } else if (
       (marker >= 0xc0 && marker <= 0xc3) ||
@@ -102,6 +102,83 @@ export function parseJpeg(b: Uint8Array): JpegInfo | null {
     pos = pos + 2 + len;
   }
   return null;
+}
+
+const says = (b: Uint8Array, at: number, s: string): boolean => {
+  for (let i = 0; i < s.length; i++) if (b[at + i] !== s.charCodeAt(i)) return false;
+  return true;
+};
+
+/** Where the picture of a JPEG file ends that has its first scan at `at`: what follows is another file. */
+function endOfPicture(b: Uint8Array, at: number): number {
+  let pos = at;
+  while (pos + 4 <= b.length) {
+    // A scan, or a table between two scans: the length stands behind the marker.
+    pos += 2 + ((b[pos + 2]! << 8) | b[pos + 3]!);
+    // Then pixels, in which 0xFF is followed by 0, or by a mark to start again.
+    for (;;) {
+      pos = b.indexOf(0xff, pos);
+      const next = pos < 0 ? undefined : b[pos + 1];
+      if (next === undefined) return b.length;
+      if (next === 0xd9) return pos + 2;
+      if (next === 0xff) pos++;
+      else if (next === 0 || (next >= 0xd0 && next <= 0xd7)) pos += 2;
+      else break;
+    }
+  }
+  return b.length;
+}
+
+/**
+ * What of a JPEG file goes into a document that is passed on. A photo says more than it shows: where
+ * and when it was taken and by whose phone, a small picture from before it was cut, a second picture
+ * or a film behind it. Only what the pixels need goes along, untouched: `lead`, then the bytes of the
+ * file from `from` to `to`. `head`: the start of the file of `size` bytes, or all of it; what hangs on
+ * behind the picture is only seen in the latter case.
+ */
+export function bareJpeg(head: Uint8Array, size = head.length): { lead: Uint8Array; from: number; to: number } {
+  const kept: Uint8Array[] = [head.subarray(0, 2)];
+  let whole = true;
+  let pos = 2;
+  let to = size;
+  while (pos + 4 <= head.length) {
+    const marker = head[pos + 1]!;
+    if (head[pos] !== 0xff || marker === 0xff) {
+      // Bytes that only fill up.
+      whole = false;
+      pos++;
+      continue;
+    }
+    if (marker === 0xd9) break;
+    if (marker === 0xda) {
+      if (head.length === size) to = endOfPicture(head, pos);
+      break;
+    }
+    const end = pos + 2 + ((head[pos + 2]! << 8) | head[pos + 3]!);
+    const data = pos + 4;
+    const app = marker >= 0xe0 && marker <= 0xef;
+    // Too little is known to tell what it is.
+    if (app && end > head.length && data + 12 > head.length) break;
+    const jfif = marker === 0xe0 && says(head, data, "JFIF\0");
+    // The colour profile, and Adobe's note on how the colours were mixed: without them it looks different.
+    const needed = jfif || (marker === 0xe2 && says(head, data, "ICC_PROFILE\0")) || (marker === 0xee && says(head, data, "Adobe"));
+    if ((app && !needed) || marker === 0xfe) whole = false;
+    else if (end > head.length) break;
+    else if (jfif && end - pos > 18) {
+      // The density, then the size of a small picture: none.
+      kept.push(new Uint8Array([0xff, 0xe0, 0, 16, ...head.subarray(data, data + 12), 0, 0]));
+      whole = false;
+    } else kept.push(head.subarray(pos, end));
+    pos = end;
+  }
+  if (whole || pos > to) return { lead: new Uint8Array(0), from: 0, to };
+  return { lead: concatBytes(kept), from: pos, to };
+}
+
+/** `bareJpeg` as a file of its own; the given bytes when nothing had to go. */
+export function onlyPicture(jpeg: Uint8Array): Uint8Array {
+  const { lead, from, to } = bareJpeg(jpeg);
+  return lead.length > 0 ? concatBytes([lead, jpeg.subarray(from, to)]) : jpeg.subarray(0, to);
 }
 
 export function parsePng(b: Uint8Array): PngInfo | null {

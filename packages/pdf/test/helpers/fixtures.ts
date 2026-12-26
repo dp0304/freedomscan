@@ -1,4 +1,5 @@
 /** Test fixtures generated in code: rasters, JPEG/PNG bytes, document.json, fonts. */
+import { PDFDocument, PDFName, PDFNumber, PDFOperator, PDFOperatorNames, type PDFPage, PDFString, StandardFonts } from "@cantoo/pdf-lib";
 import { encode as encodePng } from "fast-png";
 import { DOCUMENT_SCHEMA_VERSION, type DocumentMeta } from "@freedomscan/schema";
 import type { ImageInput, RasterImage, Rasterizer } from "../../src/types.ts";
@@ -190,4 +191,51 @@ export const whiteRasterizer: Rasterizer = {
     const h = Math.max(1, Math.round((((swap ? p.widthPt : p.heightPt) as number) / 72) * dpi));
     return createRaster(w, h);
   },
+};
+
+/** A page from a fax machine (CCITT group 4), 160 × 120 points with two black bars. */
+const FAX = Uint8Array.from(Buffer.from("26a1900d5fffffffffc868dacfffffffffffffffffffffffffffffffffffffffe3fffffffffe4346fbfffffffffffffffffff1fffffffffe002002", "hex"));
+
+/** Lays it over the whole page, behind what is drawn next. */
+function putFax(doc: PDFDocument, page: PDFPage): void {
+  const picture = doc.context.register(
+    doc.context.stream(FAX, { Type: "XObject", Subtype: "Image", Width: 160, Height: 120, ColorSpace: "DeviceGray", BitsPerComponent: 1, Filter: "CCITTFaxDecode", DecodeParms: { K: -1, Columns: 160, Rows: 120 } }),
+  );
+  page.node.setXObject(PDFName.of("Fax"), picture);
+  page.node.addContentStream(doc.context.register(doc.context.stream(`q ${page.getWidth()} 0 0 ${page.getHeight()} 0 0 cm /Fax Do Q`)));
+}
+
+/** The fax page with a word of real text on it, and a page of text only. */
+export async function faxed(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([160, 120]);
+  putFax(doc, page);
+  page.drawText("Sent", { x: 100, y: 6, size: 10 });
+  doc.addPage([160, 120]).drawText("Text", { x: 20, y: 60, size: 30 });
+  return doc.save();
+}
+
+export const FAX_LINE = "24-DEC-2026 10:15  FROM 02 5550 0100  TO 02 5550 0199  P.1/3";
+
+/** A4 pages under a picture: with the line of a fax machine; with that and a text somebody read behind it; with a title in the middle (a slide). */
+export async function underPictures(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const [stamped, read, slide] = [0, 1, 2].map(() => {
+    const page = doc.addPage([595, 842]);
+    putFax(doc, page);
+    return page;
+  }) as [PDFPage, PDFPage, PDFPage];
+  for (const p of [stamped, read]) p.drawText(FAX_LINE, { x: 40, y: 822, size: 8, font });
+  read.pushOperators(PDFOperator.of(PDFOperatorNames.BeginText), PDFOperator.of(PDFOperatorNames.SetTextRenderingMode, [PDFNumber.of(3)]), PDFOperator.of(PDFOperatorNames.SetFontAndSize, [PDFName.of("Read"), PDFNumber.of(9)]), PDFOperator.of(PDFOperatorNames.MoveText, [PDFNumber.of(40), PDFNumber.of(30)]), PDFOperator.of(PDFOperatorNames.ShowText, [PDFString.of("7")]), PDFOperator.of(PDFOperatorNames.EndText));
+  read.node.setFontDictionary(PDFName.of("Read"), font.ref);
+  slide.drawText("Thank you", { x: 200, y: 420, size: 40, font });
+  return doc.save();
+}
+
+/** How much of a picture is dark, 0..1. */
+export const dark = (img: { width: number; height: number; data: Uint8ClampedArray }) => {
+  let n = 0;
+  for (let i = 0; i < img.data.length; i += 4) if (img.data[i]! < 100) n++;
+  return n / (img.width * img.height);
 };

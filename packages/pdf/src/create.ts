@@ -3,7 +3,7 @@
  * + embedded document.json (§8.9.2, §14.2 "產生 PDF：文字層、中繼資料、內嵌 document.json").
  */
 import type { PDFDocument, PDFName, PDFPage } from "@cantoo/pdf-lib";
-import { PAPER_MM, type DocumentMeta, type PaperSize } from "@freedomscan/schema";
+import type { DocumentMeta } from "@freedomscan/schema";
 import type { PageSpec, PdfBytes } from "./types.ts";
 import { invalidArg } from "./errors.ts";
 import { createPdf, savePdf } from "./pdf.ts";
@@ -14,17 +14,9 @@ import { applyDocumentMeta } from "./meta.ts";
 import { latin1Bytes } from "./util/bytes.ts";
 import { fmt } from "./util/num.ts";
 import type { Rect } from "./geometry.ts";
+import { MAX_PAGE_PT, paperSizePt, placePicture } from "./photos.ts";
 
-/** Largest page side Acrobat accepts without UserUnit (200 in). */
-const MAX_PAGE_PT = 14_400;
-const MM_TO_PT = 72 / 25.4;
-
-export function paperSizePt(size: PaperSize, landscape = false): [number, number] {
-  const mm = PAPER_MM[size];
-  const w = mm.width * MM_TO_PT;
-  const h = mm.height * MM_TO_PT;
-  return landscape ? [h, w] : [w, h];
-}
+export { MAX_PAGE_PT, paperSizePt };
 
 export interface ImagesToPdfOptions {
   meta?: DocumentMeta;
@@ -52,34 +44,13 @@ export async function imagesToPdf(pages: PageSpec[], opts: ImagesToPdfOptions = 
     if (!spec || !spec.image) throw invalidArg(`Page ${i + 1} has no image`);
     const img = await embedImage(doc, spec.image);
     const dpi = spec.image.dpi && spec.image.dpi > 0 ? spec.image.dpi : (img.fileDpi ?? 300);
-    let imgW = (img.displayWidth / dpi) * 72;
-    let imgH = (img.displayHeight / dpi) * 72;
-    const tooBig = Math.max(imgW, imgH) / MAX_PAGE_PT;
-    if (tooBig > 1) {
-      imgW /= tooBig;
-      imgH /= tooBig;
-    }
-    let pageW: number, pageH: number;
-    let place: Rect;
     const size = spec.size ?? "fit";
-    if (size === "fit") {
-      pageW = imgW;
-      pageH = imgH;
-      place = { x0: 0, y0: 0, x1: imgW, y1: imgH };
-    } else {
-      if (size !== "A4" && size !== "Letter") throw invalidArg(`Unknown page size ${String(size)}`);
-      [pageW, pageH] = paperSizePt(size, imgW > imgH);
-      const scale = Math.min(1, pageW / imgW, pageH / imgH);
-      const w = imgW * scale;
-      const h = imgH * scale;
-      const x0 = (pageW - w) / 2;
-      const y0 = (pageH - h) / 2;
-      place = { x0, y0, x1: x0 + w, y1: y0 + h };
-    }
-    const page = doc.addPage([pageW, pageH]);
+    if (size !== "fit" && size !== "A4" && size !== "Letter") throw invalidArg(`Unknown page size ${String(size)}`);
+    const { page: pageSize, place } = placePicture(img.displayWidth, img.displayHeight, dpi, size);
+    const page = doc.addPage(pageSize);
     drawImageXObject(doc, page, img.ref, place, img.orientation);
     if (spec.words && spec.words.length > 0) {
-      writer.addToPage(page, placeWords(spec.words, place), { x0: 0, y0: 0, x1: pageW, y1: pageH });
+      writer.addToPage(page, placeWords(spec.words, place), { x0: 0, y0: 0, x1: pageSize[0], y1: pageSize[1] });
     }
   }
   writer.finish();

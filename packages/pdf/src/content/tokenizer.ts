@@ -43,7 +43,10 @@ export function isStringToken(o: Operand | undefined): o is PdfStringToken {
 
 class Lexer {
   pos = 0;
-  constructor(readonly b: Uint8Array) {}
+  readonly b: Uint8Array;
+  constructor(b: Uint8Array) {
+    this.b = b;
+  }
 
   skipWs(): void {
     const b = this.b;

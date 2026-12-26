@@ -43,6 +43,22 @@ describe("compressPdf", () => {
     expect(r.bytes).toBeLessThan(pdf.length);
   }, 60_000);
 
+  it("a long scan is searched on a few pictures, not on all of them five times", async () => {
+    const pages = [];
+    for (let i = 0; i < 30; i++) pages.push({ image: await jpegImage(620, 877, { seed: i + 1, noise: i % 3 ? 20 : 50, color: true, quality: 0.95, dpi: 75 }) });
+    const pdf = await imagesToPdf(pages);
+    let encoded = 0;
+    const seen: number[] = [];
+    const counting = { ...codec, encodeJpeg: (...a: Parameters<typeof codec.encodeJpeg>) => (encoded++, codec.encodeJpeg(...a)) };
+    const maxBytes = Math.round(pdf.length * 0.4);
+    const r = await compressPdf(pdf, { maxBytes }, { codec: counting, rasterizer: noRaster, onProgress: (f) => seen.push(f) });
+    expect(r.achieved).toBe(true);
+    expect(r.bytes).toBeLessThanOrEqual(maxBytes);
+    expect(r.bytes).toBeGreaterThan(maxBytes * 0.6);
+    expect(encoded).toBeLessThan(3 * 30);
+    expect(seen).toEqual([...seen].sort((a, b) => a - b));
+  }, 60_000);
+
   it("presets shrink images; files already under the limit are returned unchanged", async () => {
     const pdf = await scanPdf();
     const r = await compressPdf(pdf, { preset: "smallest" }, deps);

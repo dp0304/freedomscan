@@ -1,6 +1,6 @@
 /**
- * Public types of @freedomscan/pdf. The names/shapes from the original stub are the contract
- * other workstreams code against — only additive (optional) changes here.
+ * Public types of @freedomscan/pdf. The other packages and the apps rely on them: change one together
+ * with its users.
  */
 import type { Box, PaperSize } from "@freedomscan/schema";
 
@@ -21,6 +21,17 @@ export interface ImageInput {
   /** Used to compute physical page size when `size: "fit"`. Default 300. */
   dpi?: number;
 }
+
+/** Text as a picture; `em` = pixels of the font size it was written in. */
+export interface PaintedText extends ImageInput {
+  em: number;
+}
+
+/**
+ * Writes text with the fonts of the platform, for scripts that no embedded font covers
+ * (`@freedomscan/pdf/canvas-text` in browsers). Lines are broken at `maxWidth`, in multiples of the font size.
+ */
+export type TextPainter = (text: string, opts?: { color?: [number, number, number]; maxWidth?: number }) => Promise<PaintedText>;
 
 /**
  * A word for the invisible OCR text layer; box is normalized [x0, y0, x1, y1], origin top-left (App. C).
@@ -44,8 +55,10 @@ export interface Rasterizer {
   /**
    * Render one page (0-based `pageIndex`) as displayed: CropBox, /Rotate applied, white background,
    * annotations with appearances included. Must not detach or modify `pdf`.
+   * `whole`: the picture will take the page's place, so it is an error (`unsupported_image`) when something on the
+   * page can't be drawn: nobody would notice what is missing until the paper is needed.
    */
-  renderPage(pdf: PdfBytes, pageIndex: number, opts: { dpi: number }): Promise<RasterImage>;
+  renderPage(pdf: PdfBytes, pageIndex: number, opts: { dpi: number; whole?: boolean }): Promise<RasterImage>;
 }
 
 /** Injected codec: canvas in browsers, a pure-JS or native codec elsewhere. */
@@ -54,17 +67,25 @@ export interface ImageCodec {
   encodeJpeg(img: RasterImage, quality: number): Promise<Uint8Array>;
   encodePng(img: RasterImage): Promise<Uint8Array>;
   decode(bytes: Uint8Array, mimeType: string): Promise<RasterImage>;
+  /** Scale down, when the platform can do that faster than plain JavaScript. */
+  resize?(img: RasterImage, width: number, height: number): RasterImage | Promise<RasterImage>;
 }
 
 export interface RenderDeps {
   rasterizer: Rasterizer;
   codec: ImageCodec;
+  /** 0..1; long jobs only. */
+  onProgress?: (fraction: number) => void;
+  /** Called between pictures; throw to stop (cancelled). */
+  checkpoint?: () => void | Promise<void>;
 }
 
 export interface PdfInfo {
+  /** 0 when they can't be counted without the password. */
   pageCount: number;
   /** Unrotated visible size (CropBox) in points; `rotation` is the page's /Rotate (0/90/180/270). */
   pages: { widthPt: number; heightPt: number; rotation: number }[];
+  /** Locked with a password. It may be the empty one: such a file opens for everybody and only forbids things. */
   encrypted: boolean;
   title?: string;
   hasDocumentMeta: boolean;
@@ -118,6 +139,8 @@ export interface WatermarkOptions {
   tiled?: boolean;
   /** Unicode font (TTF/OTF bytes, or a fallback chain) for non-Latin text; see `setFontLoader`. */
   font?: FontSource;
+  /** Without a font for the text: draws it as a picture instead of failing with `font_required`. */
+  paint?: TextPainter;
 }
 
 export type Annotation =
@@ -128,17 +151,30 @@ export type Annotation =
 
 export interface FormField {
   name: string;
+  /** What the form calls it for people (its tooltip); `name` is often one for programs. */
+  label?: string;
   kind: "text" | "checkbox" | "radio" | "dropdown" | "signature" | "button";
   value?: string | boolean;
   options?: string[];
+  /** The first place of the field. */
   page?: number;
   box?: Box;
+  /** Every place it is shown at. A radio field has one for each option. */
+  places?: { page: number; box: Box; option?: string }[];
+  multiline?: boolean;
+  maxLength?: number;
+  /** One character in each of `maxLength` small cells. */
+  cells?: boolean;
+  required?: boolean;
+  readOnly?: boolean;
 }
 
 export interface ExtractedPage {
   page: number;
   text: string;
   words: TextLayerWord[];
+  /** Share of characters (0..1) whose font doesn't say what they are; missing: none. */
+  unreadable?: number;
 }
 
 export interface TextDiffChunk {

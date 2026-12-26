@@ -12,15 +12,9 @@
  * fontkit is imported lazily, only when a custom font is embedded.
  */
 import { StandardFonts, type PDFDocument, type PDFFont } from "@cantoo/pdf-lib";
-import type { FontLoader, FontRequest, FontSource } from "./types.ts";
+import type { FontRequest, FontSource } from "./types.ts";
 import { PdfError } from "./errors.ts";
-
-let fontLoader: FontLoader | null = null;
-
-/** Install (or clear with `null`) the app-wide font loader used when text needs a Unicode font. */
-export function setFontLoader(loader: FontLoader | null): void {
-  fontLoader = loader;
-}
+import { currentFontLoader } from "./setup.ts";
 
 const CP1252_EXTRA = new Set([
   0x20ac, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030, 0x0160, 0x2039, 0x0152, 0x017d, 0x2018, 0x2019, 0x201c,
@@ -113,6 +107,7 @@ async function embedCustom(doc: PDFDocument, bytes: Uint8Array): Promise<Resolve
 export async function resolveFonts(doc: PDFDocument, text: string, opts: FontOptions): Promise<FontSet> {
   const needsUnicode = !isWinAnsiText(text);
   let source: FontSource | null | undefined = opts.font;
+  const fontLoader = currentFontLoader();
   if (!source && needsUnicode && fontLoader) {
     source = await fontLoader({ text, purpose: opts.purpose, ...(opts.language ? { language: opts.language } : {}) });
   }

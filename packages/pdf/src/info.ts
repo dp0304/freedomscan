@@ -1,12 +1,22 @@
 import type { PdfBytes, PdfInfo } from "./types.ts";
-import { loadPdf } from "./pdf.ts";
+import { assertPages, loadPdf } from "./pdf.ts";
 import { pageFrame } from "./geometry.ts";
 import { readDocumentMetaFromDoc } from "./meta.ts";
 
 /** Page sizes, rotation, encryption, title and whether document.json is embedded. */
 export async function getPdfInfo(pdf: PdfBytes): Promise<PdfInfo> {
-  const doc = await loadPdf(pdf, { ignoreEncryption: true });
+  let doc = await loadPdf(pdf, { ignoreEncryption: true });
   const encrypted = doc.isEncrypted;
+  // Files that only restrict printing or copying have an empty password: they open for everybody.
+  if (encrypted) doc = await loadPdf(pdf, { password: "" }).catch(() => doc);
+  const locked = doc.isEncrypted;
+  try {
+    assertPages(doc);
+  } catch (err) {
+    // Most programs pack how a file is built, too, and lock it with the rest.
+    if (locked) return { pageCount: 0, pages: [], encrypted, hasDocumentMeta: false, byteLength: pdf.length };
+    throw err;
+  }
   const pages = doc.getPages().map((p) => {
     const f = pageFrame(p);
     return {
@@ -17,7 +27,7 @@ export async function getPdfInfo(pdf: PdfBytes): Promise<PdfInfo> {
   });
   let title: string | undefined;
   let hasDocumentMeta = false;
-  if (!encrypted) {
+  if (!locked) {
     try {
       title = doc.getTitle() || undefined;
     } catch {

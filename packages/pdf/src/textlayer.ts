@@ -12,6 +12,7 @@
  *   without a gap so search across OCR word boundaries works in every viewer
  * - the marked-content wrapper keeps each OCR word a separate item for extractors (pdf.js)
  * - tall multi-character boxes are written top-to-bottom (vertical CJK)
+ * - a line with Arabic in it is one item, written from left to right as it stands on the paper (`arabicLine`)
  */
 import {
   PDFDict,
@@ -31,7 +32,7 @@ import { parseToUnicodeCMap } from "./font/cmap.ts";
 import { parseContentStream, isName, isStringToken, type Operand } from "./content/tokenizer.ts";
 import { latin1Bytes, bytesToLatin1 } from "./util/bytes.ts";
 import { fmt, multiply, applyMatrix, IDENTITY, type Matrix } from "./util/num.ts";
-import { codePointLength, isWhitespaceOnly, needsSpaceBetween, stripControlChars } from "./util/text.ts";
+import { codePointLength, isWhitespaceOnly, needsSpaceBetween, onPaper, runsLeftward, stripControlChars } from "./util/text.ts";
 import type { Rect } from "./geometry.ts";
 
 export const TEXT_LAYER_RESOURCE = "FsTextLayer";
@@ -71,7 +72,7 @@ export function placeWords(words: readonly TextLayerWord[], rect: Rect): PlacedW
     };
     const bw = pw.x1 - pw.x0;
     const bh = pw.y1 - pw.y0;
-    if (bh > bw * 1.5 && codePointLength(text) >= 2) pw.vertical = true;
+    if (bh > bw * 1.5 && codePointLength(text) >= 2 && !runsLeftward(text)) pw.vertical = true;
     out.push(pw);
   }
   return out;
@@ -90,9 +91,29 @@ function sameLine(a: PlacedWord, b: PlacedWord): boolean {
   return overlap >= 0.5 * minH && b.x0 >= a.x0 - 0.25 * (a.y1 - a.y0);
 }
 
-/** Content stream (inside the text-layer form) for the given words. */
-export function textLayerContent(words: readonly PlacedWord[], encoder: CidEncoder): string {
+/**
+ * Words of one line that has Arabic in it, from left to right; null for any other line. In a PDF such a line stands as
+ * it looks on the paper: viewers find out by themselves in which order it is read, but only when it is in one piece.
+ */
+function arabicLine(words: readonly PlacedWord[], from: number): PlacedWord[] | null {
+  const line = [words[from]!];
+  for (let i = from + 1; i < words.length; i++) {
+    const [a, b] = [line[line.length - 1]!, words[i]!];
+    const height = Math.min(a.y1 - a.y0, b.y1 - b.y0);
+    if (a.vertical || b.vertical || Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) < 0.5 * height) break;
+    if (Math.max(a.x0, b.x0) - Math.min(a.x1, b.x1) > 4 * height && !line.some((w) => Math.max(w.x0, b.x0) - Math.min(w.x1, b.x1) <= 4 * height)) break;
+    line.push(b);
+  }
+  return line.some((w) => runsLeftward(w.text)) ? line.sort((a, b) => a.x0 - b.x0) : null;
+}
+
+/**
+ * Content stream (inside the text-layer form) for the given words. `toUser` maps the space the words
+ * are placed in to user space, for pages that are shown turned or cropped (`PageFrame.displayToUser`).
+ */
+export function textLayerContent(words: readonly PlacedWord[], encoder: CidEncoder, toUser: Matrix = IDENTITY): string {
   const parts: string[] = ["BT", "3 Tr"];
+  const at = (m: Matrix) => `${multiply(m, toUser).map((v) => fmt(v)).join(" ")} Tm`;
   let curSize = NaN;
   let curTz = NaN;
   const setSize = (size: number) => {
@@ -112,6 +133,31 @@ export function textLayerContent(words: readonly PlacedWord[], encoder: CidEncod
 
   for (let i = 0; i < words.length; i++) {
     const w = words[i]!;
+    const line = arabicLine(words, i);
+    if (line) {
+      const y0 = Math.min(...line.map((l) => l.y0));
+      const size = Math.max(0.01, Math.max(...line.map((l) => l.y1)) - y0);
+      setSize(size);
+      parts.push(`/${WORD_TAG} BMC`, at([1, 0, 0, 1, line[0]!.x0, y0]));
+      let x = line[0]!.x0;
+      line.forEach((l, k) => {
+        // A word fills the room up to the blank in front of the next one, so that the line has no jumps.
+        const next = line[k + 1];
+        const blank = next ? Math.max(0.15 * size, next.x0 - Math.max(x, l.x1)) : 0;
+        const end = next ? next.x0 - blank : l.x1;
+        const cids = encoder.encode(onPaper(l.text));
+        setTz((100 * Math.max(0.05 * size, end - x)) / (Math.max(1, cids.length) * GLYPHLESS_ADVANCE * size));
+        parts.push(`${hexCids(cids)} Tj`);
+        x += Math.max(0.05 * size, end - x);
+        if (!next) return;
+        setTz((100 * blank) / (GLYPHLESS_ADVANCE * size));
+        parts.push("<0020> Tj");
+        x += blank;
+      });
+      parts.push("EMC");
+      i += line.length - 1;
+      continue;
+    }
     const cids = encoder.encode(w.text);
     if (cids.length === 0) continue;
     parts.push(`/${WORD_TAG} BMC`);
@@ -119,7 +165,7 @@ export function textLayerContent(words: readonly PlacedWord[], encoder: CidEncod
       const size = Math.max(0.01, w.x1 - w.x0);
       setSize(size);
       setTz((100 * (w.y1 - w.y0)) / (cids.length * GLYPHLESS_ADVANCE * size));
-      parts.push(`0 -1 1 0 ${fmt(w.x0)} ${fmt(w.y1)} Tm`, `${hexCids(cids)} Tj`);
+      parts.push(at([0, -1, 1, 0, w.x0, w.y1]), `${hexCids(cids)} Tj`);
     } else {
       const size = Math.max(0.01, w.y1 - w.y0);
       const next = words[i + 1];
@@ -134,7 +180,7 @@ export function textLayerContent(words: readonly PlacedWord[], encoder: CidEncod
       }
       setSize(size);
       setTz((100 * Math.max(0.01, target)) / (cids.length * GLYPHLESS_ADVANCE * size));
-      parts.push(`1 0 0 1 ${fmt(w.x0)} ${fmt(w.y0)} Tm`, `${hexCids(cids)} Tj`);
+      parts.push(at([1, 0, 0, 1, w.x0, w.y0]), `${hexCids(cids)} Tj`);
       if (space && next) {
         const gap = Math.max(0.01, next.x0 - w.x1);
         setTz((100 * gap) / (GLYPHLESS_ADVANCE * size));
@@ -159,17 +205,18 @@ function pieceInfo(context: PDFContext): PDFDict {
 }
 
 /**
- * Create the text-layer Form XObject for `words` (user space) covering `bbox`.
- * Returns undefined when there are no words.
+ * Create the text-layer Form XObject for `words` covering `bbox` (user space). The words are in user
+ * space too unless `toUser` says otherwise. Returns undefined when there are no words.
  */
 export function createTextLayerForm(
   doc: PDFDocument,
   words: readonly PlacedWord[],
   bbox: Rect,
   font: { ref: PDFRef; encoder: CidEncoder },
+  toUser?: Matrix,
 ): PDFRef | undefined {
   if (words.length === 0) return undefined;
-  const content = textLayerContent(words, font.encoder);
+  const content = textLayerContent(words, font.encoder, toUser);
   const ctx = doc.context;
   const fonts = ctx.obj({});
   fonts.set(PDFName.of(FONT_RESOURCE), font.ref);
@@ -194,20 +241,27 @@ export function createTextLayerForm(
 export class TextLayerWriter {
   private readonly encoder = new CidEncoder();
   private readonly fontRef: PDFRef;
+  private readonly doc: PDFDocument;
   private used = false;
 
-  constructor(private readonly doc: PDFDocument) {
+  constructor(doc: PDFDocument) {
+    this.doc = doc;
     // Reserve the font object now; its content is assigned in finish().
     this.fontRef = doc.context.nextRef();
   }
 
-  /** Add `words` (user space) to `page` as a text-layer form drawn after existing content. */
-  addToPage(page: PDFPage, words: readonly PlacedWord[], bbox: Rect): boolean {
-    const formRef = createTextLayerForm(this.doc, words, bbox, { ref: this.fontRef, encoder: this.encoder });
-    if (!formRef) return false;
-    attachForm(this.doc, page, formRef);
-    this.used = true;
-    return true;
+  /** `words` as a form to be drawn somewhere else than on top of a page. Undefined without words. */
+  form(words: readonly PlacedWord[], bbox: Rect, toUser?: Matrix): PDFRef | undefined {
+    const formRef = createTextLayerForm(this.doc, words, bbox, { ref: this.fontRef, encoder: this.encoder }, toUser);
+    if (formRef) this.used = true;
+    return formRef;
+  }
+
+  /** Add `words` (user space, or see `toUser`) to `page` as a text-layer form drawn after existing content. */
+  addToPage(page: PDFPage, words: readonly PlacedWord[], bbox: Rect, toUser?: Matrix): boolean {
+    const formRef = this.form(words, bbox, toUser);
+    if (formRef) attachForm(this.doc, page, formRef);
+    return formRef !== undefined;
   }
 
   /** Point an existing text-layer form object at a new word list (empty list → empty form). */
@@ -355,7 +409,7 @@ export function readTextLayerWords(stream: PDFStream, ctm: Matrix = IDENTITY): P
         const xs = corners.map((c) => c[0]);
         const ys = corners.map((c) => c[1]);
         const vertical = Math.abs(full[1]) > Math.abs(full[0]);
-        words.push({ text: text.trim(), x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys), ...(vertical ? { vertical } : {}) });
+        words.push({ text: onPaper(text.trim()), x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys), ...(vertical ? { vertical } : {}) });
         break;
       }
       case "TJ":

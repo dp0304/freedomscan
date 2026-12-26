@@ -15,14 +15,12 @@ import {
   PDFStream,
   PDFString,
   decodePDFRawStream,
-  type PDFContext,
   type PDFDocument,
   type PDFRef,
 } from "@cantoo/pdf-lib";
 import type { ImageCodec, ImageInput, RasterImage } from "../types.ts";
 import { PdfError } from "../errors.ts";
-import { orientationSwaps, parseJpeg, parsePng, sniffMime } from "./sniff.ts";
-import { toBilevel, toGray, toRgb } from "./raster.ts";
+import { onlyPicture, orientationSwaps, parseJpeg, parsePng, sniffMime } from "./sniff.ts";
 
 export type ImageEncoding = "jpeg" | "flate-gray" | "flate-rgb" | "bilevel";
 
@@ -330,7 +328,7 @@ export async function embedImage(doc: PDFDocument, input: ImageInput): Promise<E
   if (mime === "image/jpeg") {
     const info = parseJpeg(bytes);
     if (!info) throw new PdfError("unsupported_image", "Could not read the JPEG header (is the file a JPEG?)");
-    const img = await doc.embedJpg(bytes);
+    const img = await doc.embedJpg(onlyPicture(bytes));
     const swap = orientationSwaps(info.orientation);
     return {
       ref: img.ref,

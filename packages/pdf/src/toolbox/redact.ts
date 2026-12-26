@@ -8,7 +8,10 @@
  *   remaining words. Nothing of the original page content survives.
  * - Annotations/form widgets touching a region are removed; thumbnails and (for rasterized pages)
  *   the structure tree (which can hold /ActualText copies) are dropped; document.json fields
- *   located in a region or containing removed text are deleted and content hashes cleared.
+ *   located in a region or said by the removed text, in whatever notation, and by nothing that can still
+ *   be read, are deleted with their reminders; content hashes are cleared.
+ * - Whatever the file carries beside its pages goes: an attached e-invoice, the data behind a form
+ *   and notes of other programs say the same once more. Title and bookmarks stay if they don't.
  * - Unreachable objects are garbage-collected before saving, so old pixels/text are not in the file.
  */
 import { PDFArray, PDFDict, PDFName, type PDFDocument, type PDFPage, type PDFRef } from "@cantoo/pdf-lib";
@@ -23,8 +26,10 @@ import { fillRect } from "../image/raster.ts";
 import { boxToUserRect, boxesIntersect, normalizeBox, pageFrame, rectsIntersect, userRectToBox, type Rect } from "../geometry.ts";
 import { TextLayerWriter, findTextLayerForms, readTextLayerWords } from "../textlayer.ts";
 import { extractText } from "../extract.ts";
+import { dropBookmarks, dropExtras } from "./page-tree.ts";
 import { replacePageWithImage } from "./rebuild.ts";
 import { applyDocumentMeta, readDocumentMetaFromDoc } from "../meta.ts";
+import { isUnder, said, type Said } from "../said.ts";
 import { applyMatrix, invert } from "../util/num.ts";
 
 const RASTER_DPI = 200;
@@ -78,8 +83,14 @@ function regionInImage(ctm: Parameters<typeof invert>[0], r: Rect, img: RasterIm
   return x1 > x0 && y1 > y0 ? [x0, y0, x1, y1] : null;
 }
 
+/** The words of a page: what went and what stayed. */
+interface Words {
+  removed: TextLayerWord[];
+  kept: TextLayerWord[];
+}
+
 /** Burn regions into the images of a scanned page and drop text-layer words. False → use the raster path. */
-async function redactScanPage(doc: PDFDocument, page: PDFPage, a: PageAnalysis, boxes: Box[], useCount: Map<string, number>, deps: RenderDeps, writer: TextLayerWriter, removed: string[]): Promise<boolean> {
+async function redactScanPage(doc: PDFDocument, page: PDFPage, a: PageAnalysis, boxes: Box[], useCount: Map<string, number>, deps: RenderDeps, writer: TextLayerWriter, its: Words): Promise<boolean> {
   if (a.incomplete || a.hasOtherText || a.hasVector || a.inlineImages > 0 || a.images.length === 0) return false;
   if (a.images.some((u) => (useCount.get(u.ref.toString()) ?? 0) > 1 || u.stream.dict.has(PDFName.of("SMask")))) return false;
   const frame = pageFrame(page);
@@ -112,7 +123,7 @@ async function redactScanPage(doc: PDFDocument, page: PDFPage, a: PageAnalysis, 
   for (const l of layers) {
     const keep = l.words.filter((w) => {
       const hit = rects.some((r) => rectsIntersect(r, { x0: Math.min(w.x0, w.x1), y0: Math.min(w.y0, w.y1), x1: Math.max(w.x0, w.x1), y1: Math.max(w.y0, w.y1) }));
-      if (hit) removed.push(w.text);
+      (hit ? its.removed : its.kept).push({ text: w.text, box: userRectToBox(frame, { x0: Math.min(w.x0, w.x1), y0: Math.min(w.y0, w.y1), x1: Math.max(w.x0, w.x1), y1: Math.max(w.y0, w.y1) }) });
       return !hit;
     });
     writer.replaceForm(l.ref, keep, l.bbox);
@@ -136,62 +147,90 @@ export async function redact(pdf: PdfBytes, regions: { page: number; box: Box }[
   for (const a of analyses) for (const u of a.images) useCount.set(u.ref.toString(), (useCount.get(u.ref.toString()) ?? 0) + 1);
 
   const writer = new TextLayerWriter(doc);
-  const removed: string[] = [];
+  const words = new Map<number, Words>();
   const rasterPages: number[] = [];
   for (const [idx, boxes] of byPage) {
     const page = doc.getPage(idx);
     removeAnnotations(page, boxes);
     page.node.delete(PDFName.of("Thumb"));
-    if (!(await redactScanPage(doc, page, analyses[idx]!, boxes, useCount, deps, writer, removed))) rasterPages.push(idx);
+    const its: Words = { removed: [], kept: [] };
+    words.set(idx, its);
+    if (!(await redactScanPage(doc, page, analyses[idx]!, boxes, useCount, deps, writer, its))) rasterPages.push(idx);
   }
 
   if (rasterPages.length) {
     if (!deps?.rasterizer || !deps.codec) throw invalidArg("Redacting this PDF needs a rasterizer and an image codec (deps)");
-    const extracted = await extractText(pdf, { pages: rasterPages.map((i) => i + 1) });
+    // Fields stay fields, or were taken off above: their values don't belong into the text of the page.
+    const extracted = await extractText(pdf, { pages: rasterPages.map((i) => i + 1), fields: false });
     for (const [k, idx] of rasterPages.entries()) {
       const boxes = byPage.get(idx)!;
-      const raster = await deps.rasterizer.renderPage(pdf, idx, { dpi: RASTER_DPI });
+      const raster = await deps.rasterizer.renderPage(pdf, idx, { dpi: RASTER_DPI, whole: true });
       for (const b of boxes) {
         fillRect(raster, Math.floor(b[0] * raster.width) - 1, Math.floor(b[1] * raster.height) - 1, Math.ceil(b[2] * raster.width) + 1, Math.ceil(b[3] * raster.height) + 1, [0, 0, 0, 255]);
       }
-      const words: TextLayerWord[] = [];
-      for (const w of extracted[k]?.words ?? []) {
-        if (boxes.some((b) => boxesIntersect(b, w.box))) removed.push(w.text);
-        else words.push(w);
-      }
-      await replacePageWithImage(doc, idx, raster, words, { codec: deps.codec, quality: 0.85, writer, keepAnnots: true });
+      const its: Words = { removed: [], kept: [] };
+      for (const w of extracted[k]?.words ?? []) (boxes.some((b) => boxesIntersect(b, w.box)) ? its.removed : its.kept).push(w);
+      words.set(idx, its);
+      await replacePageWithImage(doc, idx, raster, its.kept, { codec: deps.codec, quality: 0.85, writer, keepAnnots: true });
     }
     // Tagged-PDF structure can carry copies of the text (/ActualText, /Alt).
     doc.catalog.delete(PDFName.of("StructTreeRoot"));
     doc.catalog.delete(PDFName.of("MarkInfo"));
   }
   writer.finish();
-  await scrubDocumentMeta(doc, byPage, removed);
+  await scrubDocumentMeta(doc, byPage, words, async (others) => (others.length ? await extractText(pdf, { pages: others.map((i) => i + 1) }) : []));
   return savePdf(doc);
 }
 
-async function scrubDocumentMeta(doc: PDFDocument, byPage: Map<number, Box[]>, removed: string[]): Promise<void> {
+function titleOf(doc: PDFDocument): string | undefined {
+  try {
+    return doc.getTitle();
+  } catch {
+    return undefined;
+  }
+}
+
+/** `read` gives the words of pages (0-based): asked once at most, for those nothing was blackened on. */
+async function scrubDocumentMeta(doc: PDFDocument, byPage: Map<number, Box[]>, words: Map<number, Words>, read: (pages: number[]) => Promise<{ words: TextLayerWord[] }[]>): Promise<void> {
   const found = readDocumentMetaFromDoc(doc);
-  if (found.status !== "ok") return;
-  const meta = found.meta;
+  const title = titleOf(doc);
+  dropExtras(doc);
   const squash = (s: string) => s.replace(/\s+/g, "").toLowerCase();
+  const removed = [...words.values()].flatMap((w) => w.removed.map((x) => x.text));
   const removedText = removed.map(squash).filter((t) => t.length >= 2);
   const joined = squash(removed.join(""));
-  const leaks = (v: unknown): boolean => {
-    const values = Array.isArray(v) ? v : [v];
-    return values.some((x) => {
-      if (typeof x !== "string" && typeof x !== "number") return false;
-      const s = squash(String(x));
-      if (s.length < 2) return false;
-      return removedText.some((t) => s.includes(t) || (t.length >= 4 && t.includes(s))) || (joined.length >= 4 && joined.includes(s));
-    });
+  const leaks = (v: string): boolean => {
+    const s = squash(v);
+    if (s.length < 2) return false;
+    return removedText.some((t) => s.includes(t) || (t.length >= 4 && t.includes(s))) || (joined.length >= 4 && joined.includes(s));
   };
-  const fields = meta.fields.filter((f) => {
+  dropBookmarks(doc, leaks);
+  if (title && !leaks(title)) doc.setTitle(title);
+  if (found.status !== "ok") return;
+  const meta = found.meta;
+  const under = [...words.values()].map((w) => said(w.removed));
+  const left = [...words.values()].map((w) => said(w.kept));
+  let others: Said[] | null = null;
+  const shown = async (test: (page: Said) => boolean): Promise<boolean> => {
+    if (left.some(test)) return true;
+    others ??= (await read(doc.getPageIndices().filter((i) => !words.has(i)))).map((p) => said(p.words));
+    return others.some(test);
+  };
+  const fields: typeof meta.fields = [];
+  const gone = new Set<string>();
+  for (const f of meta.fields) {
     const boxes = f.page ? byPage.get(f.page - 1) : undefined;
-    if (boxes && f.box && boxes.some((b) => boxesIntersect(b, f.box!))) return false;
-    return !leaks(f.value);
-  });
-  const next = { ...meta, fields };
+    const place = f.box;
+    const here = boxes !== undefined && place !== undefined && boxes.some((b) => boxesIntersect(b, place));
+    if (await isUnder(f.value, under, shown, here)) gone.add(f.key);
+    else fields.push(f);
+  }
+  const next = {
+    ...meta,
+    fields,
+    reminders: meta.reminders.filter((r) => !r.fieldKey || !gone.has(r.fieldKey) || fields.some((f) => f.key === r.fieldKey)),
+    ...(meta.documentDate && (await isUnder(meta.documentDate, under, shown)) ? { documentDate: null } : {}),
+  };
   delete next.contentHash;
   delete next.fingerprint;
   if (next.pageInfo) {

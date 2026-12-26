@@ -45,6 +45,16 @@ export function lastCodePoint(s: string): number {
   return last;
 }
 
+const LEFTWARD = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
+/** Has letters that run from right to left (Arabic, Hebrew). */
+export const runsLeftward = (s: string): boolean => LEFTWARD.test(s);
+
+/** A word as its characters stand on the paper from left to right; done twice it is the word again. Numbers and Latin letters in it keep their order. */
+export function onPaper(word: string): string {
+  if (!runsLeftward(word)) return word;
+  return (word.match(/[0-9\u0660-\u0669\u06f0-\u06f9A-Za-z](?:[^\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]*[0-9A-Za-z])?|[^]/gu) ?? []).reverse().join("");
+}
+
 /** Whether two adjacent words need a space between them when joined into running text. */
 export function needsSpaceBetween(left: string, right: string): boolean {
   return !(isNoSpaceScript(lastCodePoint(left)) && isNoSpaceScript(firstCodePoint(right)));

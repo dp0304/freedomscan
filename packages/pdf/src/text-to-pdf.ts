@@ -65,15 +65,25 @@ const COLORS = {
 const HEADING_SCALE = [1.8, 1.45, 1.22, 1.08, 1, 1];
 const SAFE_URI = /^(https?:\/\/|mailto:)/i;
 
+interface Margin {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
 class Layout {
+  readonly width: number;
+  readonly height: number;
+  readonly margin: Margin;
   readonly pages: DrawOp[][] = [[]];
   /** Distance from the top of the content box. */
   y = 0;
-  constructor(
-    readonly width: number,
-    readonly height: number,
-    readonly margin: { top: number; right: number; bottom: number; left: number },
-  ) {}
+  constructor(width: number, height: number, margin: Margin) {
+    this.width = width;
+    this.height = height;
+    this.margin = margin;
+  }
   get contentWidth(): number {
     return this.width - this.margin.left - this.margin.right;
   }
@@ -105,7 +115,10 @@ class Layout {
 
 class Styles {
   private readonly cache = new Map<string, Style>();
-  constructor(private readonly fonts: FontSet) {}
+  private readonly fonts: FontSet;
+  constructor(fonts: FontSet) {
+    this.fonts = fonts;
+  }
   get(opts: { size: number; color: Rgb; bold?: boolean | undefined; italic?: boolean | undefined; code?: boolean | undefined; link?: string | undefined }): Style {
     const key = [opts.size, opts.color.join(","), opts.bold ? 1 : 0, opts.italic ? 1 : 0, opts.code ? 1 : 0, opts.link ?? ""].join("|");
     let s = this.cache.get(key);

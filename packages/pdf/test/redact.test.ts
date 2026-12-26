@@ -49,6 +49,47 @@ describe("redact", () => {
     expect(after!.contentHash).toBeUndefined();
   });
 
+  it("takes the data out in whatever way it is printed, with its reminder, and leaves what is still to be read", async () => {
+    const words = layoutWords([
+      ["Born", "民國77年3月5日"],
+      ["Valid", "until", "31", "Mar", "2033"],
+      ["Total", "1,234.50"],
+      ["Agent", "Erika", "Beispiel"],
+      ["Fee", "80"],
+    ]);
+    const [born, , , , , , , total, , , surname] = words.slice(1).map((w) => w.box);
+    const image = await jpegImage(800, 1000, { dpi: 100, seed: 7 });
+    // None of them says where it was read.
+    const meta = sampleMeta({
+      documentDate: "1988-03-05",
+      fields: [
+        { key: "birthDate", value: "1988-03-05", confidence: 0.9 },
+        { key: "expiryDate", value: "2033-03-31", confidence: 0.9 },
+        { key: "total", value: 1234.5, currency: "USD", confidence: 0.9 },
+        { key: "agent", value: "Erika Beispiel", confidence: 0.9 },
+        { key: "fee", value: 80, confidence: 0.9 },
+        { key: "contact", value: "Beispiel", confidence: 0.9 },
+      ],
+      reminders: [
+        { kind: "custom", title: "Total", dueDate: "2033-03-01", leadTimes: [{ days: 7 }], fieldKey: "total", enabled: true },
+        { kind: "id_expiry", title: "Pass", dueDate: "2033-03-01", leadTimes: [{ days: 7 }], fieldKey: "expiryDate", enabled: true },
+      ],
+    });
+    // The second page says the surname once more.
+    const second = await jpegImage(800, 1000, { dpi: 100, seed: 8 });
+    const pdf = await imagesToPdf([{ image, words }, { image: second, words: layoutWords([["signed", "Beispiel"]]) }], { meta });
+    const out = await redact(pdf, [born!, total!, surname!].map((box) => ({ page: 1, box })), deps);
+    const after = await readDocumentMeta(out);
+    expect(after!.fields.map((f) => f.key)).toEqual(["expiryDate", "agent", "fee", "contact"]);
+    expect(after!.documentDate).toBeNull();
+    expect(after!.reminders.map((r) => r.fieldKey)).toEqual(["expiryDate"]);
+    // The first name is half of the agent's, and it stands nowhere else.
+    const [first] = words.filter((w) => w.text === "Erika");
+    const fewer = await readDocumentMeta(await redact(pdf, [{ page: 1, box: first!.box }], deps));
+    expect(fewer!.fields.map((f) => f.key)).toEqual(["birthDate", "expiryDate", "total", "fee", "contact"]);
+    expect(fewer!.reminders).toHaveLength(2);
+  });
+
   it("rasterizes pages with real text and keeps only the remaining words", async () => {
     const pdf = await textToPdf({ title: "Account", markdown: "Customer number 987654321 is confidential.\n\nKeep this line." });
     const [before] = await extractText(pdf);

@@ -5,7 +5,7 @@
  * stays platform-neutral. Adapters: `@freedomscan/pdf/pdfjs` (Rasterizer),
  * `@freedomscan/pdf/canvas-codec` (browser ImageCodec), `@freedomscan/pdf/js-codec` (pure JS).
  *
- * CONTRACT: the exported names and signatures below are relied on by other workstreams.
+ * The names exported here are what the other packages and the apps rely on: change one together with its users.
  * Every tool returns NEW bytes; originals are never modified. Page numbers are 1-based.
  * Failures throw `PdfError` with a stable `code` (see errors.ts).
  */
@@ -29,7 +29,8 @@ export {
 export { getPdfInfo } from "./info.ts";
 
 // Configuration (fonts for non-Latin text, pdf.js asset URLs)
-export { setFontLoader, isWinAnsiText } from "./fonts.ts";
+export { isWinAnsiText } from "./fonts.ts";
+export { setFontLoader } from "./setup.ts";
 export { setPdfjs, type PdfjsConfig, type PdfjsModule } from "./pdfjs.ts";
 
 // Toolbox (§8.4)
@@ -43,6 +44,7 @@ export { mergePdfs, splitPdf, editPages, encryptPdf, decryptPdf } from "./toolbo
 export type { TextToPdfInput } from "./text-to-pdf.ts";
 export type { ExtractTextOptions } from "./extract.ts";
 export type { PageImage } from "./convert/images.ts";
+export type { PdfDocumentOptions, PdfSource } from "./convert/pdf-document.ts";
 
 type TextToPdfModule = typeof import("./text-to-pdf.ts");
 type ExtractModule = typeof import("./extract.ts");
@@ -103,7 +105,20 @@ export async function comparePdfText(...args: Parameters<CompareModule["compareP
   return (await import("./convert/compare.ts")).comparePdfText(...args);
 }
 
-/** Text-based PDF → .docx (paragraphs, headings, page breaks). */
+/**
+ * PDF with text → `OcrDocument` of @freedomscan/ocr (text, layout, tables, pictures), the input of
+ * every writer in `@freedomscan/pdf/office`. Scanned pages come back without lines: recognize them.
+ */
+export async function pdfToDocument(...args: Parameters<OfficeModule["pdfToDocument"]>): Result<OfficeModule["pdfToDocument"]> {
+  return (await import("./convert/office.ts")).pdfToDocument(...args);
+}
+
+/** The same, but kept open: it also gives the pictures that the writers cut figures out of. Call `close()` in the end. */
+export async function openPdfDocument(...args: Parameters<OfficeModule["openPdfDocument"]>): Result<OfficeModule["openPdfDocument"]> {
+  return (await import("./convert/office.ts")).openPdfDocument(...args);
+}
+
+/** Text-based PDF → .docx (headings, paragraphs, lists, tables, pictures, page size and margins). */
 export async function pdfToDocx(...args: Parameters<OfficeModule["pdfToDocx"]>): Result<OfficeModule["pdfToDocx"]> {
   return (await import("./convert/office.ts")).pdfToDocx(...args);
 }
@@ -113,11 +128,12 @@ export async function tablesToXlsx(...args: Parameters<OfficeModule["tablesToXls
   return (await import("./convert/office.ts")).tablesToXlsx(...args);
 }
 
+/** Text-based PDF → .xlsx: one sheet per table, typed cells; one sheet per page when there is none. */
 export async function pdfToXlsx(...args: Parameters<OfficeModule["pdfToXlsx"]>): Result<OfficeModule["pdfToXlsx"]> {
   return (await import("./convert/office.ts")).pdfToXlsx(...args);
 }
 
-/** One slide per page (page image + notes text). */
+/** One slide per page: the page's picture without its text, and the text in real text boxes. */
 export async function pdfToPptx(...args: Parameters<OfficeModule["pdfToPptx"]>): Result<OfficeModule["pdfToPptx"]> {
   return (await import("./convert/office.ts")).pdfToPptx(...args);
 }

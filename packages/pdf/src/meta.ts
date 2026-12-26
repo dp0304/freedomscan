@@ -22,7 +22,7 @@ import {
   decodePDFRawStream,
   type PDFDocument,
 } from "@cantoo/pdf-lib";
-import { DOCUMENT_SCHEMA_VERSION, safeParseDocumentMeta, type DocumentMeta } from "@freedomscan/schema";
+import { DOCUMENT_SCHEMA_VERSION, DocumentMeta, safeParseDocumentMeta } from "@freedomscan/schema";
 import type { PdfBytes } from "./types.ts";
 import { PdfError, invalidArg } from "./errors.ts";
 import { loadPdf, savePdf } from "./pdf.ts";
@@ -30,7 +30,8 @@ import { utf8Bytes, utf8String } from "./util/bytes.ts";
 
 export const DOCUMENT_JSON_NAME = "document.json";
 export const DOCUMENT_JSON_MIME = "application/json";
-export const XMP_NAMESPACE = "https://freedomscan.app/ns/document/1/";
+/** A name, not a page: under an address that is ours. */
+export const XMP_NAMESPACE = "https://github.com/dp0304/freedomscan/ns/document/1/";
 export const INFO_KEYS = { id: "FreedomscanId", type: "FreedomscanType", schema: "FreedomscanSchema" } as const;
 
 const SCHEMA_RE = /^freedomscan\.document\/(\d+)\.(\d+)$/;
@@ -219,7 +220,7 @@ function infoDict(doc: PDFDocument): PDFDict {
 }
 
 function validateMeta(meta: DocumentMeta): DocumentMeta {
-  const parsed = safeParseDocumentMeta(meta);
+  const parsed = DocumentMeta.safeParse(meta);
   if (!parsed.success) {
     throw invalidArg(`document.json is not valid (${parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ")})`, {
       issues: parsed.error.issues,

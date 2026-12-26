@@ -3,9 +3,10 @@
  * annotations (highlighter, text, freehand ink, stamps like "已付款"). Drawn in display space,
  * so they appear upright on rotated/cropped pages. Every tool returns NEW bytes.
  */
+import type { PDFDocument } from "@cantoo/pdf-lib";
 import type { Box } from "@freedomscan/schema";
 import type { Annotation, FontSource, ImageInput, PdfBytes, WatermarkOptions } from "../types.ts";
-import { invalidArg } from "../errors.ts";
+import { invalidArg, isPdfError } from "../errors.ts";
 import { loadPdf, pageIndices, savePdf } from "../pdf.ts";
 import { PageCanvas, type Rgb } from "../draw.ts";
 import { resolveFonts, textWidth, type ResolvedFont } from "../fonts.ts";
@@ -39,6 +40,18 @@ function containMatrix(rect: Rect, w: number, h: number, orientation: number, an
   return [m[0] * cos - m[1] * sin, m[0] * sin + m[1] * cos, m[2] * cos - m[3] * sin, m[2] * sin + m[3] * cos, m[4] * cos - m[5] * sin + cx, m[4] * sin + m[5] * cos + cy] as [number, number, number, number, number, number];
 }
 
+/** The fonts for a text, or the text as a picture when none covers it. */
+async function textOrPicture(doc: PDFDocument, text: string, wm: WatermarkOptions, fill: [number, number, number]) {
+  if (!text) return { chain: [], painted: null };
+  try {
+    return { chain: (await resolveFonts(doc, text, { font: wm.font, purpose: "watermark" })).regular, painted: null };
+  } catch (e) {
+    if (!wm.paint || !isPdfError(e, "font_required")) throw e;
+    const picture = await wm.paint(text, { color: fill });
+    return { chain: [], painted: { image: await embedImage(doc, picture), em: picture.em } };
+  }
+}
+
 /** Text or image watermark, centered or tiled, marked as an /Artifact (excluded from text extraction). */
 export async function addWatermark(pdf: PdfBytes, wm: WatermarkOptions): Promise<PdfBytes> {
   if (!wm || (!wm.text && !wm.image)) throw invalidArg("A watermark needs text or an image");
@@ -48,8 +61,8 @@ export async function addWatermark(pdf: PdfBytes, wm: WatermarkOptions): Promise
   const angle = wm.angleDeg ?? 45;
   if (!Number.isFinite(angle)) throw invalidArg("angleDeg must be a number");
   const text = wm.text ? stripControlChars(wm.text).trim() : "";
-  const chain = text ? (await resolveFonts(doc, text, { font: wm.font, purpose: "watermark" })).regular : [];
   const fill = color(wm.color, [0.45, 0.45, 0.45]);
+  const { chain, painted } = await textOrPicture(doc, text, wm, fill);
   const image = wm.image ? await embedImage(doc, wm.image) : null;
   if (wm.fontSizePt !== undefined && !(wm.fontSizePt > 0 && wm.fontSizePt <= 500)) throw invalidArg("fontSizePt must be between 0 and 500");
 
@@ -61,6 +74,10 @@ export async function addWatermark(pdf: PdfBytes, wm: WatermarkOptions): Promise
     const cos = Math.cos(a);
     const sin = Math.sin(a);
     const drawTextAt = (cx: number, cy: number, size: number) => {
+      if (painted) {
+        const [w, h] = [(painted.image.displayWidth / painted.em) * size, (painted.image.displayHeight / painted.em) * size];
+        return c.image(painted.image.ref, containMatrix({ x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 }, w, h, 1, angle));
+      }
       const w = textWidth(chain, text, size);
       // start so that the text's center lands on (cx, cy)
       const dx = -w / 2;
@@ -68,7 +85,7 @@ export async function addWatermark(pdf: PdfBytes, wm: WatermarkOptions): Promise
       c.text(chain, text, cx + dx * cos - dy * sin, cy + dx * sin + dy * cos, size, { color: fill, angleDeg: angle });
     };
     if (text) {
-      const unit = textWidth(chain, text, 1) || 1;
+      const unit = (painted ? painted.image.displayWidth / painted.em : textWidth(chain, text, 1)) || 1;
       if (wm.tiled) {
         const size = wm.fontSizePt ?? Math.max(10, Math.min(28, Math.min(W, H) / 18));
         const w = unit * size;

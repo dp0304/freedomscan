@@ -2,7 +2,7 @@
  * Page-level tools (§8.4): merge, split, page edit, encrypt/decrypt. Every tool returns NEW bytes.
  * Page numbers are 1-based.
  */
-import { PDFName, PDFNumber, PDFRef, degrees, type PDFDocument, type PDFPage } from "@cantoo/pdf-lib";
+import { PDFName, degrees, type PDFDocument, type PDFPage } from "@cantoo/pdf-lib";
 import type { PaperSize } from "@freedomscan/schema";
 import type { PageOp, PdfBytes, SplitSpec } from "../types.ts";
 import { PdfError, invalidArg } from "../errors.ts";
@@ -10,6 +10,8 @@ import { createPdf, loadPdf, pageIndices, savePdf } from "../pdf.ts";
 import { paperSizePt } from "../create.ts";
 import { boxToUserRect, normalizeBox, normalizeRotation, pageFrame } from "../geometry.ts";
 import { copyBytes } from "../util/bytes.ts";
+import { preparedPassword } from "../util/lock.ts";
+import { dropPages, importPages, setPageOrder } from "./page-tree.ts";
 
 async function loadInput(pdf: PdfBytes, label: string): Promise<PDFDocument> {
   try {
@@ -30,8 +32,7 @@ export async function mergePdfs(inputs: (PdfBytes | { pdf: PdfBytes; pages?: num
     const src = await loadInput(bytes, `File ${i + 1}`);
     const indices = pageIndices(input instanceof Uint8Array ? undefined : input.pages, src.getPageCount());
     if (i === 0) copyDocInfo(src, out);
-    const copied = await out.copyPages(src, indices);
-    for (const p of copied) out.addPage(p);
+    for (const p of importPages(out, src, indices)) out.addPage(p);
   }
   return savePdf(out);
 }
@@ -75,8 +76,7 @@ export async function splitPdf(pdf: PdfBytes, spec: SplitSpec): Promise<PdfBytes
   for (const g of groups) {
     const out = await createPdf();
     copyDocInfo(src, out);
-    const copied = await out.copyPages(src, pageIndices(g, n));
-    for (const p of copied) out.addPage(p);
+    for (const p of importPages(out, src, pageIndices(g, n))) out.addPage(p);
     parts.push(await savePdf(out));
   }
   return parts;
@@ -112,9 +112,9 @@ export async function editPages(pdf: PdfBytes, ops: PageOp[]): Promise<PdfBytes>
         break;
       }
       case "delete": {
-        const del = [...new Set(pageIndices(op.pages, count))].sort((a, b) => b - a);
-        if (del.length >= count) throw invalidArg("A PDF must keep at least one page");
-        for (const idx of del) doc.removePage(idx);
+        const del = new Set(pageIndices(op.pages, count));
+        if (del.size >= count) throw invalidArg("A PDF must keep at least one page");
+        dropPages(doc, del);
         break;
       }
       case "reorder": {
@@ -133,8 +133,7 @@ export async function editPages(pdf: PdfBytes, ops: PageOp[]): Promise<PdfBytes>
       case "insert_pdf": {
         const after = insertionPoint(op.after, count);
         const other = await loadInput(op.pdf, "Inserted PDF");
-        const copied = await doc.copyPages(other, pageIndices(op.pages, other.getPageCount()));
-        copied.forEach((p, k) => doc.insertPage(after + k, p));
+        importPages(doc, other, pageIndices(op.pages, other.getPageCount())).forEach((p, k) => doc.insertPage(after + k, p));
         break;
       }
       case "crop": {
@@ -154,32 +153,6 @@ export async function editPages(pdf: PdfBytes, ops: PageOp[]): Promise<PdfBytes>
   return savePdf(doc);
 }
 
-/**
- * Replace the page tree with a flat one in the given order. (pdf-lib's removePage deletes the page
- * object, so remove + insert cannot be used to move pages.) Inherited attributes are pushed down.
- */
-function setPageOrder(doc: PDFDocument, pages: PDFPage[]): void {
-  const rootRef = doc.catalog.get(PDFName.of("Pages"));
-  if (!(rootRef instanceof PDFRef)) throw new PdfError("invalid_pdf", "The page tree root is not an indirect object");
-  for (const p of pages) {
-    for (const key of ["Resources", "MediaBox", "CropBox", "Rotate"]) {
-      const name = PDFName.of(key);
-      if (!p.node.has(name)) {
-        const v = p.node.getInheritableAttribute(name);
-        if (v !== undefined) p.node.set(name, v);
-      }
-    }
-  }
-  const root = doc.catalog.Pages();
-  root.set(PDFName.of("Kids"), doc.context.obj(pages.map((p) => p.ref)));
-  root.set(PDFName.of("Count"), PDFNumber.of(pages.length));
-  for (const p of pages) p.node.setParent(rootRef);
-  // pdf-lib caches the page list.
-  const internals = doc as unknown as { pageCache: { invalidate(): void }; pageCount?: number };
-  internals.pageCache.invalidate();
-  internals.pageCount = pages.length;
-}
-
 function insertionPoint(after: number, count: number): number {
   if (!Number.isInteger(after) || after < 0 || after > count) {
     throw new PdfError("page_out_of_range", `Cannot insert after page ${String(after)} (this PDF has ${count} pages; use 0 for the start)`, { after, pageCount: count });
@@ -187,13 +160,16 @@ function insertionPoint(after: number, count: number): number {
   return after;
 }
 
-/** Password-protect (AES-256). Without `ownerPassword` the user password is also the owner password. */
+/**
+ * Password-protect (AES-256). Without `ownerPassword` the user password is also the owner password: as it was typed, for
+ * programs that don't prepare it.
+ */
 export async function encryptPdf(pdf: PdfBytes, opts: { userPassword: string; ownerPassword?: string }): Promise<PdfBytes> {
   if (!opts || typeof opts.userPassword !== "string" || opts.userPassword.length === 0) throw invalidArg("A non-empty password is required");
   const doc = await loadPdf(pdf);
   doc.encrypt({
-    userPassword: opts.userPassword,
-    ownerPassword: opts.ownerPassword || opts.userPassword,
+    userPassword: preparedPassword(opts.userPassword),
+    ownerPassword: opts.ownerPassword ? preparedPassword(opts.ownerPassword) : opts.userPassword,
     permissions: { printing: "highResolution", modifying: true, copying: true, annotating: true, fillingForms: true, contentAccessibility: true, documentAssembly: true },
   });
   return savePdf(doc, { useObjectStreams: false });

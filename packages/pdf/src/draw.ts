@@ -24,15 +24,16 @@ export interface TextStyle {
 const rgbOp = (c: Rgb, stroke = false) => `${c.map((v) => fmt(Math.min(1, Math.max(0, v)), 4)).join(" ")} ${stroke ? "RG" : "rg"}`;
 
 export class PageCanvas {
+  readonly page: PDFPage;
   readonly frame: PageFrame;
+  private readonly doc: PDFDocument;
   private readonly parts: string[] = [];
   private readonly fontKeys = new Map<PDFFont, string>();
   private readonly gsKeys = new Map<string, string>();
 
-  constructor(
-    private readonly doc: PDFDocument,
-    readonly page: PDFPage,
-  ) {
+  constructor(doc: PDFDocument, page: PDFPage) {
+    this.doc = doc;
+    this.page = page;
     page.node.normalize();
     this.frame = pageFrame(page);
   }

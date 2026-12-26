@@ -6,14 +6,14 @@
  *    (measured from how large each image is drawn), re-encode as JPEG; keep a new image only if
  *    smaller. The invisible text layer and all other content stay untouched.
  * 3. With a byte limit: binary search over a (DPI, quality) ladder, using per-image sizes to estimate
- *    and a real save to confirm.
+ *    and a real save to confirm. Long documents are searched on a few of their pictures.
  * 4. Still too big and some pages are vector/text (not scans): rasterize those pages via the
  *    injected rasterizer and rebuild them as image + invisible text layer.
  * 5. Impossible targets return `achieved: false` with the smallest result, a reason and suggestions.
  */
 import { PDFName, type PDFDocument, type PDFRawStream, type PDFRef } from "@cantoo/pdf-lib";
 import type { CompressResult, CompressSuggestionCode, CompressTarget, PdfBytes, RenderDeps } from "../types.ts";
-import { invalidArg } from "../errors.ts";
+import { invalidArg, isPdfError } from "../errors.ts";
 import { loadPdf, savePdf } from "../pdf.ts";
 import { analyzePage, displayedSize, type PageAnalysis } from "../content/analyze.ts";
 import { decodeImageXObject, imageInfo, type ImageXObjectInfo } from "../image/pdf-image.ts";
@@ -49,6 +49,9 @@ const LADDER: Setting[] = [
   { dpi: 60, quality: 0.35 },
   { dpi: 50, quality: 0.3 },
 ];
+
+/** So many pictures stand for a long document while its setting is searched. */
+const SAMPLE = 5;
 
 /** Lowest DPI we rasterize vector pages at (text must stay legible). */
 const MIN_RASTER_DPI = 96;
@@ -95,15 +98,37 @@ function effectiveDpi(c: Candidate): number {
   return Math.min(c.info.width / wIn, c.info.height / hIn);
 }
 
+/**
+ * Pictures that each stand for the same share of the bytes: a large one is more likely to be among
+ * them, and may count twice. Null when looking at all of them is hardly more work.
+ */
+function sampleOf(all: Candidate[]): Candidate[] | null {
+  if (all.length <= 2 * SAMPLE) return null;
+  const total = all.reduce((n, c) => n + c.info.byteLength, 0);
+  const out: Candidate[] = [];
+  let sum = 0;
+  for (const c of all) {
+    sum += c.info.byteLength;
+    while (out.length < SAMPLE && sum >= ((out.length + 0.5) / SAMPLE) * total) out.push(c);
+  }
+  return out;
+}
+
 /** Re-encode every candidate at `s`; returns replacements that are actually smaller. */
-async function encodeAll(doc: PDFDocument, candidates: Candidate[], s: Setting, deps: RenderDeps): Promise<Map<Candidate, PDFRawStream>> {
+async function encodeAll(doc: PDFDocument, candidates: Candidate[], s: Setting, deps: RenderDeps, onProgress?: (fraction: number) => void): Promise<Map<Candidate, PDFRawStream>> {
   const out = new Map<Candidate, PDFRawStream>();
-  for (const c of candidates) {
+  for (const [i, c] of candidates.entries()) {
+    await deps.checkpoint?.();
+    onProgress?.(i / candidates.length);
     const decoded = await decodeImageXObject(c.stream, deps.codec).catch(() => null);
     if (!decoded || decoded.encoding === "bilevel") continue;
     let img = decoded.raster;
     const scale = Math.min(1, s.dpi / effectiveDpi(c));
-    if (scale < 0.97) img = resize(img, Math.max(1, Math.round(img.width * scale)), Math.max(1, Math.round(img.height * scale)));
+    if (scale < 0.97) {
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      img = deps.codec.resize ? await deps.codec.resize(img, w, h) : resize(img, w, h);
+    }
     const stream = await encodeImageXObject(doc.context, img, "jpeg", deps.codec, s.quality);
     const smask = c.stream.dict.get(PDFName.of("SMask"));
     if (smask) stream.dict.set(PDFName.of("SMask"), smask);
@@ -144,7 +169,7 @@ export async function compressPdf(pdf: PdfBytes, target: CompressTarget, deps: R
 
   if (preset) {
     const s = PRESETS[preset];
-    apply(doc, await encodeAll(doc, candidates, s, deps), originals);
+    apply(doc, await encodeAll(doc, candidates, s, deps, deps.onProgress), originals);
     return result(await savePdf(doc), s, true);
   }
   const limit = maxBytes!;
@@ -155,17 +180,40 @@ export async function compressPdf(pdf: PdfBytes, target: CompressTarget, deps: R
   if (baseline.length <= limit) return result(baseline, undefined, true);
   const fixed = baseline.length - candidates.reduce((n, c) => n + c.info.byteLength, 0);
 
+  const sample = sampleOf(candidates);
+  // The search takes about five rounds, and a long document one or two more over everything.
+  const work = sample ? 5 * SAMPLE + 1.6 * candidates.length : 6 * candidates.length;
+  let done = 0;
+  const encode = async (list: Candidate[], i: number) => {
+    const made = await encodeAll(doc, list, LADDER[i]!, deps, (f) => deps.onProgress?.(Math.min(0.95, (done + f * list.length) / work)));
+    done += list.length;
+    return made;
+  };
+
   const cache = new Map<number, { replacements: Map<Candidate, PDFRawStream>; estimate: number }>();
   const attempt = async (i: number) => {
     let r = cache.get(i);
     if (!r) {
-      const replacements = await encodeAll(doc, candidates, LADDER[i]!, deps);
+      const replacements = await encode(candidates, i);
       let estimate = fixed;
       for (const c of candidates) estimate += replacements.get(c)?.contents.length ?? c.info.byteLength;
       r = { replacements, estimate };
       cache.set(i, r);
     }
     return r;
+  };
+  const guesses = new Map<number, number>();
+  /** Size at a setting: exact for short documents, else what the sample says. */
+  const guess = async (i: number): Promise<number> => {
+    if (!sample) return (await attempt(i)).estimate;
+    let g = guesses.get(i);
+    if (g === undefined) {
+      const made = await encode([...new Set(sample)], i);
+      const share = sample.reduce((n, c) => n + (made.get(c)?.contents.length ?? c.info.byteLength) / c.info.byteLength, 0) / sample.length;
+      g = fixed + (baseline.length - fixed) * share;
+      guesses.set(i, g);
+    }
+    return g;
   };
 
   let smallest: { bytes: Uint8Array; s: Setting } = { bytes: baseline, s: LADDER[0]! };
@@ -178,26 +226,33 @@ export async function compressPdf(pdf: PdfBytes, target: CompressTarget, deps: R
 
   if (candidates.length > 0) {
     const last = LADDER.length - 1;
-    if ((await attempt(last)).estimate <= limit) {
-      // Highest quality whose estimate fits; confirm with a real save, stepping down if needed.
+    let at = last;
+    if ((await guess(last)) <= limit) {
+      // Highest quality that seems to fit.
       let lo = 0;
-      let hi = last;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if ((await attempt(mid)).estimate <= limit) hi = mid;
+      while (lo < at) {
+        const mid = (lo + at) >> 1;
+        if ((await guess(mid)) <= limit) at = mid;
         else lo = mid + 1;
       }
-      for (let i = lo; i <= last; i++) {
-        const bytes = await saveAt(i);
-        if (bytes.length <= limit) return result(bytes, LADDER[i], true);
+      if (sample && at > 0) {
+        // The sample can be a little off: measured on everything, the next better setting may fit, too.
+        const off = (await attempt(at)).estimate / (await guess(at));
+        if ((await guess(at - 1)) * off <= limit && (await attempt(at - 1)).estimate <= limit) at -= 1;
       }
-    } else await saveAt(last);
+    }
+    // Confirm with a real save, stepping down if needed.
+    for (let i = at; i <= last; i++) {
+      if (i < last && (await attempt(i)).estimate > limit) continue;
+      const bytes = await saveAt(i);
+      if (bytes.length <= limit) return result(bytes, LADDER[i], true);
+    }
   }
 
   // Rasterize pages that are not plain scans (vector drawings, real text) as a last resort.
   const vectorPages = analyses.map((a, i) => ({ a, i })).filter(({ a }) => a.hasOtherText || a.hasVector || a.inlineImages > 0 || (a.images.length === 0 && !a.incomplete));
   if (vectorPages.length > 0 && deps.rasterizer) {
-    const extracted = await extractText(pdf).catch(() => null);
+    const extracted = await extractText(pdf, { fields: false }).catch(() => null);
     for (let i = LADDER.findIndex((s) => s.dpi <= 150); i < LADDER.length && LADDER[i]!.dpi >= MIN_RASTER_DPI; i++) {
       const s = LADDER[i]!;
       const work = await loadPdf(pdf);
@@ -207,7 +262,13 @@ export async function compressPdf(pdf: PdfBytes, target: CompressTarget, deps: R
       apply(work, await encodeAll(work, workCandidates, s, deps), workOriginals);
       const writer = new TextLayerWriter(work);
       for (const { i: pageIndex } of vectorPages) {
-        const raster = await deps.rasterizer.renderPage(pdf, pageIndex, { dpi: s.dpi });
+        await deps.checkpoint?.();
+        // A page that can't be drawn completely stays what it is.
+        const raster = await deps.rasterizer.renderPage(pdf, pageIndex, { dpi: s.dpi, whole: true }).catch((e: unknown) => {
+          if (isPdfError(e, "unsupported_image")) return null;
+          throw e;
+        });
+        if (!raster) continue;
         await replacePageWithImage(work, pageIndex, raster, extracted?.[pageIndex]?.words ?? [], { codec: deps.codec, quality: s.quality, writer, keepAnnots: true });
       }
       writer.finish();

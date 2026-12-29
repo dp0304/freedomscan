@@ -42,6 +42,8 @@ freedomscan/                     (github.com/dp0304/freedomscan; local folder ma
 │  ├─ ai/       @freedomscan/ai       client for the user's own AI account or a local model; server routing, quota, citations
 │  ├─ mcp/      @freedomscan/mcp      remote MCP server (10 tools, permissions, proposals, audit)
 │  └─ ui/       @freedomscan/ui       design tokens, icons and scenes, React web components
+├─ crates/
+│  └─ imaging/                   Rust: from the photo to the scan a second time, to the pixel, as WebAssembly for all apps (its README)
 ├─ services/
 │  └─ server/   @freedomscan/server   Hono API on Node 24 + node:sqlite; one deployment = one region
 ├─ apps/
@@ -49,7 +51,7 @@ freedomscan/                     (github.com/dp0304/freedomscan; local folder ma
 │  ├─ tools/    @freedomscan/tools    Astro static SEO tool pages, 10 languages, in-browser processing
 │  └─ portal/   @freedomscan/portal   public no-login pages: inbox sender, share viewer, phone hand-off
 ├─ infra/                        self-host packaging: Dockerfile, compose, every setting explained
-└─ scripts/                      locked.sh: one install at a time (see §5); notices.ts: licences of what is shipped
+└─ scripts/                      locked.sh: one install at a time (see §5); native.ts: builds crates/; notices.ts: licences of what is shipped
 
 freedomscan-ios/                 (github.com/dp0304/freedomscan-ios)      Expo SDK 58 app, iOS only
 freedomscan-android/             (github.com/dp0304/freedomscan-android)  Expo SDK 58 app, Android only

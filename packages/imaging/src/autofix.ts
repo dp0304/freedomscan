@@ -41,7 +41,7 @@ import { assertImage, clamp } from "./internal/util.ts";
 import { photoModel } from "./internal/photograph.ts";
 import { type MoireAnalysis, measuringCopy, moireAnalysis, reduceMoireWith, SCREEN_TEXTURE } from "./moire.ts";
 import { sharpen } from "./sharpen.ts";
-import { ghostMap, liftGhosts, type ShowThroughAnalysis } from "./showthrough.ts";
+import { ghostsOn, type ShowThroughAnalysis } from "./showthrough.ts";
 
 export type AutoFixId = "shadows" | "lighting" | "color_cast" | "show_through" | "moire" | "grain" | "sharpen" | "specks";
 
@@ -374,13 +374,14 @@ function* pipeline(img: RgbaImage, opts: AutoFixOptions): Generator<StepRequest,
   let screen = false;
   let screenHint = false;
   if (!skip.has("moire")) {
-    const page = measuringCopy(img); // shared by the analysis and the reduction
-    const ma = moireAnalysis(img, 8, false, page, opts.photo);
+    let page: RgbaImage | undefined;
+    const copy = (): RgbaImage => (page ??= measuringCopy(img)); // shared by the analysis and the reduction
+    const ma = moireAnalysis(img, 8, false, opts.photo, copy);
     analysis.moire = ma;
     moire = ma.score >= MOIRE;
     screen = ma.texture >= SCREEN_TEXTURE;
     screenHint = ma.texture >= SCREEN_HINT;
-    if (wants("moire", moire)) yield* run("moire", () => reduceMoireWith(img, { known: !!opts.replay }, ma, page));
+    if (wants("moire", moire)) yield* run("moire", () => reduceMoireWith(img, { known: !!opts.replay }, ma, copy));
   }
 
   // … and grain, unless what looks like it is a screen's pattern
@@ -419,19 +420,16 @@ function* pipeline(img: RgbaImage, opts: AutoFixOptions): Generator<StepRequest,
   // 3. show-through (pictures located with the input's paper model: same geometry); a screen has no back
   let text: ShowThroughAnalysis | null = null;
   if (!skip.has("show_through") && (!(screen || photo) || force.has("show_through"))) {
-    const gm = ghostMap(cur, 0.75, false, model); // lifting adds the background only if needed
-    analysis.showThrough = text = gm.analysis;
-    if (wants("show_through", gm.analysis.score >= SHOW_THROUGH)) {
-      const at = cur;
-      yield* run("show_through", () => liftGhosts(at, gm));
-    }
+    const ghosts = ghostsOn(cur, 0.75, model);
+    analysis.showThrough = text = ghosts.analysis;
+    if (wants("show_through", text.score >= SHOW_THROUGH)) yield* run("show_through", () => ghosts.lifted());
   }
 
   // softness of the text: the steepness of its edges for their depth, which does not depend on
   // the resolution (on a moiré page it only informs: sharpening would bring the pattern back)
   let soft = 0;
   if (!skip.has("sharpen") && !photo) {
-    text ??= ghostMap(cur, 0.75, false, model).analysis;
+    text ??= ghostsOn(cur, 0.75, model).analysis;
     if (text.textMarks >= 50) soft = clamp((CRISP_TEXT - text.textSharpness) / SOFT_RANGE, 0, 1);
   }
   analysis.softness = soft;

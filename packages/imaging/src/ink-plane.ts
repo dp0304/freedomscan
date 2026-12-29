@@ -1,5 +1,6 @@
 import type { RgbaImage } from "./types.ts";
 import { cellsOf, fillsOf, onPaper } from "./internal/fills.ts";
+import { native } from "./internal/native.ts";
 import { normalizeToPaper, paperOf } from "./internal/paper.ts";
 import { resamplePlane } from "./internal/resample.ts";
 import { assertImage } from "./internal/util.ts";
@@ -21,6 +22,8 @@ export interface InkPlane {
  */
 export function inkPlane(img: RgbaImage, side = Infinity): InkPlane {
   assertImage(img, "inkPlane");
+  const done = native()?.ink(img, side);
+  if (done) return done;
   const { width: W, height: H } = img;
   const data = new Uint8Array(W * H);
   // (the model of the paper stays known for the analysis of the ink that follows)

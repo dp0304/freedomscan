@@ -9,7 +9,8 @@
  * like what lies outside the outline, all along, and if it ends at paper.
  */
 import { applyHomography, computeHomography } from "./internal/geometry.ts";
-import { fastDownscale } from "./internal/resample.ts";
+import { native } from "./internal/native.ts";
+import { downscaledSize, fastDownscale } from "./internal/resample.ts";
 import { assertImage, clamp } from "./internal/util.ts";
 import type { Quad, RgbaImage } from "./types.ts";
 
@@ -36,6 +37,9 @@ const ANY = 0.6;
 /** What an edge is worth there, per point: paper ends at once, a shadow on it does not. */
 const SHARP = 2.5;
 
+/** Points along a side of the copy that is so long. */
+const pointsAlong = (long: number): number => Math.max(1, Math.floor(long / STEP));
+
 /** One side of the page as rows of pixels going in from the edge. */
 interface Strip {
   /** Points along the side, and pixels across. */
@@ -51,7 +55,7 @@ function stripOf(img: RgbaImage, side: number, deep: number): Strip {
   const { width: w, height: h, data } = img;
   const lying = side % 2 === 0; // (top, bottom)
   const [long, across] = lying ? [w, h] : [h, w];
-  const n = Math.max(1, Math.floor(long / STEP));
+  const n = pointsAlong(long);
   const rgb = new Float32Array(3 * n * deep);
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < deep; j++) {
@@ -157,7 +161,7 @@ function depths(cost: Float32Array, n: number, deep: number): Int32Array {
 }
 
 /** What lies outside the outline beside each point: its colour, and how much it changes across; null where the photo ends. */
-type Outside = { c: Colour; rough: number } | null;
+export type Outside = { c: Colour; rough: number } | null;
 
 function outside(photo: RgbaImage, H: readonly number[], side: number, n: number, across: number, long: number): Outside[] {
   const own: Outside[] = [];
@@ -243,14 +247,20 @@ export function pageEdges(page: RgbaImage, photo: RgbaImage, quad: Quad): PageEd
   assertImage(page, "pageEdges");
   assertImage(photo, "pageEdges");
   const H = computeHomography([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }], quad);
-  const small = fastDownscale(page, VIEW).image;
-  const [w, h] = [small.width, small.height];
+  const [w, h] = downscaledSize(page.width, page.height, VIEW);
   const deep = Math.round(REACH * Math.min(w, h));
   if (!H || deep < 6) return null;
+  const around = [0, 1, 2, 3].map((side) => {
+    const [long, across] = side % 2 === 0 ? [w, h] : [h, w];
+    return outside(photo, H, side, pointsAlong(long), across, Math.max(w, h));
+  });
+  const done = native()?.edges(page, around);
+  if (done) return done.found;
+  const small = fastDownscale(page, VIEW).image;
   let area = 0;
   const found = [0, 1, 2, 3].map((side): number[] | null => {
     const s = stripOf(small, side, 2 * deep);
-    const ring = outside(photo, H, side, s.n, s.across, Math.max(w, h));
+    const ring = around[side];
     if (ring.filter(Boolean).length < 0.1 * s.n) return null; // (the page runs out of the picture here)
     // The paper is first looked for behind the deepest wedge, then right behind the one that was found.
     let paper = paperBeside(s, () => deep, deep, 12);
@@ -325,6 +335,8 @@ export function pageEdges(page: RgbaImage, photo: RgbaImage, quad: Quad): PageEd
 /** Carries the paper on over the table at the edges of a page: `edges` as `pageEdges` found them, on the page at any size. */
 export function coverEdges(page: RgbaImage, edges: PageEdges): RgbaImage {
   assertImage(page, "coverEdges");
+  const done = native()?.covered(page, edges);
+  if (done) return done;
   const { width: W, height: H } = page;
   const small = fastDownscale(page, VIEW).image;
   const data = new Uint8ClampedArray(page.data);

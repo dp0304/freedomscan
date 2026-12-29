@@ -3,7 +3,7 @@
  * evened out, print crisp. What counts as handwriting is decided in handwriting.ts.
  */
 import { applyFilter } from "./filters.ts";
-import { type HandwritingSegmentation, type HandwritingSegmenter, INK_CLASS, planRemoval, withoutStrokes } from "./handwriting.ts";
+import { type HandwritingSegmentation, type HandwritingSegmenter, INK_CLASS, withoutHandwriting } from "./handwriting.ts";
 import { assertImage } from "./internal/util.ts";
 import type { Rgb, RgbaImage } from "./types.ts";
 
@@ -55,7 +55,7 @@ export interface ExamCleanResult {
  */
 export function cleanExamPaper(img: RgbaImage, opts: ExamCleanOptions = {}): ExamCleanResult {
   assertImage(img, "cleanExamPaper");
-  const plan = planRemoval(
+  const { image, base, mask, classes, printLevel, paper } = withoutHandwriting(
     img,
     {
       mode: opts.keepRed ? "answers_only" : "all",
@@ -63,23 +63,23 @@ export function cleanExamPaper(img: RgbaImage, opts: ExamCleanOptions = {}): Exa
       blackInk: opts.blackInk,
       segmentation: opts.segmentation,
     },
+    opts.base !== false,
     "cleanExamPaper",
   );
   const whiten = opts.whiten ?? true;
   const look = (page: RgbaImage): RgbaImage => (whiten ? applyFilter(page, "clear") : page);
   const count = new Array<number>(8).fill(0);
-  for (const k of plan.classes) count[k]++;
+  for (const k of classes) count[k]++;
   let removed = 0;
-  for (const m of plan.remove) if (m) removed++;
-  const level = plan.bg.level;
+  for (const m of mask) if (m) removed++;
   return {
-    image: look(withoutStrokes(img, plan)),
-    mask: plan.remove,
-    classes: plan.classes,
-    base: opts.base === false ? undefined : look(withoutStrokes(img, { ...plan, remove: new Uint8Array(plan.remove.length) })),
-    paperColor: whiten ? [255, 255, 255] : [Math.round(level[0]), Math.round(level[1]), Math.round(level[2])],
+    image: look(image),
+    mask,
+    classes,
+    base: base && look(base),
+    paperColor: whiten ? [255, 255, 255] : [Math.round(paper[0]), Math.round(paper[1]), Math.round(paper[2])],
     stats: {
-      removedFraction: removed / plan.remove.length,
+      removedFraction: removed / mask.length,
       pixels: {
         pen: count[INK_CLASS.pen],
         red: count[INK_CLASS.red],
@@ -89,7 +89,7 @@ export function cleanExamPaper(img: RgbaImage, opts: ExamCleanOptions = {}): Exa
         print: count[INK_CLASS.dark] + count[INK_CLASS.letterhead],
       },
       segmenter: !!opts.segmentation,
-      printLevel: Math.round(plan.printLevel),
+      printLevel: Math.round(printLevel),
     },
   };
 }

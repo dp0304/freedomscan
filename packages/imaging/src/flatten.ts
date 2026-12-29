@@ -14,6 +14,7 @@
  * once, on a small copy.
  */
 import { type CurlFrame, type DewarpOptions, edgesIn, type LineDetection, type LineObs, linesIn, type PageCurl, planCurl, trimToPage } from "./dewarp.ts";
+import { native } from "./internal/native.ts";
 import { estimatePaper, normalizeToPaper } from "./internal/paper.ts";
 import { fastDownscale, packedPixels } from "./internal/resample.ts";
 import { findRules, ruleStrip, transposed } from "./internal/rules.ts";
@@ -62,9 +63,11 @@ export function flattenPage(img: RgbaImage, opts: FlattenOptions = {}): FlattenR
   assertImage(img, "flattenPage");
   const drawn = opts.pixels ?? img;
   if (drawn.width !== img.width || drawn.height !== img.height) throw new RangeError(`@freedomscan/imaging: flattenPage: pixels are ${drawn.width}×${drawn.height}, the page ${img.width}×${img.height}`);
+  const asItIs: FlattenResult = { image: drawn, flat: true, bow: 0, sideBow: 0 };
+  const done = native()?.flattened(img, opts);
+  if (done) return done.found ?? asItIs;
   const least = opts.minBow ?? Math.max(2, 0.0015 * Math.max(img.width, img.height));
   const model: DewarpOptions = { minCurlPx: least, cropToEdges: opts.cropToEdges ?? true, ...(opts.focalLength ? { focalLength: opts.focalLength } : {}) };
-  const asItIs: FlattenResult = { image: drawn, flat: true, bow: 0, sideBow: 0 };
   // judged on an evenly lit copy: the edge of a shadow is not the side of the page
   const copy = fastDownscale(img, VIEW).image;
   const paper = estimatePaper(copy);

@@ -35,6 +35,7 @@ import { boxBlur } from "./internal/channel.ts";
 import { closeMask, dilateMask, openMask } from "./internal/binmorph.ts";
 import { labelComponents } from "./internal/components.ts";
 import { estimateChannelShift, readAlignedRow } from "./internal/lateral-ca.ts";
+import { native } from "./internal/native.ts";
 import { fastDownscale, resamplePlane, upsamplePlane } from "./internal/resample.ts";
 import { findSeals, onSeal, type Seal, sealInk } from "./internal/seals.ts";
 import { BOTH, coveredRules, FAINT, PLATE, RULE, SEAL, STROKE, thinLines, voteStrokes } from "./internal/strokes.ts";
@@ -1888,6 +1889,8 @@ function markBlackInk(
 /** Classify every pixel (paper / print / pen / red / pencil / highlighter) — v2 heuristics. */
 export function classifyInk(img: RgbaImage): HandwritingAnalysis {
   assertImage(img, "classifyInk");
+  const told = native()?.classes(img);
+  if (told) return told;
   const a = analyzeInk(img, { pencil: true, blackInk: false });
   return { classes: a.classes, darkness: a.darkness };
 }
@@ -2086,7 +2089,7 @@ function pencilOrInk(a: InkAnalysis, W: number, H: number): void {
   for (let i = 0; i < labels.length; i++) if (pencil[labels[i]]) c[i] = INK_CLASS.pencil;
 }
 
-export interface RemovalPlan {
+interface RemovalPlan {
   remove: Uint8Array;
   classes: Uint8Array;
   darkness: Uint8Array;
@@ -2101,15 +2104,15 @@ export interface RemovalPlan {
 /** Longest side the classification runs at; larger pages are analysed downscaled. */
 const ANALYSIS_MAX_SIDE = 2400;
 
-export function planRemoval(img: RgbaImage, opts: HandwritingOptions, fn: string): RemovalPlan {
+function planRemoval(img: RgbaImage, opts: HandwritingOptions): RemovalPlan {
   const W = img.width;
   const H = img.height;
   const ds = fastDownscale(img, ANALYSIS_MAX_SIDE);
-  if (ds.image === img) return planRemovalAt(img, opts, fn);
+  if (ds.image === img) return planRemovalAt(img, opts);
   // Analyse the downscaled page, bring mask (bilinear, ≥ 50 %) and classes (nearest) back.
   const sw = ds.image.width;
   const sh = ds.image.height;
-  const small = planRemovalAt(ds.image, opts, fn);
+  const small = planRemovalAt(ds.image, opts);
   const up = upsamplePlane(Float32Array.from(small.remove), sw, sh, W, H);
   const remove = new Uint8Array(W * H);
   for (let i = 0; i < remove.length; i++) if (up[i] >= 128) remove[i] = 255;
@@ -2130,7 +2133,7 @@ export function planRemoval(img: RgbaImage, opts: HandwritingOptions, fn: string
   return { remove, classes, darkness, bg: paperOf(img), fills: small.fills, hl, printLevel: small.printLevel, rules };
 }
 
-function planRemovalAt(img: RgbaImage, opts: HandwritingOptions, fn: string): RemovalPlan {
+function planRemovalAt(img: RgbaImage, opts: HandwritingOptions): RemovalPlan {
   const W = img.width;
   const H = img.height;
   const n = W * H;
@@ -2140,9 +2143,6 @@ function planRemovalAt(img: RgbaImage, opts: HandwritingOptions, fn: string): Re
   let rules: Uint8Array | undefined;
   const remove = new Uint8Array(n);
   if (seg) {
-    if (!(seg.width > 0 && seg.height > 0) || [seg.handwriting, seg.print ?? seg.handwriting].some((p) => p.length !== seg.width * seg.height)) {
-      fail(fn, "segmentation planes do not match their size");
-    }
     const removeBlack = opts.darkStrokes !== "keep";
     a = analyzeInk(img, { pencil: removeBlack, blackInk: false });
     rules = decideBySegmentation(a, seg, W, H, removeRed, removeBlack, remove);
@@ -2240,8 +2240,42 @@ export function removeHandwriting(
 ): { image: RgbaImage; mask: Uint8Array } {
   assertImage(img, "removeHandwriting");
   if (opts?.mode !== "all" && opts?.mode !== "answers_only") fail("removeHandwriting", 'mode must be "all" or "answers_only"');
-  const plan = planRemoval(img, opts, "removeHandwriting");
-  return { image: withoutStrokes(img, plan), mask: plan.remove };
+  const { image, mask } = withoutHandwriting(img, opts, false, "removeHandwriting");
+  return { image, mask };
+}
+
+/** @internal A page without what somebody wrote on it, and what was found out on the way. */
+export interface WithoutStrokes {
+  image: RgbaImage;
+  /** Asked for: the page with everything on it, only the highlighter off its print. */
+  base?: RgbaImage;
+  /** 255 = taken off. */
+  mask: Uint8Array;
+  /** INK_CLASS per pixel. */
+  classes: Uint8Array;
+  /** Typical darkness of the print. */
+  printLevel: number;
+  /** Colour of the paper. */
+  paper: Rgb;
+}
+
+/** @internal `removeHandwriting` and `cleanExamPaper` in one; `fn` is the name for errors. */
+export function withoutHandwriting(img: RgbaImage, opts: HandwritingOptions, base: boolean, fn: string): WithoutStrokes {
+  const seg = opts.segmentation;
+  if (seg && (!(seg.width > 0 && seg.height > 0) || [seg.handwriting, seg.print, seg.grading, seg.ink].some((p) => p && p.length !== seg.width * seg.height))) {
+    fail(fn, "segmentation planes do not match their size");
+  }
+  const done = native()?.strokes(img, opts, base);
+  if (done) return done;
+  const plan = planRemoval(img, opts);
+  return {
+    image: withoutStrokes(img, plan),
+    base: base ? withoutStrokes(img, { ...plan, remove: new Uint8Array(plan.remove.length) }) : undefined,
+    mask: plan.remove,
+    classes: plan.classes,
+    printLevel: plan.printLevel,
+    paper: plan.bg.level,
+  };
 }
 
 /** Paper colour around every spot of the page, from pixels that nothing was written or printed on (cells of CELL pixels; on a printed area without its colour). */
@@ -2313,7 +2347,7 @@ function drawRulesOn(out: Uint8ClampedArray, rules: Uint8Array, plan: RemovalPla
 }
 
 /** The page without the strokes to remove: paper as it is right around them, highlighter divided out of the print. */
-export function withoutStrokes(img: RgbaImage, plan: RemovalPlan): RgbaImage {
+function withoutStrokes(img: RgbaImage, plan: RemovalPlan): RgbaImage {
   const { width: W, height: H } = img;
   const { remove, hl } = plan;
   const out = new Uint8ClampedArray(img.data);

@@ -32,6 +32,7 @@
 import type { RgbaImage } from "./types.ts";
 import { connectedRuns, type Runs } from "./internal/components.ts";
 import { maxRect } from "./internal/morph.ts";
+import { native } from "./internal/native.ts";
 import { binomialBlur8, boxDown8, dilate8, estimatePaper, type PaperModel, upsample8, Upsampler } from "./internal/paper.ts";
 import { fastDownscale, packedPixels } from "./internal/resample.ts";
 import { pictureGrid } from "./internal/scan.ts";
@@ -62,7 +63,7 @@ export interface ShowThroughAnalysis {
   textMarks: number;
 }
 
-/** @internal the analysis behind `detectShowThrough` / `removeShowThrough` (used by `autoFix`). */
+/** @internal */
 export interface GhostMap {
   /** Working copy and its size. */
   small: RgbaImage;
@@ -667,7 +668,7 @@ function prepareLift(map: GhostMap): void {
 /** Measure show-through (deterministic; ≤ 1800 px working copy). */
 export function detectShowThrough(img: RgbaImage): ShowThroughAnalysis {
   assertImage(img, "detectShowThrough");
-  return ghostMap(img, 0.75, false).analysis;
+  return ghostsOn(img, 0.75).analysis;
 }
 
 /**
@@ -679,7 +680,25 @@ export function removeShowThrough(img: RgbaImage, opts: ShowThroughOptions = {})
   const strength = clamp(opts.strength ?? 1, 0, 1);
   const cut = clamp(opts.sharpness ?? 0.75, 0.4, 1);
   if (strength === 0) return { width: img.width, height: img.height, data: new Uint8ClampedArray(img.data) };
-  return liftGhosts(img, ghostMap(img, cut, true), strength);
+  return ghostsOn(img, cut).lifted(strength);
+}
+
+/** What shows through a page, and how it looks without. */
+export interface Ghosts {
+  analysis: ShowThroughAnalysis;
+  /** The page with its ghosts lifted to the background colour (`strength` 0 … 1). */
+  lifted(strength?: number): RgbaImage;
+}
+
+/** @internal the analysis behind `detectShowThrough` / `removeShowThrough` (used by `autoFix`); arguments as for `ghostMap`. */
+export function ghostsOn(img: RgbaImage, sharpnessCut: number, model?: PaperModel): Ghosts {
+  const told = native()?.ghosts(img, sharpnessCut, model);
+  let map: GhostMap | undefined;
+  const own = (): GhostMap => (map ??= ghostMap(img, sharpnessCut, false, model));
+  return {
+    analysis: told ?? own().analysis,
+    lifted: (strength = 1) => (told && native()?.withoutGhosts(img, sharpnessCut, model, strength)) ?? liftGhosts(img, own(), strength),
+  };
 }
 
 /** @internal Lift the ghosts of `map` to the background colour. */

@@ -20,6 +20,7 @@ import type { RgbaImage } from "../types.ts";
 import type { PaperBackground } from "./background.ts";
 import { boxBlur } from "./channel.ts";
 import { dilatePacked, maxRect } from "./morph.ts";
+import { native } from "./native.ts";
 import { type Light, noPaper, rimLight } from "./photograph.ts";
 import { usualWhite } from "./pixels.ts";
 import { fillFromPaper } from "./pullpush.ts";
@@ -122,7 +123,11 @@ const DIM_STEP = 0.1;
 /** Whether it is a page at all is told by the paper that gets more light than that: the dark parts of a photograph are as smooth as paper. */
 const TELLING = 0.3;
 
-export function estimatePaper(img: RgbaImage, opts: PaperOptions = {}): PaperModel {
+export function estimatePaper(img: RgbaImage, opts?: PaperOptions): PaperModel {
+  return (opts ? null : native()?.paper(img)) ?? paperIn(img, opts ?? {});
+}
+
+function paperIn(img: RgbaImage, opts: PaperOptions): PaperModel {
   const { image: small, cells } = downscaleWithCells(img, opts.maxSide ?? 640);
   const w = small.width;
   const h = small.height;
@@ -768,6 +773,8 @@ export function paperDivider(img: RgbaImage, gain: PaperGain): PaperDivider {
  * (optional, one byte per pixel) receives the luma of the result.
  */
 export function normalizeToPaper(img: RgbaImage, model: PaperBackground, whitePoint = 1, luma: Uint8Array | null = null): RgbaImage {
+  const done = native()?.divide(img, model, whitePoint, luma);
+  if (done) return done;
   const W = img.width;
   const H = img.height;
   const divider = paperDivider(img, paperGain(model, whitePoint));

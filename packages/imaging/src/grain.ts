@@ -12,9 +12,10 @@
  */
 import { crop } from "./basics.ts";
 import { blockAt, shrink } from "./internal/dct.ts";
+import { native } from "./internal/native.ts";
 import { fingerprint, luma8, type PaperModel, paperOf, Upsampler } from "./internal/paper.ts";
 import { assertImage, imax, imin, median, smoothstep } from "./internal/util.ts";
-import { measuringCopy, moireAnalysis, SCREEN_TEXTURE } from "./moire.ts";
+import { moireAnalysis, SCREEN_TEXTURE } from "./moire.ts";
 import { cleanColour, compose } from "./photohd.ts";
 import type { RgbaImage } from "./types.ts";
 
@@ -235,7 +236,9 @@ function factorAt({ w, h, factor }: Measured["parts"], x: number, y: number): nu
 /** The grain found on a page, and the page without it once somebody has asked for that. */
 interface Known {
   sum: number;
-  grain: Measured | null;
+  grain: PaperGrain | null;
+  /** Everything about it, once this file has measured it. */
+  measured?: Measured | null;
   image: RgbaImage | null;
 }
 
@@ -248,12 +251,14 @@ function known(img: RgbaImage, model: PaperModel, screen?: boolean): Known {
   const sum = fingerprint(img);
   const had = pages.get(img.data);
   if (had?.sum === sum) return had;
-  let grain = measure(img, model);
+  const told = native()?.grain(img);
+  const measured = told ? undefined : measure(img, model);
+  let grain: PaperGrain | null = told ? told.found : measured ? { level: measured.level, share: measured.share } : null;
   if (grain && screen === undefined) {
-    const a = moireAnalysis(img, 8, false, measuringCopy(img));
+    const a = moireAnalysis(img, 8);
     if (a.score >= 0.5 || a.texture >= SCREEN_TEXTURE) grain = null;
   }
-  const page: Known = { sum, grain, image: null };
+  const page: Known = { sum, grain, measured, image: null };
   pages.set(img.data, page);
   return page;
 }
@@ -261,7 +266,7 @@ function known(img: RgbaImage, model: PaperModel, screen?: boolean): Known {
 /** @internal The grain on a page (see `analyzeGrain`), remembered with its image; `model`: what is paper on it. */
 export function paperGrain(img: RgbaImage, model: PaperModel = paperOf(img), screen?: boolean): PaperGrain | null {
   const { grain } = known(img, model, screen);
-  return grain && { level: grain.level, share: grain.share };
+  return grain && { ...grain };
 }
 
 /** @internal The page without its grain, `img` itself when there is none that would show; remembered, so that all looks of a page share it. */
@@ -269,7 +274,8 @@ export function calmPage(img: RgbaImage, model: PaperModel = paperOf(img), scree
   const page = known(img, model, screen);
   if (!page.grain) return img;
   if (!page.image) {
-    page.image = without(img, model, page.grain);
+    const measured = (): Measured | null => (page.measured === undefined ? (page.measured = measure(img, model)) : page.measured);
+    page.image = native()?.calm(img) ?? without(img, model, measured() as Measured);
     pages.set(page.image.data, { sum: fingerprint(page.image), grain: null, image: null });
   }
   return page.image;

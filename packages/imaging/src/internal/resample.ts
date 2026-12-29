@@ -288,6 +288,12 @@ function runEnds(n: number, outN: number): Int32Array {
   return ends;
 }
 
+/** The size of `fastDownscale`'s copy. */
+export function downscaledSize(w: number, h: number, maxSide: number): [number, number] {
+  const s = Math.min(1, maxSide / Math.max(w, h));
+  return [Math.max(1, Math.min(w, Math.round(w * s))), Math.max(1, Math.min(h, Math.round(h * s)))];
+}
+
 /**
  * Fast analysis downscale: integer block averaging so the longest side is ≤ maxSide.
  * Returns the input itself (scale 1) when it is already small enough. Used for detection and
@@ -296,11 +302,8 @@ function runEnds(n: number, outN: number): Int32Array {
 export function fastDownscale(img: RgbaImage, maxSide: number): Downscaled {
   const w = img.width;
   const h = img.height;
-  const m = Math.max(w, h);
-  if (m <= maxSide) return { image: img, sx: 1, sy: 1 };
-  const s = maxSide / m;
-  const ow = Math.max(1, Math.min(w, Math.round(w * s)));
-  const oh = Math.max(1, Math.min(h, Math.round(h * s)));
+  if (Math.max(w, h) <= maxSide) return { image: img, sx: 1, sy: 1 };
+  const [ow, oh] = downscaledSize(w, h, maxSide);
   const image = blockAverage(img, ow, oh, runEnds(w, ow), runEnds(h, oh), null);
   return { image, sx: ow / w, sy: oh / h };
 }

@@ -46,6 +46,10 @@ export function under(licence: string, holders?: string): string {
 /** Whose they are, where package.json names somebody who published them. */
 const HOLDERS: Record<string, string> = { "onnxruntime-web": "Microsoft Corporation" };
 
+/** Loads `imaging.wasm`, which has parts of these in it. */
+const NATIVE = /\/packages\/imaging\/src\/native\/index\.ts$/;
+const SUN = "exp, log, pow, sin, cos, tan, acos and atan: Copyright (C) 1993, 2004 by Sun Microsystems, Inc. All rights reserved.\nPermission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved.";
+
 /** Work of others inside files of ours: named by every build that has the file. */
 const TAKEN: readonly [file: RegExp, notice: () => Notice][] = [
   [/\/packages\/translate\/src\/chinese\/data\.ts$/, () => ({ name: "OpenCC dictionaries", licence: "Apache-2.0", url: "https://github.com/BYVoid/OpenCC", text: under("Apache-2.0", "Copyright BYVoid and the contributors of OpenCC") })],
@@ -59,6 +63,8 @@ const TAKEN: readonly [file: RegExp, notice: () => Notice][] = [
       text: "Counted in sentences by the contributors of Tatoeba, which are under the Creative Commons Attribution 2.0 licence:\nhttps://creativecommons.org/licenses/by/2.0/legalcode",
     }),
   ],
+  [NATIVE, () => ({ name: "Rust, its standard library", licence: "MIT", url: "https://github.com/rust-lang/rust", text: under("MIT", "Copyright (c) The Rust Project Contributors") })],
+  [NATIVE, () => ({ name: "libm", licence: "MIT", url: "https://github.com/rust-lang/compiler-builtins", text: `${under("MIT", "Copyright (c) 2018 Jorge Aparicio\nCopyright © 2005-2020 Rich Felker, et al.")}\n\n${SUN}` })],
   [/\/packages\/(?:core\/src\/util\/han-pairs|i18n\/src\/(?:format|plural))\.ts$/, () => ({ name: "Unicode data (CLDR, Unihan)", licence: "Unicode-3.0", url: "https://www.unicode.org/license.txt", text: under("Unicode-3.0") })],
 ];
 

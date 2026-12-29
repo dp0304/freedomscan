@@ -7,6 +7,7 @@ import { crop } from "./basics.ts";
 import { boxBlur, maxFilter } from "./internal/channel.ts";
 import { labelComponents } from "./internal/components.ts";
 import { fingersOn } from "./internal/fingers.ts";
+import { native } from "./internal/native.ts";
 import { PAGE_PAPER, paperOf, rememberPaper } from "./internal/paper.ts";
 import { fastDownscale } from "./internal/resample.ts";
 import { between, uncover } from "./internal/uncover.ts";
@@ -29,6 +30,8 @@ const fingerSide = (w: number, h: number): number => Math.round(400 * Math.min(3
  */
 export function detectFingers(img: RgbaImage): FingerDetection {
   assertImage(img, "detectFingers");
+  const done = native()?.fingers(img);
+  if (done) return done;
   const W = img.width;
   const H = img.height;
   const mask = new Uint8Array(W * H);
@@ -70,6 +73,8 @@ export function detectFingers(img: RgbaImage): FingerDetection {
  */
 export function removeFingers(img: RgbaImage): RgbaImage {
   assertImage(img, "removeFingers");
+  const done = native()?.withoutFingers(img);
+  if (done) return done;
   const { mask, boxes } = detectFingers(img);
   const page = paperOf(img);
   if (boxes.length) return uncover(img, mask, boxes, page, Math.round(1.28 * fingerSide(img.width, img.height)));
@@ -91,8 +96,11 @@ export interface GutterEstimate {
  */
 export function findBookGutter(img: RgbaImage): GutterEstimate {
   assertImage(img, "findBookGutter");
+  const done = native()?.gutter(img);
+  if (done) return done;
   const { image: small, sx } = fastDownscale(img, 600);
   const w = small.width;
+  if (w < 3) return { x: Math.round(img.width / 2), confidence: 0 };
   const h = small.height;
   const d = small.data;
   const y0 = Math.floor(h * 0.05);
@@ -158,6 +166,8 @@ export function findBookGutter(img: RgbaImage): GutterEstimate {
 export function removeGutterShadow(img: RgbaImage, opts: { maxGain?: number } = {}): RgbaImage {
   assertImage(img, "removeGutterShadow");
   const maxGain = opts.maxGain ?? 3;
+  const done = native()?.withoutGutter(img, maxGain);
+  if (done) return done;
   const { image: small } = fastDownscale(img, 640);
   const w = small.width;
   const h = small.height;

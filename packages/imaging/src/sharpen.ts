@@ -4,6 +4,7 @@
  * min/max clamp so edges get steeper without bright or dark halos (overshoot ≤ `overshoot`).
  */
 import type { RgbaImage } from "./types.ts";
+import { native } from "./internal/native.ts";
 import { luma8, minMax8, smooth8 } from "./internal/paper.ts";
 import { assertImage, clamp } from "./internal/util.ts";
 
@@ -87,15 +88,11 @@ export function sharpen(img: RgbaImage, opts: SharpenOptions = {}): RgbaImage {
   assertImage(img, "sharpen");
   const w = img.width;
   const h = img.height;
-  const amount = clamp(opts.amount ?? 0.8, 0, 5);
-  const radius = clamp(opts.radius ?? 1.2, 0, 20);
+  const o = { amount: clamp(opts.amount ?? 0.8, 0, 5), radius: clamp(opts.radius ?? 1.2, 0, 20), threshold: opts.threshold ?? 3, overshoot: opts.overshoot ?? 2 };
+  const done = native()?.sharpen(img, o);
+  if (done) return done;
   const Y = luma8(img.data, w * h);
-  const Y2 = unsharpLuma(Y, w, h, {
-    amount,
-    radius,
-    threshold: opts.threshold ?? 3,
-    overshoot: opts.overshoot ?? 2,
-  });
+  const Y2 = unsharpLuma(Y, w, h, o);
   const out = new Uint8ClampedArray(img.data.length);
   applyLumaDelta(img.data, Y, Y2, out);
   return { width: w, height: h, data: out };

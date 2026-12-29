@@ -10,6 +10,7 @@ import { boxBlur, histogram256, histPercentile, maxFilter, minFilter } from "./i
 import { isSkin } from "./internal/color.ts";
 import { labelComponents } from "./internal/components.ts";
 import { polygonMask } from "./internal/geometry.ts";
+import { native } from "./internal/native.ts";
 import { fastDownscale } from "./internal/resample.ts";
 import { assertImage } from "./internal/util.ts";
 
@@ -69,7 +70,8 @@ export interface QualityOptions {
   sigmaMaxSide?: number;
 }
 
-const HINT_ORDER: CaptureHint[] = [
+/** @internal */
+export const HINT_ORDER: readonly CaptureHint[] = [
   "no_document",
   "out_of_frame_left",
   "out_of_frame_right",
@@ -87,6 +89,8 @@ const HINT_ORDER: CaptureHint[] = [
  */
 export function assessQuality(img: RgbaImage, quad?: Quad | null, opts: QualityOptions = {}): QualityReport {
   assertImage(img, "assessQuality");
+  const done = native()?.quality(img, quad, opts);
+  if (done) return done;
   const { image: small, sx, sy } = fastDownscale(img, opts.maxSide ?? 512);
   const w = small.width;
   const h = small.height;

@@ -49,6 +49,7 @@ import {
   polygonMask,
   reducePolygon,
 } from "./internal/geometry.ts";
+import { native } from "./internal/native.ts";
 import { fastDownscale } from "./internal/resample.ts";
 import { assertImage, clamp } from "./internal/util.ts";
 import { candidates as judged, verdict } from "./internal/judge.ts";
@@ -1426,6 +1427,8 @@ const SURE = 0.75;
 /** Find the document's four corners. Works on downscaled frames (maxSide default 640). */
 export function detectDocument(img: RgbaImage, opts: DetectDocumentOptions = {}): QuadDetection | null {
   assertImage(img, "detectDocument");
+  const done = native()?.detect(img, opts);
+  if (done) return done.found;
   const maxSide = opts.maxSide ?? 640;
   // Of a photo that has been taken, an outline with one wrong corner is a better start than none.
   const minConfidence = opts.minConfidence ?? (opts.whole ? 0.1 : 0.25);

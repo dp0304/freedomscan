@@ -48,6 +48,7 @@ import { pictureGrid, pictureWeights } from "./internal/scan.ts";
 import { fastDownscale, packedPixels, resampleRect, upsamplePlane } from "./internal/resample.ts";
 import { screenPattern, withoutGrain } from "./internal/screen.ts";
 import { lostColour, printedTints, type Tints } from "./internal/keeptints.ts";
+import { native } from "./internal/native.ts";
 import { assertImage, clamp } from "./internal/util.ts";
 import { screenWaves, waveGains } from "./internal/waves.ts";
 
@@ -405,13 +406,15 @@ export function measuringCopy(img: RgbaImage): RgbaImage {
 /**
  * @internal `analyzeMoire` with a `grid` × `grid` tile grid (8 = the full analysis). `detail`:
  * measured on a ≤ 2400 px copy instead (the exact frequencies of fine patterns, for removing
- * them at that resolution; a page up to 10 % larger is analysed as it is). `page`: the
- * `measuringCopy` of `img`, if already made. `photo`: whether it is a photograph, if known (what is
- * light in one is no paper on which a screen's waves would show).
+ * them at that resolution; a page up to 10 % larger is analysed as it is). `photo`: whether it is a
+ * photograph, if known (what is light in one is no paper on which a screen's waves would show).
+ * `page`: gives the `measuringCopy` of `img`.
  */
-export function moireAnalysis(img: RgbaImage, grid: number, detail = false, page?: RgbaImage, photo?: boolean): MoireAnalysis {
+export function moireAnalysis(img: RgbaImage, grid: number, detail = false, photo?: boolean, page = () => measuringCopy(img)): MoireAnalysis {
+  const told = detail ? null : native()?.moire(img, grid, photo);
+  if (told) return told;
   const side = Math.max(img.width, img.height);
-  const s = !detail ? (page ?? measuringCopy(img)) : side <= DETAIL_SIDE * 1.1 ? img : fastDownscale(img, DETAIL_SIDE).image;
+  const s = !detail ? page() : side <= DETAIL_SIDE * 1.1 ? img : fastDownscale(img, DETAIL_SIDE).image;
   const w = s.width;
   const h = s.height;
   /** analysis px → input px */
@@ -564,7 +567,7 @@ export function moireAnalysis(img: RgbaImage, grid: number, detail = false, page
   const concentration = median(shares);
   const periodic = peakScore * clamp(coverage >= 0.6 ? (concentration - 0.008) / 0.004 : (concentration - 0.01) / 0.01, 0, 1);
   const texture = median(tex);
-  const texturePeriod = texP > 0 ? (N / (texPR / texP)) * scale : 0;
+  const texturePeriod = texP > 1e-6 ? (N / (texPR / texP)) * scale : 0; // (less is rounding, on a page without colour)
   let score = Math.max(periodic, clamp((texture - SCREEN_TEXTURE + 1) / 2, 0, 1));
   const waves = detail || (photo ?? !!paperOf(img).photo) ? 0 : screenWaves(s);
   if (waves) score = Math.max(score, clamp(waves / 4, 0.5, 1));
@@ -1196,20 +1199,23 @@ function withoutWaves(img: RgbaImage, page: RgbaImage, size: number, strength: n
   return { width: W, height: H, data: out };
 }
 
-/** @internal `reduceMoire`, with the `measuringCopy` of `img` if already made. */
-export function reduceMoireWith(img: RgbaImage, opts: MoireOptions = {}, analysis?: MoireAnalysis, page?: RgbaImage): RgbaImage {
+/** @internal `reduceMoire`; `copy` gives the `measuringCopy` of `img`. */
+export function reduceMoireWith(img: RgbaImage, opts: MoireOptions = {}, analysis?: MoireAnalysis, copy = () => measuringCopy(img)): RgbaImage {
   const W = img.width;
   const H = img.height;
   const n = W * H;
   const strength = clamp(opts.strength ?? 1, 0, 1);
   const minProm = opts.minProminence ?? 16;
-  let a = analysis ?? moireAnalysis(img, 8, false, page);
+  const done = native()?.withoutMoire(img, strength, minProm, !!opts.known, analysis);
+  if (done) return done;
+  let page: RgbaImage | undefined;
+  let a = analysis ?? moireAnalysis(img, 8, false, undefined, copy);
   const strong = (p: MoirePeak) => p.prominence >= minProm && p.period >= 2.2;
   const waves = a.waves || (opts.known && (a.texture ?? 0) < SCREEN_TEXTURE && !a.peaks.some(strong) ? 2 : 0);
   if (waves && strength > 0) {
-    img = withoutWaves(img, page ?? measuringCopy(img), waves, strength);
-    page = measuringCopy(img);
-    a = moireAnalysis(img, 8, false, page, true);
+    img = withoutWaves(img, copy(), waves, strength);
+    const smooth = (page = measuringCopy(img));
+    a = moireAnalysis(img, 8, false, true, () => smooth);
   }
   const src = img.data;
   const out = new Uint8ClampedArray(src);
@@ -1256,7 +1262,7 @@ export function reduceMoireWith(img: RgbaImage, opts: MoireOptions = {}, analysi
   let paperTone: ((y: number) => Float32Array[]) | null = null;
   let tints: Tints | null = null;
   if (bands) {
-    page ??= measuringCopy(img);
+    page ??= copy();
     tints = printedTints(page, pBand * measuringScale(W, H));
     notchScreen(src, Y, cr, cb, W, H, strength);
     for (let i = 0, p = 0; i < n; i++, p += 4) {

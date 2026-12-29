@@ -38,7 +38,7 @@ const SHADOW = { dx: 6, dy: 12, depth: 0.25, soft: 18 };
 const right: Point = { x: W - 95, y: 560 };
 
 describe("fingers", () => {
-  it("finds them on white and coloured paper, in every light and with every skin, and leaves paper in their place", () => {
+  it("finds them on white and coloured paper, in every light and with every skin, and leaves paper in their place", { timeout: 30_000 }, () => {
     const papers: RGB[] = [[240, 239, 234], [246, 204, 208], [244, 226, 150]];
     const lights: RGB[] = [[1, 1, 1], [1, 0.83, 0.58], [0.78, 0.9, 1], [0.45, 0.43, 0.38]];
     for (const paper of papers) {

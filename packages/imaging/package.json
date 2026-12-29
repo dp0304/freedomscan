@@ -9,6 +9,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./modes": "./src/modes.ts",
+    "./native": "./src/native/index.ts",
+    "./native.wasm": "./src/native/imaging.wasm",
     "./picture-file": "./src/picture-file.ts",
     "./sizes": "./src/sizes.ts",
     "./warp": "./src/warp.ts"

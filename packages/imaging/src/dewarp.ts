@@ -24,6 +24,7 @@ import { estimatePaperBackground, forEachBackgroundRow } from "./internal/backgr
 import { dilateMask, openMask } from "./internal/binmorph.ts";
 import { histPercentile, maxFilter, minFilter } from "./internal/channel.ts";
 import { labelComponents } from "./internal/components.ts";
+import { native } from "./internal/native.ts";
 import { fastDownscale } from "./internal/resample.ts";
 import { assertImage, clamp, fail, median } from "./internal/util.ts";
 
@@ -692,6 +693,8 @@ function applyCurlMap(img: RgbaImage, curl: PageCurl): RgbaImage {
  */
 export function dewarpPage(img: RgbaImage, opts: DewarpOptions & { curl?: PageCurl } = {}): RgbaImage {
   assertImage(img, fnName);
+  const done = opts.curl ? null : native()?.dewarped(img, opts);
+  if (done) return done;
   const curl = opts.curl ?? estimatePageCurl(img, opts);
   if (curl.flat) return opts.cropToEdges ? trimToPage(img) : cloneImage(img);
   if (curl.map.srcX.length !== curl.width) fail(fnName, "curl map does not match its size");

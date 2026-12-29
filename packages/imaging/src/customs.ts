@@ -7,6 +7,7 @@ import type { Point, Quad, Rect, RgbaImage } from "./types.ts";
 import { estimatePaperBackground, forEachBackgroundRow } from "./internal/background.ts";
 import { dilateMask, openMask } from "./internal/binmorph.ts";
 import { labelComponents } from "./internal/components.ts";
+import { native } from "./internal/native.ts";
 import { fastDownscale } from "./internal/resample.ts";
 import { assertImage, clamp, fail, median } from "./internal/util.ts";
 
@@ -871,11 +872,13 @@ export interface CarbonFormOptions {
  */
 export function cleanCarbonForm(img: RgbaImage, opts: CarbonFormOptions = {}): RgbaImage {
   assertImage(img, "cleanCarbonForm");
+  const keepStamps = opts.keepStamps ?? true;
+  const boost = opts.boostFaint ?? true;
+  const done = native()?.carbon(img, keepStamps, boost);
+  if (done) return done;
   const W = img.width;
   const H = img.height;
   const n = W * H;
-  const keepStamps = opts.keepStamps ?? true;
-  const boost = opts.boostFaint ?? true;
   const s = img.data;
   const bg = estimatePaperBackground(img);
   // Signed paper-relative darkness (not clamped at the paper: noise statistics stay unbiased where

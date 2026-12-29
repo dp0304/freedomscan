@@ -9,6 +9,7 @@
  */
 import { boxBlur } from "./internal/channel.ts";
 import { type Grain, grainOf, jpegGrid, jpegQuality, jpegSteps, shrink } from "./internal/dct.ts";
+import { native } from "./internal/native.ts";
 import { luma8, smooth8 } from "./internal/paper.ts";
 import { packedPixels } from "./internal/resample.ts";
 import { twice } from "./internal/upscale.ts";
@@ -52,6 +53,8 @@ const COLOUR_TABLE = [17, 18, 24, 47, 99, 99, 99, 99, 18, 21, 26, 66, 99, 99, 99
 
 export function photoHd(img: RgbaImage, opts: PhotoHdOptions = {}): PhotoHdResult {
   assertImage(img, "photoHd");
+  const done = native()?.photoHd(img, opts);
+  if (done) return done;
   const w = img.width;
   const h = img.height;
   const scale = opts.scale ?? (w * h <= 2.5e6 ? 2 : 1);

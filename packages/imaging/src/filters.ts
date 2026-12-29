@@ -18,6 +18,7 @@ import { type Fills, PLAIN, REVERSED, SOLID_AREA, TINT } from "./internal/fills.
 import { colourInk, inkMask, type InkPage, inkPage, paintColourInk, printMask, solidGrid, vividInk, withoutColour } from "./internal/ink.ts";
 import { printed, renderLevels, renderLook } from "./internal/look.ts";
 import { maxRect } from "./internal/morph.ts";
+import { native } from "./internal/native.ts";
 import { estimatePaper, normalizeToPaper, PAGE_PAPER, type PaperModel, paperOf, Upsampler } from "./internal/paper.ts";
 import { photoModel } from "./internal/photograph.ts";
 import { packedPixels, unpackedPixels } from "./internal/resample.ts";
@@ -41,7 +42,9 @@ export { estimatePaperBackground, type PaperBackground } from "./internal/backgr
  */
 export function removeShadows(img: RgbaImage, opts: { whitePoint?: number } = {}): RgbaImage {
   assertImage(img, "removeShadows");
-  return normalizeToPaper(img, photoModel(paperOf(img)), opts.whitePoint ?? 0.94);
+  const paper = paperOf(img);
+  const white = opts.whitePoint ?? 0.94;
+  return native()?.even(img, white) ?? normalizeToPaper(img, photoModel(paper), white);
 }
 
 export interface AutoFilterAnalysis {
@@ -108,8 +111,14 @@ export function isPhotograph(img: RgbaImage): boolean | undefined {
 export function analyzeFilter(img: RgbaImage, opts: AutoFilterOptions = {}): AutoFilterAnalysis {
   assertImage(img, "analyzeFilter");
   const page = withoutGrain(img, opts);
-  return analyzeWithModel(photoModel(paperOf(page), opts.photo), page, opts.moire);
+  return analyzePage(page, paperOf(page), opts);
 }
+
+function analyzePage(page: RgbaImage, paper: PaperModel, opts: AutoFilterOptions): AutoFilterAnalysis {
+  return native()?.analyze(page, opts, () => hasPattern(page)) ?? analyzeWithModel(photoModel(paper, opts.photo), page, opts.moire);
+}
+
+const hasPattern = (img: RgbaImage): boolean => analyzeMoire(img).score >= 0.5;
 
 /** What the looks work on: a page without grain that would show (`autoFix` has seen to that already, if it ran before); a photograph, and a page that had a screen's pattern, as it is. */
 const withoutGrain = (img: RgbaImage, opts: AutoFilterOptions): RgbaImage => calmPage(img, photoModel(paperOf(img), opts.photo), (opts.moire ?? 0) >= 0.5 || undefined);
@@ -235,7 +244,7 @@ function analyzeWithModel(model: PaperModel, img: RgbaImage, moireHint = 0): Aut
   if (reason === "photo_page") mode = "enhance";
   else {
     paperTex = paperTexture(img, model);
-    if (paperTex >= 10 || (moireHint >= 0.5 ? halfway(page) : paperTex >= 8 && analyzeMoire(img).score >= 0.5)) {
+    if (paperTex >= 10 || (moireHint >= 0.5 ? halfway(page) : paperTex >= 8 && hasPattern(img))) {
       mode = reason === "color_content" ? "color" : "grayscale";
       reason = "moire";
     }
@@ -267,7 +276,8 @@ export interface BinarizeOptions {
 export function binarize(img: RgbaImage, opts: BinarizeOptions = {}): RgbaImage {
   assertImage(img, "binarize");
   const page = calmPage(img);
-  return bwPage(sparsePage(page, paperOf(page)), opts);
+  const paper = paperOf(page);
+  return native()?.look(page, "bw", { window: opts.window, k: opts.k }) ?? bwPage(sparsePage(page, paper), opts);
 }
 
 /**
@@ -283,9 +293,11 @@ export function applyFilter(photo: RgbaImage, mode: FilterMode, opts: FilterOpti
   if (!(mode in FILTER_INFO)) throw new RangeError(`@freedomscan/imaging: applyFilter: unknown mode ${String(mode)}`);
   const img = withoutGrain(photo, opts);
   const page = paperOf(img);
-  const model = photoModel(page, opts.photo);
-  const resolved: ResolvedFilter = mode === "auto" ? analyzeWithModel(model, img, opts.moire).mode : mode;
+  const resolved: ResolvedFilter = mode === "auto" ? analyzePage(img, page, opts).mode : mode;
   if (resolved === "original") return { width: img.width, height: img.height, data: new Uint8ClampedArray(img.data) };
+  const done = native()?.look(img, resolved, opts);
+  if (done) return done;
+  const model = photoModel(page, opts.photo);
   // (one bit per pixel has no tones to lose: whatever is light may be paper)
   const p = sparsePage(img, resolved === "bw" || resolved === "bw_stamp" || resolved === "eco" ? page : model);
   const tones = isPage(p) ? null : PHOTO_LOOKS[resolved];
@@ -798,6 +810,9 @@ export interface RuledLineOptions {
 export function fadeRuledLines(img: RgbaImage, opts: RuledLineOptions = {}): RgbaImage {
   assertImage(img, "fadeRuledLines");
   const strength = clamp(opts.strength ?? 0.85, 0, 1);
+  const vertical = opts.vertical ?? true;
+  const done = native()?.withoutRules(img, strength, vertical);
+  if (done) return done;
   const w = img.width;
   const h = img.height;
   const n = w * h;
@@ -822,7 +837,7 @@ export function fadeRuledLines(img: RgbaImage, opts: RuledLineOptions = {}): Rgb
   const hLines = longRuns(hBand, w, h, minH);
   const line = new Uint8Array(n);
   for (let i = 0; i < n; i++) line[i] = hLines[i] & ink[i];
-  if (opts.vertical ?? true) {
+  if (vertical) {
     const t = transpose(ink, w, h);
     const minV = Math.max(40, Math.round(0.12 * h));
     const vBand = maxFilter(t, h, w, 2, 1);

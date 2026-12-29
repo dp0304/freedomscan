@@ -136,7 +136,7 @@ export function exposure(p: SparsePage): { tone: Uint8Array; gain: number } {
     return clamp(250 * Math.pow(clamp((v - black) / (white - black), 0, 1), gamma) + top, 0, 255) + 0.5;
   });
   const m = Math.max(30, mid);
-  return { tone, gain: clamp(Math.max(tone[m] / m, black ? 230 / (white - black) : 0), 1, 2.2) };
+  return { tone, gain: clamp(Math.max(tone[Math.floor(m)] / m, black ? 230 / (white - black) : 0), 1, 2.2) };
 }
 
 /** Black and white, or sepia: whatever is equally bright has the same colour. */

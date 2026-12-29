@@ -7,6 +7,7 @@
 import type { Point, Quad, RgbaImage } from "./types.ts";
 import { resize } from "./basics.ts";
 import { computeHomography, dist } from "./internal/geometry.ts";
+import { native } from "./internal/native.ts";
 import { assertImage, fail } from "./internal/util.ts";
 
 export { applyHomography, computeHomography, invert3 as invertHomography } from "./internal/geometry.ts";
@@ -131,6 +132,8 @@ export function warpPerspective(img: RgbaImage, quad: Quad, out?: WarpOptions): 
   }
   W = Math.max(1, Math.round(W as number));
   H = Math.max(1, Math.round(H as number));
+  const done = native()?.warp(img, quad, W, H, !!out?.trim);
+  if (done) return done;
   if (out?.trim) quad = trimmed(quad, TRIM);
 
   // Pre-shrink the source when the warp minifies a lot (bilinear alone would alias).

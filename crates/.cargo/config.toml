@@ -1,0 +1,3 @@
+# WebAssembly with 128-bit vectors: Chrome 91, Firefox 89, Safari 16.4 and up. Whoever has less keeps the TypeScript.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128", "-C", "link-arg=--initial-memory=2097152", "-C", "link-arg=-zstack-size=524288"]

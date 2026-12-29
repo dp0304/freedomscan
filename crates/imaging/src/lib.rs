@@ -1,0 +1,59 @@
+//! Image processing of Freedomscan: from the photo of a page to a clean scan.
+//!
+//! One implementation for all apps: WebAssembly in browsers and in the phones' engine, a native library elsewhere.
+//! Pictures are packed pixels (`image::Image`); no function changes what it is given. `abi` is the way in from outside.
+
+pub mod abi;
+pub mod background;
+pub mod bars;
+pub mod book;
+pub mod carbon;
+pub mod channel;
+pub mod chroma;
+pub mod colour;
+pub mod components;
+pub mod curves;
+pub mod dct;
+pub mod demoire;
+pub mod detect;
+pub mod dewarp;
+pub mod divide;
+pub mod fills;
+pub mod filters;
+pub mod fingers;
+pub mod flatten;
+pub mod fourier;
+pub mod geometry;
+pub mod grain;
+pub mod handwriting;
+pub mod image;
+pub mod ink;
+pub mod keeptints;
+pub mod look;
+pub mod looks;
+pub mod moire;
+pub mod morph;
+pub mod num;
+pub mod pageedges;
+pub mod paper;
+pub mod photograph;
+pub mod photohd;
+pub mod plane;
+pub mod pullpush;
+pub mod quality;
+pub mod resample;
+pub mod rows;
+pub mod ruled;
+pub mod rules;
+pub mod screen;
+pub mod screen_white;
+pub mod shadow;
+pub mod sharpen;
+pub mod showthrough;
+pub mod sparse;
+pub mod tinted;
+pub mod tints;
+pub mod uncover;
+pub mod upscale;
+pub mod warp;
+pub mod waves;

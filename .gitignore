@@ -13,6 +13,8 @@ coverage/
 .env.*
 !.env.example
 .install.lock/
+# Rust
+target/
 # Server local data (self-host dev)
 services/server/data/
 tmp/

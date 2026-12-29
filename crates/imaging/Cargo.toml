@@ -1,0 +1,19 @@
+[package]
+name = "freedomscan-imaging"
+description = "Image processing of Freedomscan: one implementation for the web (WebAssembly), Android and iOS."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "freedomscan_imaging"
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[dependencies]
+# the same exp, log, pow, … on every system: a page comes out alike on all of them
+libm = "0.2"

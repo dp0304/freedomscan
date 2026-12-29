@@ -60,15 +60,26 @@ function onePdfjs(): Plugin {
 
 /**
  * The style sheet after the sign that the app is on its way: what stands above it is painted without it. The scripts
- * wait for it wherever it stands, so the app itself is never seen without its looks.
+ * wait for it wherever it stands, so the app itself is never seen without its looks. The style sheets of parts that are
+ * loaded later go behind it, as in development: Vite puts them into the head, where they would stand before it and lose.
  */
 function signFirst(): Plugin {
+  let behind = false;
   return {
     name: "freedomscan-sign-first",
     apply: "build",
+    transform: {
+      filter: { id: /\0vite\/preload-helper\.js$/ },
+      handler(code) {
+        const to = code.replace("document.head.appendChild(link)", "document.body.appendChild(link)");
+        behind = to !== code;
+        return { code: to, map: null };
+      },
+    },
     transformIndexHtml: {
       order: "post",
       handler(html) {
+        if (!behind) throw new Error("Vite adds style sheets in another way than before (preload-helper): they have to stand behind the app's own");
         const sheets = html.match(/[ \t]*<link rel="stylesheet"[^>]*>\n?/g) ?? [];
         const app = html.indexOf('<div id="root">');
         if (!sheets.length || app < 0) throw new Error("index.html: a style sheet and #root are expected");

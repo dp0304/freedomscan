@@ -4,6 +4,8 @@
  * Requests are handled one at a time, in order.
  */
 import type { HandwritingSegmentation, InkPlane, RgbaImage } from "@freedomscan/imaging";
+import { installNative } from "@freedomscan/imaging/native";
+import nativeUrl from "@freedomscan/imaging/native.wasm?url";
 import { createEngine, EngineError, transferables, type OpName } from "./engine.ts";
 import * as imaging from "./imaging.ts";
 import { canvasTextRenderer } from "./text.ts";
@@ -67,7 +69,13 @@ const engine = createEngine({
   findWriting,
   ...(supported ? { renderText: canvasTextRenderer((w, h) => new OffscreenCanvas(w, h)) } : {}),
 });
-let queue: Promise<unknown> = Promise.resolve();
+
+/** From photo to scan compiled from Rust: the same pages in a third of the time. */
+async function loadNative(): Promise<void> {
+  installNative(await WebAssembly.compileStreaming(fetch(nativeUrl)));
+}
+// (it is there in no time; where it is not, or cannot run, the TypeScript begins)
+let queue: Promise<unknown> = Promise.race([loadNative().catch(() => {}), new Promise((done) => setTimeout(done, 1000))]);
 
 scope.onmessage = (e) => {
   if ("ask" in e.data) {

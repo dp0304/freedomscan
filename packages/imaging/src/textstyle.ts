@@ -8,7 +8,9 @@
  * their ink. So the mean profile across many strokes is fitted with such a bar, which gives width,
  * softness and true darkness together.
  */
+import { crop } from "./basics.ts";
 import { erase } from "./erase.ts";
+import { native } from "./internal/native.ts";
 import { packedPixels } from "./internal/resample.ts";
 import { type Box, type Sheet, sheetOf } from "./internal/sheet.ts";
 import { assertImage, clamp, fail, median } from "./internal/util.ts";
@@ -62,29 +64,34 @@ export type TextArea = Rect | Quad;
 
 const isQuad = (a: TextArea): a is Quad => Array.isArray(a);
 
-interface Frame {
+/** Where a line is. */
+export interface TextFrame {
   cx: number;
   cy: number;
   w: number;
   h: number;
-  /** Direction of the line in radians. */
+  /** Direction of the line in radians, and as cosine and sine. */
   angle: number;
+  cos: number;
+  sin: number;
 }
+type Frame = TextFrame;
 
 function frameOf(area: TextArea): Frame {
-  if (!isQuad(area)) return { cx: area.x + area.width / 2, cy: area.y + area.height / 2, w: area.width, h: area.height, angle: 0 };
+  if (!isQuad(area)) return { cx: area.x + area.width / 2, cy: area.y + area.height / 2, w: area.width, h: area.height, angle: 0, cos: 1, sin: 0 };
   const [tl, tr, br, bl] = area;
   const dx = (tr.x + br.x - tl.x - bl.x) / 2;
   const dy = (tr.y + br.y - tl.y - bl.y) / 2;
   const ex = (bl.x + br.x - tl.x - tr.x) / 2;
   const ey = (bl.y + br.y - tl.y - tr.y) / 2;
-  return { cx: (tl.x + tr.x + br.x + bl.x) / 4, cy: (tl.y + tr.y + br.y + bl.y) / 4, w: Math.hypot(dx, dy), h: Math.hypot(ex, ey), angle: Math.atan2(dy, dx) };
+  const w = Math.hypot(dx, dy);
+  return { cx: (tl.x + tr.x + br.x + bl.x) / 4, cy: (tl.y + tr.y + br.y + bl.y) / 4, w, h: Math.hypot(ex, ey), angle: Math.atan2(dy, dx), cos: w ? dx / w : 1, sin: w ? dy / w : 0 };
 }
 
 /** Pixel bounds of a frame with `pad` pixels around it, within the image. */
 function boundsOf(f: Frame, pad: number, img: RgbaImage): Box {
-  const c = Math.abs(Math.cos(f.angle));
-  const s = Math.abs(Math.sin(f.angle));
+  const c = Math.abs(f.cos);
+  const s = Math.abs(f.sin);
   const rx = (f.w * c + f.h * s) / 2 + pad;
   const ry = (f.w * s + f.h * c) / 2 + pad;
   return {
@@ -120,8 +127,8 @@ function cubic(f: number, out: Float32Array): void {
 
 function cut(s: Sheet, frame: Frame, scale: number, level: number): Strip {
   const pad = 0.4 * frame.h;
-  const c = Math.cos(frame.angle) / scale;
-  const n = Math.sin(frame.angle) / scale;
+  const c = frame.cos / scale;
+  const n = frame.sin / scale;
   const w = Math.max(8, Math.round((frame.w + 2 * pad) * scale));
   const h = Math.max(8, Math.round((frame.h + 2 * pad) * scale));
   const ink = new Float32Array(w * h);
@@ -165,8 +172,7 @@ function withoutLines({ w, h, ink }: Strip): void {
 
 /** Darkness that the ink within a frame reaches: the upper part of its histogram. */
 function inkLevel(s: Sheet, f: Frame): number {
-  const c = Math.cos(f.angle);
-  const n = Math.sin(f.angle);
+  const { cos: c, sin: n } = f;
   const hist = new Uint32Array(256);
   for (let y = 0, i = 0; y < s.h; y++) {
     for (let x = 0; x < s.w; x++, i++) {
@@ -182,7 +188,7 @@ function inkLevel(s: Sheet, f: Frame): number {
     for (let v = 255; v > from; v--) if ((acc += hist[v]) >= share * total) return v;
     return from;
   };
-  return top(0.2, Math.max(s.level, Math.round(0.45 * top(0.005, 0))));
+  return top(0.2, Math.max(Math.ceil(s.level), Math.round(0.45 * top(0.005, 0))));
 }
 
 /** Sharpness of the profile along the rows (or columns) when the ink is sheared by `k`. */
@@ -588,17 +594,35 @@ function looksCjk({ w, ink, y0, y1 }: Strip, glyphs: readonly Glyph[], tall: num
   return dense > 0.06 * columns || (dense > 0.012 * columns && (runs > 2.05 * columns || square > 0.4 * all));
 }
 
+/** What the text that stands there says about its look. */
+export interface TextHints {
+  /** Whether ideographs are among its letters; undefined: there are no letters. */
+  cjk: boolean | undefined;
+  /** More than one capital or digit. */
+  digits: boolean;
+  /** Small letters only, none of them as high as a capital; and whether a t is among them. */
+  low: boolean;
+  withT: boolean;
+}
+
+/** (The dot of an i and accents are as high as a capital, a t nearly.) */
+const hintsOf = (text: string): TextHints => ({
+  cjk: /\S/.test(text) ? CJK.test(text) : undefined,
+  digits: (text.match(/[A-Z0-9]/g)?.length ?? 0) > 1,
+  low: /[a-z]/.test(text) && !/[A-Z0-9bdfhikl\u0300-\u036f]/.test(text.normalize("NFD")),
+  withT: text.includes("t"),
+});
+
 const CJK = /[\u2e80-\u303f\u3040-\u30ff\u3100-\u312f\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/;
 
-function measureLine(s: Sheet, f: Frame, level: number, box: boolean, text: string): Measures | null {
+function measureLine(s: Sheet, f: Frame, level: number, box: boolean, text: TextHints | null): Measures | null {
   const scale = clamp(60 / f.h, 1, 3); // small text is measured enlarged
   let strip = cut(s, f, scale, level);
   let glyphs = glyphsOf(strip);
   if (!glyphs.length) return null;
   const heightOf = (list: readonly Glyph[], q: number): number => list.map((g) => g.bottom - g.top).sort((a, b) => a - b)[Math.floor(q * (list.length - 1))];
   let tallest = heightOf(glyphs, 1);
-  const letters = text.replace(/\s/g, "").length;
-  const cjk = letters ? CJK.test(text) : looksCjk(strip, glyphs, tallest);
+  const cjk = text?.cjk ?? looksCjk(strip, glyphs, tallest);
   const most = Math.min(box ? 0.08 : 0.03, (1.2 * f.h) / f.w);
   // (Latin letters stand on one baseline: where it is level, the rows are sharpest)
   let k = 0;
@@ -608,7 +632,8 @@ function measureLine(s: Sheet, f: Frame, level: number, box: boolean, text: stri
   if (Math.abs(k) * f.w > 0.02 * f.h) {
     // (a level box around a tilted line is higher than the line)
     const lift = box ? Math.abs(k) * f.w : 0;
-    strip = cut(s, { ...f, angle: f.angle + Math.atan(k), h: Math.max(0.5 * f.h, f.h - lift) }, scale, level);
+    const length = Math.sqrt(1 + k * k);
+    strip = cut(s, { ...f, angle: f.angle + Math.atan(k), cos: (f.cos - f.sin * k) / length, sin: (f.sin + f.cos * k) / length, h: Math.max(0.5 * f.h, f.h - lift) }, scale, level);
     glyphs = glyphsOf(strip);
     if (!glyphs.length) return null;
     tallest = heightOf(glyphs, 1);
@@ -641,7 +666,7 @@ function measureLine(s: Sheet, f: Frame, level: number, box: boolean, text: stri
     0.05 * tallest,
   );
   const tall = heightOf(whole, cjk ? 0.6 : 0.85);
-  const digits = cjk && (text.match(/[A-Z0-9]/g)?.length ?? 0) > 1 ? glyphs.filter((g) => {
+  const digits = cjk && text?.digits ? glyphs.filter((g) => {
     const high = (g.bottom - g.top) / tall;
     return high > 0.6 && high < 0.88 && g.x1 - g.x0 < 0.7 * tall && g.bottom < base + 0.03 * tall && g.bottom > base - 0.22 * tall;
   }) : [];
@@ -700,11 +725,14 @@ export function textStyle(img: RgbaImage, area: TextArea, opts: TextStyleOptions
   assertImage(img, "textStyle");
   const f = frameOf(area);
   if (!(f.w >= 2 && f.h >= 5)) fail("textStyle", "the area is too small");
+  const text = opts.text ? hintsOf(opts.text) : null;
+  const done = native()?.textStyle(img, f, !isQuad(area), text);
+  if (done) return done.found;
   const light = lightText(img, f);
-  if (!light) return styleOf(img, f, !isQuad(area), opts.text ?? "");
+  if (!light) return styleOf(img, f, !isQuad(area), text);
   // light letters on a dark ground: the same on the negative
   const { box, negative } = light;
-  const s = styleOf(negative, { ...f, cx: f.cx - box.x0, cy: f.cy - box.y0 }, !isQuad(area), opts.text ?? "");
+  const s = styleOf(negative, { ...f, cx: f.cx - box.x0, cy: f.cy - box.y0 }, !isQuad(area), text);
   const positive = (c: Rgb): Rgb => [255 - c[0], 255 - c[1], 255 - c[2]];
   return s && { ...s, baseline: { x: s.baseline.x + box.x0, y: s.baseline.y + box.y0 }, color: positive(s.color), paper: positive(s.paper) };
 }
@@ -738,7 +766,7 @@ function lightText(img: RgbaImage, f: Frame): { box: Box; negative: RgbaImage } 
   return { box, negative: { width: w, height: h, data } };
 }
 
-function styleOf(img: RgbaImage, f: Frame, box: boolean, text: string): TextStyle | null {
+function styleOf(img: RgbaImage, f: Frame, box: boolean, text: TextHints | null): TextStyle | null {
   const s = sheetOf(img, boundsOf(f, 0.6 * f.h + 4, img));
   const level = inkLevel(s, f);
   if (level < s.level + 8) return null;
@@ -751,19 +779,14 @@ function styleOf(img: RgbaImage, f: Frame, box: boolean, text: string): TextStyl
   let cap = 0.985 * (m.cap - 2 * rim);
   const tall = 0.985 * (m.tall - 2 * rim);
   if (cjk) cap = (tall * CAP) / IDEOGRAPH;
-  else {
-    // small letters only: x-height. (The dot of an i and accents are as high as a capital, a t nearly.)
-    const lower = /[a-z]/.test(text) && !/[A-Z0-9bdfhikl\u0300-\u036f]/.test(text.normalize("NFD"));
-    if (lower || (!text && !m.small && m.below)) cap /= lower && text.includes("t") ? 0.9 : 0.73;
-  }
+  else if (text?.low || (!text && !m.small && m.below)) cap /= text?.withT ? 0.9 : 0.73; // small letters only: x-height
   const contrast = m.stem / m.hair;
   const family: TypefaceClass = m.mono ? "mono" : m.axis < (cjk ? 0.24 : 0.265) ? "handwriting" : contrast > (cjk ? 2 : 1.63) ? "serif" : "sans";
   const size = cap / CAP;
   const table = cjk ? (family === "serif" ? WEIGHTS.cjkSerif : WEIGHTS.cjkSans) : family === "handwriting" ? WEIGHTS.sans : WEIGHTS[family];
   const slant = (Math.atan(m.lean) * 180) / Math.PI;
   // from strip to image coordinates
-  const c = Math.cos(strip.frame.angle);
-  const n = Math.sin(strip.frame.angle);
+  const { cos: c, sin: n } = strip.frame;
   const x0 = Math.min(...m.glyphs.map((g) => g.x0));
   const x1 = Math.max(...m.glyphs.map((g) => g.x1));
   const u = (x0 - strip.w / 2) * px;
@@ -792,8 +815,7 @@ function tonesOf(s: Sheet, f: Frame, solid: number): Pick<TextStyle, "color" | "
   const { w, h, dark, base, level } = s;
   const src = packedPixels(s.img.data);
   const W = s.img.width;
-  const c = Math.cos(f.angle);
-  const n = Math.sin(f.angle);
+  const { cos: c, sin: n } = f;
   const from = Math.max(level, base + 0.2 * (solid - base));
   // the paper piece by piece along the line, as the light may change
   const pieces = Math.max(1, Math.round(f.w / (1.5 * f.h)));
@@ -899,13 +921,16 @@ function maskOf(q: Quad, w: number, h: number, at: Point, mask: Uint8Array | nul
   return out;
 }
 
+/** How new text goes into the page. */
+export type TextBlend = Pick<TextStyle, "blur" | "paper" | "bilevel">;
+
 /**
  * Sets new text into the page. `layer` is what the app has drawn on a transparent canvas — with
  * `style.color`, `size`, `weight` … or whatever the user chose — with its upper left corner at `at`.
  * The letters become as soft as the ones around them, take the light of the paper they stand on,
  * and their ink gets the grain of the scan.
  */
-export function blendText(img: RgbaImage, layer: RgbaImage, style: Pick<TextStyle, "blur" | "paper" | "bilevel">, at: Point = { x: 0, y: 0 }): RgbaImage {
+export function blendText(img: RgbaImage, layer: RgbaImage, style: TextBlend, at: Point = { x: 0, y: 0 }): RgbaImage {
   assertImage(img, "blendText");
   assertImage(layer, "blendText");
   const W = img.width;
@@ -927,6 +952,7 @@ export function blendText(img: RgbaImage, layer: RgbaImage, style: Pick<TextStyl
     }
   }
   if (x1 <= x0) return out;
+  const drawn: Rect = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
   const sigma = style.bilevel ? 0 : style.blur;
   const r = sigma > 0.15 ? Math.ceil(3 * sigma) : 0;
   x0 = Math.max(x0 - r, -ox);
@@ -936,6 +962,7 @@ export function blendText(img: RgbaImage, layer: RgbaImage, style: Pick<TextStyl
   const w = x1 - x0;
   const h = y1 - y0;
   if (w <= 0 || h <= 0) return out;
+  if (blendNative(out, img, crop(layer, drawn), style, { x: ox + drawn.x, y: oy + drawn.y }, { x: ox + x0, y: oy + y0, width: w, height: h })) return out;
   // what the ink takes from the paper, by channel: a share of it, so that shadows go on under the text
   const taken = [0, 1, 2].map(() => new Float32Array(w * h));
   for (let y = 0; y < h; y++) {
@@ -975,6 +1002,18 @@ export function blendText(img: RgbaImage, layer: RgbaImage, style: Pick<TextStyl
     }
   }
   return out;
+}
+
+/** The same in Rust, for the part of the page that changes (and what is around it). False when it did not happen. */
+function blendNative(out: RgbaImage, img: RgbaImage, layer: RgbaImage, style: TextBlend, at: Point, { x, y, width, height }: Rect): boolean {
+  const X0 = Math.max(0, x - 1);
+  const Y0 = Math.max(0, y - 1);
+  const w = Math.min(img.width, x + width + 1) - X0;
+  const h = Math.min(img.height, y + height + 1) - Y0;
+  const done = native()?.blended(crop(img, { x: X0, y: Y0, width: w, height: h }), layer, style, { x: at.x - X0, y: at.y - Y0 });
+  if (!done) return false;
+  for (let v = 0; v < h; v++) out.data.set(done.data.subarray(4 * v * w, 4 * (v + 1) * w), 4 * ((v + Y0) * img.width + X0));
+  return true;
 }
 
 /** Gaussian blur of a plane in place. */

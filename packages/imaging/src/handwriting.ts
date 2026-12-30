@@ -2414,6 +2414,8 @@ export function applyBrush(
   if (original.width !== cleaned.width || original.height !== cleaned.height) {
     fail("applyBrush", "original and cleaned must have the same size");
   }
+  const done = native()?.brushed(original, cleaned, strokes, opts);
+  if (done) return done;
   const W = original.width;
   const H = original.height;
   const out = new Uint8ClampedArray(cleaned.data);
@@ -2453,6 +2455,8 @@ export function applyBrush(
       const sy1 = Math.min(by1, Math.ceil(Math.max(a.y, b.y) + rad + 1));
       for (let y = sy0; y < sy1; y++) {
         for (let x = sx0; x < sx1; x++) {
+          const k = (y - by0) * bw + (x - bx0);
+          if (cov[k] >= 1) continue;
           const px = x + 0.5;
           const py = y + 0.5;
           let t = len2 > 0 ? ((px - a.x) * dx + (py - a.y) * dy) / len2 : 0;
@@ -2460,7 +2464,6 @@ export function applyBrush(
           const dist = Math.hypot(px - a.x - t * dx, py - a.y - t * dy);
           const c = rad + 0.5 - dist;
           if (c <= 0) continue;
-          const k = (y - by0) * bw + (x - bx0);
           const v = c >= 1 ? 1 : c;
           if (v > cov[k]) cov[k] = v;
         }

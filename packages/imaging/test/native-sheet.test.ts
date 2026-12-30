@@ -1,5 +1,5 @@
 /** The Rust version of what is done to a page as a sheet of paper, to books, notes and forms: the same as the TypeScript, to the pixel. */
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   cleanCarbonForm,
   coverEdges,
@@ -19,13 +19,10 @@ import {
   type RgbaImage,
   warpPerspective,
 } from "../src/index.ts";
-import { useNative } from "../src/internal/native.ts";
 import { addNoise, blurImage, drawFinger, fillPolygon, fillRectRgb, texturedBackground } from "./helpers.ts";
 import { carbonScene, curlScene } from "./modes-synth.ts";
 import { both, H, PAGES, same, W } from "./native-pages.ts";
 import { scanPage } from "./scan-pages.ts";
-
-afterEach(() => useNative(null));
 
 function held(): RgbaImage {
   const { img } = scanPage({ w: W, h: H, shade: true, stamp: true });

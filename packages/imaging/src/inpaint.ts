@@ -3,6 +3,7 @@
  * and grain, with rules, table borders and form lines running on (internal/sheet.ts). In pictures:
  * by example, patch by patch and from coarse to fine (internal/patchfill.ts).
  */
+import { native } from "./internal/native.ts";
 import { patchFill } from "./internal/patchfill.ts";
 import { packedPixels } from "./internal/resample.ts";
 import { findRules, type Rule, ruleAt, ruleStrip } from "./internal/rules.ts";
@@ -20,6 +21,8 @@ export function inpaint(img: RgbaImage, mask: Uint8Array | Uint8ClampedArray, op
   assertImage(img, "inpaint");
   const { width: W, height: H } = img;
   if (mask.length !== W * H) fail("inpaint", "the mask must have one byte per pixel of the image");
+  const done = native()?.inpainted(img, mask, opts.mode ?? "auto");
+  if (done) return done;
   let x0 = W;
   let y0 = H;
   let x1 = 0;

@@ -10,6 +10,7 @@
 import { largePictures } from "./looks.ts";
 import { connectedRuns, type Runs } from "./internal/components.ts";
 import { dilatePacked, maxRect } from "./internal/morph.ts";
+import { native } from "./internal/native.ts";
 import { gaussFromBoxes, paperDivider, type PaperGain, type PaperModel, paperOf, Upsampler } from "./internal/paper.ts";
 import { fillUnknown } from "./internal/pullpush.ts";
 import { fastDownscale, packedPixels } from "./internal/resample.ts";
@@ -37,7 +38,10 @@ const WORK = 1600;
 /** Finds a watermark and takes it out; print, stamps, table lines and handwriting stay. */
 export function removeWatermark(img: RgbaImage, opts: RemoveWatermarkOptions = {}): WatermarkResult {
   assertImage(img, "removeWatermark");
-  const mark = findMark(img, opts.minConfidence ?? 0.5);
+  const { minConfidence = 0.5 } = opts;
+  const done = native()?.unmarked(img, minConfidence, true);
+  if (done) return { ...done, image: done.image ?? img };
+  const mark = findMark(img, minConfidence);
   if (!mark) return { found: false, confidence: 0, image: img };
   if (!mark.found) return { found: false, confidence: mark.confidence, image: img };
   return { found: true, confidence: mark.confidence, image: lift(img, mark) };
@@ -46,7 +50,10 @@ export function removeWatermark(img: RgbaImage, opts: RemoveWatermarkOptions = {
 /** Only the question whether there is one (about a third of the work). */
 export function detectWatermark(img: RgbaImage, opts: RemoveWatermarkOptions = {}): { found: boolean; confidence: number } {
   assertImage(img, "detectWatermark");
-  const mark = findMark(img, opts.minConfidence ?? 0.5);
+  const { minConfidence = 0.5 } = opts;
+  const done = native()?.unmarked(img, minConfidence, false);
+  if (done) return { found: done.found, confidence: done.confidence };
+  const mark = findMark(img, minConfidence);
   return { found: mark?.found ?? false, confidence: mark?.confidence ?? 0 };
 }
 

@@ -7,6 +7,7 @@ import type { Rgb, RgbaImage } from "./types.ts";
 import { estimatePaperBackground, forEachBackgroundRow } from "./internal/background.ts";
 import { histogram256, maxFilter, otsuThreshold } from "./internal/channel.ts";
 import { labelComponents } from "./internal/components.ts";
+import { native } from "./internal/native.ts";
 import { assertImage, median } from "./internal/util.ts";
 
 export interface SignatureOptions {
@@ -34,6 +35,8 @@ function histMedian(hist: ArrayLike<number>, lo: number, hi: number): number {
 /** Photo of a signature on paper → ink on transparent background (PNG-ready RGBA). */
 export function removeSignatureBackground(img: RgbaImage, opts: SignatureOptions = {}): RgbaImage {
   assertImage(img, "removeSignatureBackground");
+  const done = native()?.signature(img, opts);
+  if (done) return done;
   const W = img.width;
   const H = img.height;
   const n = W * H;

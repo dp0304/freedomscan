@@ -9,6 +9,7 @@ import { dilateMask, openMask } from "./internal/binmorph.ts";
 import { labelComponents } from "./internal/components.ts";
 import { native } from "./internal/native.ts";
 import { fastDownscale } from "./internal/resample.ts";
+import { tan as tangent } from "./internal/trig.ts";
 import { assertImage, clamp, fail, median } from "./internal/util.ts";
 
 // ---------------------------------------------------------------------------------------------
@@ -121,10 +122,10 @@ function estimateSkew(ink: Uint8Array, W: number, H: number, maxDeg: number): nu
       }
     }
   }
-  const off = Math.ceil((Math.tan((maxDeg * Math.PI) / 180) * W) / 2) + 2;
+  const off = Math.ceil((tangent((maxDeg * Math.PI) / 180) * W) / 2) + 2;
   const bins = new Float64Array(H + 2 * off + 1);
   const score = (deg: number): number => {
-    const t = Math.tan((deg * Math.PI) / 180);
+    const t = tangent((deg * Math.PI) / 180);
     bins.fill(0);
     for (let j = 0; j < k; j++) bins[(ys[j] - xs[j] * t + off) | 0]++;
     let s = 0;
@@ -495,6 +496,18 @@ function findZone(lines: LineInfo[], H: number): ZoneHit | null {
  */
 export function findMrz(img: RgbaImage): MrzLocation | null {
   assertImage(img, "findMrz");
+  const told = native()?.zone(img);
+  const zone = told ? told.found : zoneOf(img);
+  if (!zone) return null;
+  const { turns, slope, ...of } = zone;
+  const skew = Math.round(((Math.atan(slope) * 180) / Math.PI) * 10) / 10;
+  return { ...of, rotation: ([0, 90, 180, 270] as const)[turns], skew, upsideDown: turns === 2 };
+}
+
+/** @internal What `findMrz` tells, but for the way its lines run: `slope` once the document has been turned clockwise by so many quarters (`turns`). */
+export type Zone = Omit<MrzLocation, "rotation" | "skew" | "upsideDown"> & { turns: number; slope: number };
+
+function zoneOf(img: RgbaImage): Zone | null {
   const ds = fastDownscale(img, 1400);
   const small = ds.image;
   const W = small.width;
@@ -532,7 +545,7 @@ export function findMrz(img: RgbaImage): MrzLocation | null {
     if (straight && straight.format) return true;
     const deg = estimateSkew(plane, w, h, 8);
     if (Math.abs(deg) < 0.2) return false;
-    const tan = Math.tan((deg * Math.PI) / 180);
+    const tan = tangent((deg * Math.PI) / 180);
     const sh = shearPlane(plane, w, h, tan);
     const hit = findZone(analyseLines(sh.plane, w, sh.height), sh.height);
     consider(hit, tan, sh.off);
@@ -582,9 +595,6 @@ export function findMrz(img: RgbaImage): MrzLocation | null {
     last.y1 + 0.4 * hgt,
   );
   const chars = toInput(Math.min(...g.map((L) => L.x0)), first.y0, Math.max(...g.map((L) => L.x1)), last.y1);
-  // Rotation that makes the document upright. In the analysed orientation the text reads left →
-  // right unless flipped; a quarter-turned analysis came from rotating the input 90° clockwise.
-  const rotation: 0 | 90 | 180 | 270 = quarter ? (hit.flipped ? 270 : 90) : hit.flipped ? 180 : 0;
   // Lines top-to-bottom as the document reads (reverse when flipped).
   const lines = hit.flipped ? lineRects.reverse() : lineRects;
   const scale = quarter ? sx : sy;
@@ -596,9 +606,10 @@ export function findMrz(img: RgbaImage): MrzLocation | null {
     charsPerLine: Math.round(hit.chars),
     pitch: pitch * (quarter ? sy : sx),
     charHeight: hgt * scale,
-    rotation,
-    skew: Math.round(((Math.atan(tan) * 180) / Math.PI) * 10) / 10,
-    upsideDown: rotation === 180,
+    // In the analysed orientation the text reads left → right unless flipped; a quarter-turned
+    // analysis came from rotating the input 90° clockwise.
+    turns: (quarter ? 1 : 0) + (hit.flipped ? 2 : 0),
+    slope: tan,
     confidence: clamp(hit.score / 4.2, 0, 1),
   };
 }
@@ -687,6 +698,8 @@ interface SideCandidate {
  * cover border around the page; a side without a candidate keeps the MRZ estimate.
  */
 function refinePageQuad(img: RgbaImage, quad: Quad, s: number, mrzY: number): Quad {
+  const done = native()?.passport(img, quad, s, mrzY);
+  if (done) return done;
   // Analyse at ≈ 6 px / mm.
   const f = Math.min(1, 6 / s);
   const ds = fastDownscale(img, Math.max(64, Math.round(Math.max(img.width, img.height) * f)));
@@ -724,7 +737,7 @@ function refinePageQuad(img: RgbaImage, quad: Quad, s: number, mrzY: number): Qu
     const far = k === 0 ? 12 : 18;
     const rin = [near0 ? (k === 2 ? 5 : 3.5) : far, near1 ? (k === 2 ? 5 : 3.5) : far].map((v) => Math.round(v * mm));
     const rout = [near0 ? 3 : far, near1 ? 3 : far].map((v) => Math.round(v * mm));
-    const tilt = Math.tan(((k === 2 ? 4 : k === 0 ? 8 : 12) * Math.PI) / 180) * len;
+    const tilt = tangent(((k === 2 ? 4 : k === 0 ? 8 : 12) * Math.PI) / 180) * len;
     const lo = Math.max(rin[0], rin[1]) + pad;
     const T = lo + Math.max(rout[0], rout[1]) + pad + 1;
     const prof = new Float32Array(N * T);

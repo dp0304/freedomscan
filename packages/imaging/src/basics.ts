@@ -1,4 +1,5 @@
 import type { Rect, RgbaImage } from "./types.ts";
+import { native } from "./internal/native.ts";
 import { resampleRect } from "./internal/resample.ts";
 import { assertDims, assertImage, fail, lumaPlane } from "./internal/util.ts";
 
@@ -38,7 +39,8 @@ export function resize(img: RgbaImage, width: number, height: number): RgbaImage
   assertImage(img, "resize");
   assertDims(width, height, "resize");
   if (width === img.width && height === img.height) return cloneImage(img);
-  return resampleRect(img, 0, 0, img.width, img.height, width, height);
+  const whole = { x: 0, y: 0, width: img.width, height: img.height };
+  return native()?.resampled(img, whole, width, height) ?? resampleRect(img, 0, 0, img.width, img.height, width, height);
 }
 
 /** Resize so the longest side is at most `maxSide` (never enlarges). */
@@ -77,6 +79,9 @@ function u32(data: Uint8ClampedArray): Uint32Array {
 /** Rotate clockwise by 90, 180 or 270 degrees (lossless). */
 export function rotate(img: RgbaImage, degrees: 90 | 180 | 270): RgbaImage {
   assertImage(img, "rotate");
+  if (degrees !== 90 && degrees !== 180 && degrees !== 270) fail("rotate", `degrees must be 90, 180 or 270 (got ${degrees as number})`);
+  const turned = native()?.rotated(img, degrees);
+  if (turned) return turned;
   const { width: w, height: h } = img;
   const src = u32(img.data);
   const outData = new Uint8ClampedArray(w * h * 4);
@@ -92,14 +97,12 @@ export function rotate(img: RgbaImage, degrees: 90 | 180 | 270): RgbaImage {
       const col = h - 1 - y;
       for (let x = 0; x < w; x++) dst[x * h + col] = src[row + x];
     }
-  } else if (degrees === 270) {
+  } else {
     // (x, y) → (y, w − 1 − x)
     for (let y = 0; y < h; y++) {
       const row = y * w;
       for (let x = 0; x < w; x++) dst[(w - 1 - x) * h + y] = src[row + x];
     }
-  } else {
-    fail("rotate", `degrees must be 90, 180 or 270 (got ${degrees as number})`);
   }
   return { width: h, height: w, data: outData };
 }

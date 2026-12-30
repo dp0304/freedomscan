@@ -6,6 +6,7 @@ import { labelComponents } from "../src/internal/components.ts";
 import type { Point, RgbaImage } from "../src/types.ts";
 import { solid } from "./helpers.ts";
 import { camera, carbonScene, cardScene, examScene, glyph, mrzScene, passportBookletScene, rotateSmall, stroke } from "./modes-synth.ts";
+import { both, same } from "./native-pages.ts";
 
 const log = (...a: unknown[]) => (globalThis as unknown as { console: { log: (...x: unknown[]) => void } }).console.log(...a);
 const lumaAt = (img: RgbaImage, i: number) => 0.299 * img.data[i * 4] + 0.587 * img.data[i * 4 + 1] + 0.114 * img.data[i * 4 + 2];
@@ -123,6 +124,23 @@ describe("passportDataPageQuad", () => {
     const td1 = mrzScene("TD1", 4).img;
     expect(passportDataPageQuad(td1, findMrz(td1)!)).toBeNull();
     expect(() => passportDataPageQuad(sc.img, {} as never)).toThrow();
+  });
+});
+
+describe("the Rust version", () => {
+  it.each(["TD1", "TD2", "TD3"] as const)("finds the lines of a %s where the TypeScript finds them", { timeout: 30_000 }, (kind) => {
+    const photo = camera(mrzScene(kind, 5).img, { noise: 3, seed: 2 });
+    const [ts, rust] = both(photo, (img) => [img, rotate(img, 90), rotate(img, 180), rotateSmall(img, 4.5)].map((img) => findMrz(img)));
+    expect(ts.map((m) => m?.format)).toEqual([kind, kind, kind, kind]);
+    same(ts, rust, kind);
+  });
+  it("and the page of a booklet", { timeout: 30_000 }, () => {
+    const photo = camera(passportBookletScene({ width: 1600, height: 1200, corners: [{ x: 500, y: 100 }, { x: 1110, y: 125 }, { x: 1230, y: 1120 }, { x: 410, y: 1085 }], seed: 2 }).img, { noise: 3, seed: 4 });
+    const [ts, rust] = both(photo, (img) => {
+      const mrz = findMrz(img)!;
+      return [mrz, passportDataPageQuad(img, mrz), passportDataPageQuad(img, mrz, { refine: false })];
+    });
+    same(ts, rust, "it");
   });
 });
 

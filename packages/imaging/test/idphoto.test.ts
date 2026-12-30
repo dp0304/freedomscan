@@ -13,6 +13,7 @@ import {
   type RgbaImage,
 } from "../src/index.ts";
 import { addNoise, fillEllipse, fillRectRgb, pixel, solid, type RGB } from "./helpers.ts";
+import { both, same } from "./native-pages.ts";
 
 const W = 600;
 const H = 800;
@@ -111,6 +112,15 @@ describe("ID photo", () => {
     for (let c = 0; c < 3; c++) expect(Math.abs(after[c]! - before[c]!)).toBeLessThan(8);
     const blue = replaceBackground(img, mask, [20, 90, 200]);
     expect(pixel(blue, 30, 30).slice(0, 3)).toEqual([20, 90, 200]);
+  });
+
+  it("does all of this the same in Rust", { timeout: 30_000 }, () => {
+    const [ts, rust] = both(img, (img) => {
+      const mask = estimateForegroundMask(img, face);
+      const photo = cropIdPhoto(img, face, CN, { mask });
+      return [mask, replaceBackground(img, mask, "blue"), checkIdPhoto(img, face, mask, US), photo, layoutPrintSheet(photo, CN), layoutPrintSheet(photo, MM35, { sheet: "5in", dpi: 200 })];
+    });
+    same(ts, rust, "it");
   });
 
   it("leaves no background beside the chin", () => {

@@ -21,6 +21,7 @@ import { type CopiedPiece, findCopiedPrint, findCopies } from "./internal/copies
 import { type Grain, grainOf } from "./internal/dct.ts";
 import { type FileTraces, readTraces } from "./internal/filetraces.ts";
 import { agreement, exactLuma, findLattice, type Lattice, placeOf } from "./internal/lattice.ts";
+import { native } from "./internal/native.ts";
 import { luma8, normalizeToPaper, paperOf } from "./internal/paper.ts";
 import { fastDownscale } from "./internal/resample.ts";
 import { CUT, CUT_COLOUR, largestSum, LEFT_OUT, OPEN, savedTwice } from "./internal/twice.ts";
@@ -78,6 +79,29 @@ interface Sign {
 
 export function inspectTampering(img: RgbaImage, opts: TamperOptions = {}): TamperReport {
   assertImage(img, "inspectTampering");
+  const file = opts.fileBytes ? readTraces(opts.fileBytes) : null;
+  const first = file?.steps ?? null;
+  const { regions, map, twice, steps } = native()?.traces(img, first) ?? tracesIn(img, first);
+  const notes = file ? fileNotes(file) : [];
+  if (twice || (steps && first && [1, 8, 9].some((k, i) => steps[i] > first[k] + 1))) notes.push({ code: "resaved" });
+  if (steps && steps[0] + steps[1] >= 12) notes.push({ code: "traces_lost" });
+  const best = regions[0]?.score ?? 0;
+  const level = best >= 0.8 ? "likely_edited" : best > 0 || notes.some((n) => n.code === "editor") ? "look_closer" : "none";
+  return { level, regions, notes, map };
+}
+
+/** @internal What the pixels tell. */
+export interface Traces {
+  regions: TamperRegion[];
+  map: TamperReport["map"];
+  /** Saved as a JPEG twice. */
+  twice: boolean;
+  /** The steps of coefficients 1, 8 and 9 seen in the pixels (0: too fine to tell); null if none are. */
+  steps: readonly number[] | null;
+}
+
+/** `first`: the steps in the file, if it is a JPEG. */
+function tracesIn(img: RgbaImage, first: readonly number[] | null): Traces {
   const w = img.width;
   const h = img.height;
   const cols = Math.ceil(w / 8);
@@ -86,18 +110,15 @@ export function inspectTampering(img: RgbaImage, opts: TamperOptions = {}): Tamp
   const Y = exactLuma(img.data, w * h);
   const grain = grainOf(luma8(img.data, w * h), w, h);
   const signs: Sign[] = [];
-  const notes: TamperNote[] = [];
-  const file = opts.fileBytes ? readTraces(opts.fileBytes) : null;
-  const drawn = isDrawn(img);
 
   const lattice = findLattice(Y, w, h);
   if (lattice) signs.push(...strangers(Y, img, lattice, map));
-  const last = file?.steps ? placeOf(Y, w, h, file.steps) : null;
+  const last = first ? placeOf(Y, w, h, first) : null;
   const between = last ? changedBetween(Y, img, last, map) : null;
   if (between) signs.push(...between.signs);
   const lines = detectLines(fastDownscale(img, 1000).image, 1000);
   signs.push(...tooClean(Y, w, h, lines, map));
-  if (!drawn) {
+  if (!isDrawn(img)) {
     const byGrain = grain.level >= 0.8 ? painted(Y, w, h, grain) : [];
     const copies: CopiedPiece[] = findCopiedPrint(Y, w, h);
     if (grain.level >= 0.8) copies.push(...findCopies(Y, w, h, grain));
@@ -111,15 +132,7 @@ export function inspectTampering(img: RgbaImage, opts: TamperOptions = {}): Tamp
       mark(map, s.box, 255 * s.score);
     }
   }
-
-  if (file) notes.push(...fileNotes(file));
-  if (between?.twice || (lattice && file?.steps && [1, 8, 9].some((k) => lattice.steps[k] > file.steps![k] + 1))) notes.push({ code: "resaved" });
-  if (lattice && lattice.steps[1] + lattice.steps[8] >= 12) notes.push({ code: "traces_lost" });
-
-  const regions = joined(signs);
-  const best = regions[0]?.score ?? 0;
-  const level = best >= 0.8 ? "likely_edited" : best > 0 || notes.some((n) => n.code === "editor") ? "look_closer" : "none";
-  return { level, regions, notes, map };
+  return { regions: joined(signs), map, twice: between?.twice ?? false, steps: lattice && [1, 8, 9].map((k) => lattice.steps[k]) };
 }
 
 /**

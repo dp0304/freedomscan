@@ -5,9 +5,9 @@
  */
 import { ID1_CARD_MM, PAPER_MM, type PaperSize } from "@freedomscan/schema";
 import type { Rect, Rgb, RgbaImage } from "./types.ts";
-import { fillRgba } from "./basics.ts";
-import { resampleRect } from "./internal/resample.ts";
-import { assertImage, clamp, fail, mmToPx } from "./internal/util.ts";
+import { native } from "./internal/native.ts";
+import { drawPage, type Step, type TextOver, textOver } from "./internal/printing.ts";
+import { assertImage, fail, mmToPx } from "./internal/util.ts";
 
 export { ID1_CARD_MM, PAPER_MM };
 
@@ -79,70 +79,14 @@ export function computeIdCardLayout(
   return { dpi, page: { width: pageW, height: pageH }, front, back };
 }
 
-/** Center-crop `img` to the rect's aspect ("cover") and resample into it. */
-function placeCover(page: RgbaImage, img: RgbaImage, r: Rect): void {
-  const target = r.width / r.height;
-  let sw = img.width;
-  let sh = img.height;
-  if (sw / sh > target) sw = sh * target;
-  else sh = sw / target;
-  const sx = (img.width - sw) / 2;
-  const sy = (img.height - sh) / 2;
-  const card = resampleRect(img, sx, sy, sw, sh, r.width, r.height);
-  const pd = page.data;
-  const cd = card.data;
-  for (let y = 0; y < r.height; y++) {
-    const py = r.y + y;
-    if (py < 0 || py >= page.height) continue;
-    for (let x = 0; x < r.width; x++) {
-      const px = r.x + x;
-      if (px < 0 || px >= page.width) continue;
-      const p = (py * page.width + px) * 4;
-      const q = (y * r.width + x) * 4;
-      const a = cd[q + 3] / 255;
-      pd[p] = cd[q] * a + pd[p] * (1 - a);
-      pd[p + 1] = cd[q + 1] * a + pd[p + 1] * (1 - a);
-      pd[p + 2] = cd[q + 2] * a + pd[p + 2] * (1 - a);
-      pd[p + 3] = 255;
-    }
-  }
-}
-
-function outline(page: RgbaImage, r: Rect, rgb: Rgb): void {
-  const set = (x: number, y: number) => {
-    if (x < 0 || y < 0 || x >= page.width || y >= page.height) return;
-    const p = (y * page.width + x) * 4;
-    page.data[p] = rgb[0];
-    page.data[p + 1] = rgb[1];
-    page.data[p + 2] = rgb[2];
-    page.data[p + 3] = 255;
-  };
-  for (let x = r.x - 1; x <= r.x + r.width; x++) {
-    set(x, r.y - 1);
-    set(x, r.y + r.height);
-  }
-  for (let y = r.y - 1; y <= r.y + r.height; y++) {
-    set(r.x - 1, y);
-    set(r.x + r.width, y);
-  }
-}
-
-/** Glyph coverage plane (0..1) from a renderer's output. */
-function coverageOf(img: RgbaImage): Float32Array {
-  const n = img.width * img.height;
-  const d = img.data;
-  const cov = new Float32Array(n);
-  let opaque = true;
-  for (let i = 0; i < n; i++) {
-    if (d[i * 4 + 3] !== 255) {
-      opaque = false;
-      break;
-    }
-  }
-  for (let i = 0, p = 0; i < n; i++, p += 4) {
-    cov[i] = opaque ? 1 - (0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]) / 255 : d[p + 3] / 255;
-  }
-  return cov;
+/** The middle of a picture in the shape of `at` ("cover"). */
+function cover(img: RgbaImage, at: Rect): Step {
+  const target = at.width / at.height;
+  let width = img.width;
+  let height = img.height;
+  if (width / height > target) width = height * target;
+  else height = width / target;
+  return { draw: "picture", image: img, part: { x: (img.width - width) / 2, y: (img.height - height) / 2, width, height }, at, radius: 0 };
 }
 
 export interface WatermarkOptions {
@@ -153,55 +97,18 @@ export interface WatermarkOptions {
   spacing?: number;
 }
 
+/** With everything that was left out. */
+export const watermarkOf = (opts: WatermarkOptions): TextOver => ({ opacity: opts.opacity ?? 0.35, color: opts.color ?? [96, 96, 96], angle: opts.angle ?? -30, spacing: opts.spacing ?? 1.5 });
+
 /**
  * Tile a rendered text mask diagonally over `rect` of `img` (in place): parallel staggered lines
  * of text rotated by `angle`, alpha-blended with `color` at `opacity`.
  */
 export function tileWatermark(img: RgbaImage, rect: Rect, text: RgbaImage, opts: WatermarkOptions = {}): void {
   assertImage(text, "tileWatermark");
-  const cov = coverageOf(text);
-  const mw = text.width;
-  const mh = text.height;
-  const opacity = clamp(opts.opacity ?? 0.35, 0, 1);
-  const color = opts.color ?? [96, 96, 96];
-  const th = ((opts.angle ?? -30) * Math.PI) / 180;
-  const cos = Math.cos(th);
-  const sin = Math.sin(th);
-  const gap = (opts.spacing ?? 1.5) * mh;
-  const stepU = mw + gap;
-  const stepV = mh + gap;
-  const cx = rect.x + rect.width / 2;
-  const cy = rect.y + rect.height / 2;
-  const x0 = Math.max(0, Math.floor(rect.x));
-  const y0 = Math.max(0, Math.floor(rect.y));
-  const x1 = Math.min(img.width, Math.ceil(rect.x + rect.width));
-  const y1 = Math.min(img.height, Math.ceil(rect.y + rect.height));
-  const d = img.data;
-  for (let y = y0; y < y1; y++) {
-    const dy = y + 0.5 - cy;
-    for (let x = x0; x < x1; x++) {
-      const dx = x + 0.5 - cx;
-      const v = -dx * sin + dy * cos + stepV / 2;
-      const row = Math.floor(v / stepV);
-      let u = dx * cos + dy * sin + (row & 1 ? stepU / 2 : 0) + stepU / 2;
-      u -= Math.floor(u / stepU) * stepU;
-      const mv = v - row * stepV;
-      if (u >= mw - 1 || mv >= mh - 1) continue;
-      const ix = u | 0;
-      const iy = mv | 0;
-      const fx = u - ix;
-      const fy = mv - iy;
-      const k = iy * mw + ix;
-      const c =
-        cov[k] * (1 - fx) * (1 - fy) + cov[k + 1] * fx * (1 - fy) + cov[k + mw] * (1 - fx) * fy + cov[k + mw + 1] * fx * fy;
-      if (c <= 0.002) continue;
-      const a = c * opacity;
-      const p = (y * img.width + x) * 4;
-      d[p] = d[p] * (1 - a) + color[0] * a;
-      d[p + 1] = d[p + 1] * (1 - a) + color[1] * a;
-      d[p + 2] = d[p + 2] * (1 - a) + color[2] * a;
-    }
-  }
+  const done = native()?.watermarked(img, rect, text, watermarkOf(opts));
+  if (done) img.data.set(done.data);
+  else textOver(img, rect, text, watermarkOf(opts));
 }
 
 /** Front + back at true size on A4/Letter (print at 100% → 1:1), optional diagonal watermark. */
@@ -215,32 +122,19 @@ export function layoutIdCard(front: RgbaImage, back: RgbaImage | null, opts: IdC
     frontPortrait: front.height > front.width,
     backPortrait: back ? back.height > back.width : false,
   });
-  const { width: W, height: H } = layout.page;
-  const page: RgbaImage = { width: W, height: H, data: new Uint8ClampedArray(W * H * 4) };
-  const bgc = opts.background ?? [255, 255, 255];
-  fillRgba(page.data, [bgc[0], bgc[1], bgc[2], 255]);
-  placeCover(page, front, layout.front);
-  if (back && layout.back) placeCover(page, back, layout.back);
-  if (opts.cardBorder) {
-    outline(page, layout.front, [190, 190, 190]);
-    if (layout.back) outline(page, layout.back, [190, 190, 190]);
-  }
+  const steps: Step[] = [cover(front, layout.front)];
+  if (back && layout.back) steps.push(cover(back, layout.back));
+  const cards = layout.back ? [layout.front, layout.back] : [layout.front];
+  if (opts.cardBorder) steps.push(...cards.map((at): Step => ({ draw: "outline", at, color: [190, 190, 190], width: 1 })));
   const text = opts.watermark?.trim();
   if (text && opts.renderText) {
     const sizePx = Math.max(8, Math.round(mmToPx(opts.watermarkSizeMm ?? 4.5, layout.dpi)));
     const mask = opts.renderText(text, sizePx);
     if (mask && mask.width > 0 && mask.height > 0) {
-      const wm: WatermarkOptions = {
-        opacity: opts.watermarkOpacity,
-        color: opts.watermarkColor,
-        angle: opts.watermarkAngle,
-      };
-      if (opts.watermarkScope === "page") tileWatermark(page, { x: 0, y: 0, width: W, height: H }, mask, wm);
-      else {
-        tileWatermark(page, layout.front, mask, wm);
-        if (layout.back) tileWatermark(page, layout.back, mask, wm);
-      }
+      const how = watermarkOf({ opacity: opts.watermarkOpacity, color: opts.watermarkColor, angle: opts.watermarkAngle });
+      const places = opts.watermarkScope === "page" ? [{ x: 0, y: 0, ...layout.page }] : cards;
+      steps.push(...places.map((over): Step => ({ draw: "text", text: mask, over, ...how })));
     }
   }
-  return page;
+  return drawPage(layout.page.width, layout.page.height, opts.background ?? [255, 255, 255], steps);
 }

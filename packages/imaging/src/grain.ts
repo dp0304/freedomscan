@@ -269,6 +269,11 @@ export function paperGrain(img: RgbaImage, model: PaperModel = paperOf(img), scr
   return grain && { ...grain };
 }
 
+/** @internal The grain is off this page: nobody looks for any on it again. */
+export function noteCalm(page: RgbaImage): void {
+  pages.set(page.data, { sum: fingerprint(page), grain: null, image: null });
+}
+
 /** @internal The page without its grain, `img` itself when there is none that would show; remembered, so that all looks of a page share it. */
 export function calmPage(img: RgbaImage, model: PaperModel = paperOf(img), screen?: boolean): RgbaImage {
   const page = known(img, model, screen);
@@ -276,7 +281,7 @@ export function calmPage(img: RgbaImage, model: PaperModel = paperOf(img), scree
   if (!page.image) {
     const measured = (): Measured | null => (page.measured === undefined ? (page.measured = measure(img, model)) : page.measured);
     page.image = native()?.calm(img) ?? without(img, model, measured() as Measured);
-    pages.set(page.image.data, { sum: fingerprint(page.image), grain: null, image: null });
+    noteCalm(page.image);
   }
   return page.image;
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyFilter, detectWatermark, removeWatermark, type RgbaImage } from "../src/index.ts";
 import { addNoise, blurImage, drawSegment, fillRectRgb, type RGB, solid } from "./helpers.ts";
+import { both, same } from "./native-pages.ts";
 import { scanPage, shadePage, textBlock } from "./scan-pages.ts";
 
 const W = 1130;
@@ -89,6 +90,14 @@ describe("removeWatermark", () => {
       expect(after.print, `print ${before.print} ${rgb}`).toBeLessThan(16);
       expect(after.outside).toBeLessThan(1);
     }
+  });
+
+  it("lifts the same off in Rust", { timeout: 30_000 }, () => {
+    const layer = solid(W, H, [255, 255, 255]);
+    word(layer, "THE", 190, 1130, 330, 48, 40);
+    const [ts, rust] = both(photographed(printed(letter(), layer, [110, 110, 110], 0.26)), (img) => [removeWatermark(img), detectWatermark(img), removeWatermark(truth)]);
+    expect(ts.map((r) => r.found)).toEqual([true, true, false]);
+    same(ts, rust, "it");
   });
 
   it("finds nothing on pages without one: shaded cells, seals, pencil and photos stay", () => {

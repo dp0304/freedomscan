@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { cardCorners, resize, type RgbaImage, rotate } from "../src/index.ts";
 import { estimatePaper } from "../src/internal/paper.ts";
 import { drawSegment, type RGB, rng, solid } from "./helpers.ts";
+import { both, same } from "./native-pages.ts";
 
 /** A card cut out along its sides: `px` pixels per mm, round corners of `radius` mm on a table. */
 function card(px: number, o: { radius?: number; table?: RGB; paper?: RGB; noise?: number } = {}): RgbaImage {
@@ -47,6 +48,12 @@ describe("round corners of cards", () => {
       for (const [x, y] of [[far, far], [-far, far], [Math.round(img.width / 2), 0], [0, Math.round(img.height / 2)]]) expect(at(r.image, x, y)).toEqual(at(img, x, y));
       expect(cardCorners(rotate(img, 90)).corners).toBe(4);
     }
+  });
+
+  it("finds the same in Rust", () => {
+    const [ts, rust] = both(card(14), (img) => [img, rotate(img, 270), resize(img, 640, 404)].map((img) => cardCorners(img)));
+    expect(ts.map((r) => r.corners)).toEqual([4, 4, 4]);
+    same(ts, rust, "it");
   });
 
   it("finds them on an outline a little inside the card, and where one corner is lost in the light", () => {

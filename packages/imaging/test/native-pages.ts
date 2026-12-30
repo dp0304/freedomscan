@@ -30,6 +30,7 @@ export function both<T>(img: RgbaImage, f: (img: RgbaImage) => T): [ts: T, rust:
     return [ts, rust];
   } finally {
     console.warn = warn;
+    useNative(null);
   }
 }
 
@@ -47,6 +48,20 @@ export function same(a: unknown, b: unknown, what: string): void {
   } else if (typeof a === "number" && typeof b === "number" && !Number.isInteger(a)) expect(Math.abs(a - b), `${what}: ${b} instead of ${a}`).toBeLessThanOrEqual(1e-12 * Math.max(1, Math.abs(a)));
   else expect(b, what).toBe(a);
 }
+
+export type Tasks = Record<string, () => unknown>;
+
+/** What each of them gives, or what it says instead: a line of pixels has no room for some of it. */
+export const all = (tasks: Tasks): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(tasks).map(([name, f]) => {
+      try {
+        return [name, f()];
+      } catch (e) {
+        return [name, String(e)];
+      }
+    }),
+  );
 
 /** A picture to its edges: sky, and grain in the dark. */
 function landscape(w: number, h: number): RgbaImage {

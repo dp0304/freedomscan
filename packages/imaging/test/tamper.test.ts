@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { detectMoire, inspectTampering, type Rect, type RgbaImage } from "../src/index.ts";
 import { blockAt, jpegSteps } from "../src/internal/dct.ts";
 import { addNoise, rng, solid } from "./helpers.ts";
+import { both, same } from "./native-pages.ts";
 import { glyph, moirePage } from "./scan-pages.ts";
 
 const INK: [number, number, number] = [48, 46, 52];
@@ -110,6 +111,16 @@ describe("inspectTampering", () => {
     expect(place?.reasons).toContain("copied");
     expect(place?.twin && touches(place.twin, { x: 226, y: 296, width: 90, height: 30 })).toBe(true);
     expect(inspectTampering(plain).regions).toEqual([]);
+  });
+
+  it("finds the same in Rust", { timeout: 30_000 }, () => {
+    const once = saved(page(), 80);
+    for (let y = 0; y < 30; y++) once.data.copyWithin(4 * ((y + 413) * 800 + 431), 4 * ((y + 296) * 800 + 226), 4 * ((y + 296) * 800 + 316)); // copied
+    for (let y = 176; y < 208; y++) for (let p = 4 * (y * 800 + 268); p < 4 * (y * 800 + 398); p++) if ((p & 3) < 3) once.data[p] = 196; // painted over
+    const twice = saved(once, 95);
+    const [ts, rust] = both(twice, (img) => [inspectTampering(img), inspectTampering(img, { fileBytes: headerOf(95) }), inspectTampering(once), inspectTampering(screen(true))]);
+    expect(ts.map((r) => r.regions.length > 0)).toEqual([true, true, true, false]);
+    same(ts, rust, "it");
   });
 
   it("leaves untouched screenshots alone, whatever repeats in them", { timeout: 20_000 }, () => {

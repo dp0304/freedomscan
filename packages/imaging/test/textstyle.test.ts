@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { blendText, clearText, type Quad, type RgbaImage, textStyle } from "../src/index.ts";
+import { both, same } from "./native-pages.ts";
 
 /** Capitals drawn from bars, in cap heights: x0, y0 (up from the baseline), x1, y1. */
 interface Face {
@@ -207,5 +208,23 @@ describe("text style", () => {
     expect(error(blendText(cleared, layer, { ...style, blur: 0 }, { x: 40, y: 80 }), img)).toBeGreaterThan(1.4 * error(done, img));
     // the neighbour has not been touched
     for (let y = 80; y < 130; y++) for (let x = 296; x < 560; x++) expect(done.data[4 * (y * W + x)]).toBe(img.data[4 * (y * W + x)]);
+  });
+
+  it("reads and clears the same in Rust", { timeout: 30_000 }, () => {
+    const faces: [Face, number, number[], number[]][] = [
+      [{ cap: 24, stem: 3.1, hair: 2.7, serif: false, slant: 0 }, 0, [28, 30, 34], [244, 242, 236]],
+      [{ cap: 30, stem: 6.2, hair: 1.6, serif: true, slant: 0 }, 1.4, [185, 38, 42], [240, 234, 214]],
+      [{ cap: 26, stem: 3.4, hair: 3, serif: false, slant: 12 }, 0, [245, 245, 245], [38, 72, 130]],
+    ];
+    for (const [face, angle, ink, paper] of faces) {
+      const text = "THE FELT HILL FILE";
+      const cover = new Float32Array(W * H);
+      draw(cover, W, H, text, face, 60.4, 120.3, angle);
+      const width = face.cap * barsOf(text, face).width;
+      const box = { x: 58, y: 118 - face.cap, width: width + 10, height: face.cap + 5 + width * Math.sin((angle * Math.PI) / 180) };
+      const [ts, rust] = both(page(blurred(cover, W, H, 0.8), W, H, paper, ink, 1.5), (img) => [textStyle(img, box), textStyle(img, box, { text }), clearText(img, box)]);
+      expect(ts[0]).not.toBeNull();
+      same(ts, rust, face.serif ? "serif" : "sans");
+    }
   });
 });

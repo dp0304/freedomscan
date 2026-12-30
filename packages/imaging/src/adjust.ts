@@ -7,6 +7,7 @@
  * `sharpen`. Pure function: the input is never modified.
  */
 import type { RgbaImage } from "./types.ts";
+import { native } from "./internal/native.ts";
 import { LITTLE_ENDIAN, luma8 } from "./internal/paper.ts";
 import { assertImage, clamp } from "./internal/util.ts";
 import { applyLumaDelta, unsharpLuma } from "./sharpen.ts";
@@ -59,6 +60,8 @@ export function adjustImage(img: RgbaImage, opts: AdjustOptions = {}): RgbaImage
   const c = clamp(opts.contrast ?? 0, -1, 1);
   const s = clamp(opts.saturation ?? 0, -1, 1);
   const sh = clamp(opts.sharpness ?? 0, 0, 1);
+  const done = native()?.adjusted(img, { brightness: b, contrast: c, saturation: s, sharpness: sh });
+  if (done) return done;
   const src = img.data;
   const out = new Uint8ClampedArray(src.length);
   const toneIdentity = b === 0 && c === 0;

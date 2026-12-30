@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { countObjects, type CountedObject, type Point, type RgbaImage } from "../src/index.ts";
 import { addNoise, blurImage, drawSegment, fillEllipse, rng, texturedBackground } from "./helpers.ts";
+import { both, same } from "./native-pages.ts";
 
 /** Ends of bars in a pile: rows that stand in the gaps of the row below, each of another tone. */
 function pile(): { img: RgbaImage; middles: Point[] } {
@@ -50,6 +51,16 @@ describe("countObjects", () => {
     expect(compare(boxed.objects, middles)).toBeLessThan(5);
     expect(compare(countObjects(img).objects, middles)).toBeLessThan(5);
   }, 20_000);
+
+  it("counts the same in Rust", { timeout: 30_000 }, () => {
+    const { img, middles } = pile();
+    const [ts, rust] = both(img, (img) => [
+      countObjects(img, { example: middles[60] }),
+      countObjects(img, { example: { x: middles[20].x - 25, y: middles[20].y - 25, width: 50, height: 50 }, region: [{ x: 90, y: 30 }, { x: 800, y: 90 }, { x: 620, y: 560 }, { x: 60, y: 400 }] }),
+      countObjects(img),
+    ]);
+    same(ts, rust, "it");
+  });
 
   it("finds nothing where nothing is", () => {
     const { img } = pile();

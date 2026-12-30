@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { crop, stitchVerticalDetailed, warpPerspective, type Point, type Quad, type RgbaImage } from "../src/index.ts";
 import { addNoise, fillRectRgb, luma, rng, rotatePts, solid } from "./helpers.ts";
+import { both, same } from "./native-pages.ts";
 
 const INK: [number, number, number] = [40, 40, 46];
 
@@ -237,5 +238,18 @@ describe("stitchVerticalDetailed v2", () => {
     let diff = 0;
     for (let i = 0; i < full.data.length; i++) diff += Math.abs(res.image.data[i]! - full.data[i]!);
     expect(diff / full.data.length).toBeLessThan(0.01);
+  });
+
+  it("joins them the same in Rust", { timeout: 30_000 }, () => {
+    const full = textReceipt(420, 1500, 12);
+    const shot = (y0: number, y1: number, lean: number, wide: number): RgbaImage =>
+      warpPerspective(full, [{ x: 4 + lean, y: y0 }, { x: 416, y: y0 + lean }, { x: 412 - lean, y: y1 }, { x: 8, y: y1 - lean }], { width: Math.round(420 * wide), height: Math.round((y1 - y0) * wide) });
+    const [ts, rust] = both(full, (full) => [
+      stitchVerticalDetailed([shot(5, 700, 3, 1), relight(shot(480, 1100, -4, 1.12), 0.85, 0.2), shot(900, 1490, 5, 0.94)]),
+      stitchVerticalDetailed([0, 380, 760].map((y) => crop(full, { x: 0, y, width: 420, height: 500 }))),
+      stitchVerticalDetailed([shot(5, 500, 0, 1), shot(900, 1400, 0, 1)], { minOverlap: 0.05 }),
+    ]);
+    expect(ts.map((r) => r.ok)).toEqual([true, true, false]);
+    same(ts, rust, "it");
   });
 });

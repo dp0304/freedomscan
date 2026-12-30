@@ -1,5 +1,6 @@
 /** Perceptual duplicate detection (§8.3 step 8). */
 import type { RgbaImage } from "./types.ts";
+import { native } from "./internal/native.ts";
 import { fastDownscale, resamplePlane } from "./internal/resample.ts";
 import { assertImage, lumaPlane } from "./internal/util.ts";
 
@@ -11,6 +12,8 @@ const HEX = "0123456789abcdef";
  */
 export function differenceHash(img: RgbaImage): string {
   assertImage(img, "differenceHash");
+  const done = native()?.hash(img);
+  if (done) return done;
   const { image: small } = fastDownscale(img, 256);
   const lum = lumaPlane(small);
   const p = resamplePlane(lum, small.width, small.height, 9, 8);

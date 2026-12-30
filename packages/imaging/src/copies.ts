@@ -9,16 +9,18 @@
  * pixels than the true size needs produces a warning with its effective dpi.
  */
 import type { Rect, Rgb, RgbaImage } from "./types.ts";
-import { fillRgba, rotate } from "./basics.ts";
-import { type TextRenderer, tileWatermark, type WatermarkOptions } from "./idcard.ts";
+import { rotate } from "./basics.ts";
+import { type TextRenderer, watermarkOf } from "./idcard.ts";
 import { estimatePaperBackground, forEachBackgroundRow } from "./internal/background.ts";
 import { isSkin } from "./internal/color.ts";
 import type { FaceBox } from "./idphoto.ts";
 import { DOCUMENT_SIZES_MM, type DocumentSize, type DocumentSizeId } from "./sizes.ts";
 import { openMask } from "./internal/binmorph.ts";
 import { labelComponents } from "./internal/components.ts";
+import { native } from "./internal/native.ts";
 import { dilate8, luma8 } from "./internal/paper.ts";
-import { fastDownscale, resampleRect } from "./internal/resample.ts";
+import { drawPage, type Step } from "./internal/printing.ts";
+import { fastDownscale } from "./internal/resample.ts";
 import { assertImage, clamp, fail, mmToPx } from "./internal/util.ts";
 
 export { DOCUMENT_SIZES_MM, type DocumentSize, type DocumentSizeId } from "./sizes.ts";
@@ -199,70 +201,6 @@ function plan(blocks: Block[], pageW: number, pageH: number, margin: number, gap
   return { pageW, pageH, placements: out, pages: pages.length };
 }
 
-/** Glyph coverage (0..1) of a TextRenderer result (alpha, or darkness when fully opaque). */
-function coverage(img: RgbaImage): Float32Array {
-  const n = img.width * img.height;
-  const d = img.data;
-  let opaque = true;
-  for (let i = 0; i < n; i++) {
-    if (d[i * 4 + 3] !== 255) {
-      opaque = false;
-      break;
-    }
-  }
-  const cov = new Float32Array(n);
-  for (let i = 0, p = 0; i < n; i++, p += 4) {
-    cov[i] = opaque ? 1 - (0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]) / 255 : d[p + 3] / 255;
-  }
-  return cov;
-}
-
-function drawCaption(page: RgbaImage, text: RgbaImage, r: Rect): void {
-  const cov = coverage(text);
-  const s = Math.min(1, r.width / text.width, r.height / text.height);
-  const w = Math.max(1, Math.round(text.width * s));
-  const h = Math.max(1, Math.round(text.height * s));
-  const ox = r.x + Math.floor((r.width - w) / 2);
-  const oy = r.y + Math.floor((r.height - h) / 2);
-  const d = page.data;
-  for (let y = 0; y < h; y++) {
-    const sy = Math.min(text.height - 1, Math.floor((y + 0.5) / s));
-    const py = oy + y;
-    if (py < 0 || py >= page.height) continue;
-    for (let x = 0; x < w; x++) {
-      const px = ox + x;
-      if (px < 0 || px >= page.width) continue;
-      const a = cov[sy * text.width + Math.min(text.width - 1, Math.floor((x + 0.5) / s))];
-      if (a <= 0) continue;
-      const p = (py * page.width + px) * 4;
-      d[p] *= 1 - a;
-      d[p + 1] *= 1 - a;
-      d[p + 2] *= 1 - a;
-    }
-  }
-}
-
-/** Outline `t` px wide just outside `r`. */
-function strokeRect(page: RgbaImage, r: Rect, rgb: Rgb, t = 1): void {
-  const set = (x: number, y: number) => {
-    if (x < 0 || y < 0 || x >= page.width || y >= page.height) return;
-    const p = (y * page.width + x) * 4;
-    page.data[p] = rgb[0];
-    page.data[p + 1] = rgb[1];
-    page.data[p + 2] = rgb[2];
-  };
-  for (let k = 1; k <= t; k++) {
-    for (let x = r.x - k; x < r.x + r.width + k; x++) {
-      set(x, r.y - k);
-      set(x, r.y + r.height + k - 1);
-    }
-    for (let y = r.y - k; y < r.y + r.height + k; y++) {
-      set(r.x - k, y);
-      set(r.x + r.width + k - 1, y);
-    }
-  }
-}
-
 /**
  * Lay out copies at true physical size on one or more pages. Items keep their order; a single
  * centred column when everything fits one page (ID front above back, passport page + visa + entry
@@ -360,21 +298,11 @@ export function layoutCopies(items: CopyItem[], opts: CopiesOptions = {}): Copie
     if (alt.pages < layout.pages) layout = alt;
   }
 
-  const bgc = opts.background ?? [255, 255, 255];
-  const pages: RgbaImage[] = [];
-  for (let p = 0; p < layout.pages; p++) {
-    const page: RgbaImage = {
-      width: layout.pageW,
-      height: layout.pageH,
-      data: new Uint8ClampedArray(layout.pageW * layout.pageH * 4),
-    };
-    fillRgba(page.data, [bgc[0], bgc[1], bgc[2], 255]);
-    pages.push(page);
-  }
+  const steps: Step[][] = Array.from({ length: layout.pages }, () => []);
   const wmText = opts.watermark?.trim();
   const wmMask =
     wmText && text ? text(wmText, Math.max(8, Math.round(mmToPx(opts.watermarkSizeMm ?? 4.5, dpi)))) : null;
-  const wmOpts: WatermarkOptions = { opacity: opts.watermarkOpacity, color: opts.watermarkColor, angle: opts.watermarkAngle };
+  const how = watermarkOf({ opacity: opts.watermarkOpacity, color: opts.watermarkColor, angle: opts.watermarkAngle });
   const placements: CopyPlacement[] = [];
   for (const pl of layout.placements) {
     const { block: b } = pl;
@@ -398,39 +326,17 @@ export function layoutCopies(items: CopyItem[], opts: CopiesOptions = {}): Copie
         message: `image aspect ${aspect.toFixed(3)} differs ${(mismatch * 100).toFixed(1)} % from the document's ${target.toFixed(3)}; fitted inside the true-size frame — crop the image to the document edges`,
       });
     }
-    const scaled = resampleRect(src, 0, 0, src.width, src.height, dst.width, dst.height);
-    const pd = pages[pl.page].data;
-    const sd = scaled.data;
-    const PW = layout.pageW;
+    const page = steps[pl.page];
     // Rounded corners (px at the placed scale), only when the image fills the exact-size frame.
     const radius = dst === rect ? Math.min((sizes[b.item].rMm / b.wMm) * b.w, b.w / 2, b.h / 2) : 0;
-    for (let y = 0; y < dst.height; y++) {
-      const py = dst.y + y;
-      if (py < 0 || py >= layout.pageH) continue;
-      const cy = radius > 0 ? (y + 0.5 < radius ? radius : y + 0.5 > dst.height - radius ? dst.height - radius : -1) : -1;
-      for (let x = 0; x < dst.width; x++) {
-        const qx = dst.x + x;
-        if (qx < 0 || qx >= PW) continue;
-        const p = (py * PW + qx) * 4;
-        const q = (y * dst.width + x) * 4;
-        let a = sd[q + 3] / 255;
-        if (cy >= 0) {
-          const cx = x + 0.5 < radius ? radius : x + 0.5 > dst.width - radius ? dst.width - radius : -1;
-          // Inside a corner square: coverage of the pixel by the arc (1 px anti-aliasing).
-          if (cx >= 0) a *= clamp(radius - Math.hypot(x + 0.5 - cx, y + 0.5 - cy) + 0.5, 0, 1);
-        }
-        pd[p] = sd[q] * a + pd[p] * (1 - a);
-        pd[p + 1] = sd[q + 1] * a + pd[p + 1] * (1 - a);
-        pd[p + 2] = sd[q + 2] * a + pd[p + 2] * (1 - a);
-      }
-    }
-    if (opts.border) strokeRect(pages[pl.page], rect, [190, 190, 190], Math.max(1, Math.round(mmToPx(opts.borderMm ?? 0.2, dpi))));
-    if (wmMask && (opts.watermarkScope ?? "items") === "items") tileWatermark(pages[pl.page], rect, wmMask, wmOpts);
+    page.push({ draw: "picture", image: src, part: { x: 0, y: 0, width: src.width, height: src.height }, at: dst, radius });
+    if (opts.border) page.push({ draw: "outline", at: rect, color: [190, 190, 190], width: Math.max(1, Math.round(mmToPx(opts.borderMm ?? 0.2, dpi))) });
+    if (wmMask && (opts.watermarkScope ?? "items") === "items") page.push({ draw: "text", text: wmMask, over: rect, ...how });
     let labelRect: Rect | undefined;
     if (it.label && text && b.lh) {
       labelRect = { x: rect.x, y: rect.y + rect.height + Math.round(labelPx * 0.4), width: rect.width, height: labelPx };
       const glyphs = text(it.label, labelPx);
-      if (glyphs && glyphs.width > 0 && glyphs.height > 0) drawCaption(pages[pl.page], glyphs, labelRect);
+      if (glyphs && glyphs.width > 0 && glyphs.height > 0) page.push({ draw: "caption", text: glyphs, at: labelRect });
     }
     const sourceDpi = Math.min(src.width / (b.wMm / 25.4), src.height / (b.hMm / 25.4));
     if (b.scaled) {
@@ -457,11 +363,11 @@ export function layoutCopies(items: CopyItem[], opts: CopiesOptions = {}): Copie
       sourceDpi: Math.round(sourceDpi * 10) / 10,
     });
   }
-  if (wmMask && opts.watermarkScope === "page") {
-    for (const page of pages) tileWatermark(page, { x: 0, y: 0, width: page.width, height: page.height }, wmMask, wmOpts);
-  }
+  const page = { width: layout.pageW, height: layout.pageH };
+  if (wmMask && opts.watermarkScope === "page") for (const own of steps) own.push({ draw: "text", text: wmMask, over: { x: 0, y: 0, ...page }, ...how });
+  const pages = steps.map((own) => drawPage(page.width, page.height, opts.background ?? [255, 255, 255], own));
   placements.sort((a, b) => a.item - b.item);
-  return { dpi, page: { width: layout.pageW, height: layout.pageH }, pages, placements, warnings };
+  return { dpi, page, pages, placements, warnings };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -510,6 +416,9 @@ export interface CardSideResult {
  */
 export function classifyCardSide(img: RgbaImage, opts: { faces?: FaceBox[] } = {}): CardSideResult {
   assertImage(img, "classifyCardSide");
+  const faces = (opts.faces ?? []).filter((f) => f.confidence >= 0.5);
+  const told = native()?.cardSide(img, faces.length > 0);
+  if (told) return told;
   const small = fastDownscale(img, 360).image;
   const W = small.width;
   const H = small.height;
@@ -672,7 +581,6 @@ export function classifyCardSide(img: RgbaImage, opts: { faces?: FaceBox[] } = {
   }
   const blank = flat / (gx * gy);
   const features = { photo, text, blank, emblem, portrait, gap, rows };
-  const faces = (opts.faces ?? []).filter((f) => f.confidence >= 0.5);
   if (faces.length) return { side: "front", confidence: 0.97, score: 5, features };
   // Text density and flat cells are reported but not scored: glare and filters flatten whole
   // regions and wash out print, which made a front with a washed-out photo look like a back.
@@ -714,6 +622,8 @@ export function isIdCard(img: RgbaImage): boolean {
   const { widthMm, heightMm } = DOCUMENT_SIZES_MM.id1;
   const shape = Math.max(img.width, img.height) / Math.min(img.width, img.height);
   if (Math.abs((shape * heightMm) / widthMm - 1) > CARD_SHAPE_TOLERANCE) return false;
+  const told = native()?.isCard(img);
+  if (told) return told.card;
   const { photo, portrait, emblem } = classifyCardSide(img).features;
   const sure = portrait >= 0.1 || emblem >= 0.2;
   if (!sure && photo < 0.15 && emblem < 0.12) return false;

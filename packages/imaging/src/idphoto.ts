@@ -12,6 +12,7 @@ import { fillRgba, rotate } from "./basics.ts";
 import { forEachBackgroundRow, type PaperBackground } from "./internal/background.ts";
 import { boxBlur, gaussianBlur, maxFilter, minFilter } from "./internal/channel.ts";
 import { labelComponents } from "./internal/components.ts";
+import { native } from "./internal/native.ts";
 import { fastDownscale, resamplePlane, resampleRect, upsamplePlane } from "./internal/resample.ts";
 import { assertImage, clamp, fail, median, mmToPx } from "./internal/util.ts";
 
@@ -115,6 +116,8 @@ function ycc2rgb(Y: number, cb: number, cr: number): [number, number, number] {
 /** Heuristic fallback when no ML segmenter is available (assumes a plain-ish background). */
 export function estimateForegroundMask(img: RgbaImage, face?: FaceBox, opts: ForegroundMaskOptions = {}): Uint8Array {
   assertImage(img, "estimateForegroundMask");
+  const done = native()?.person(img, face?.box, opts.maxSide ?? 384);
+  if (done) return done;
   const { image: small, sx, sy } = fastDownscale(img, opts.maxSide ?? 384);
   const w = small.width;
   const h = small.height;
@@ -432,6 +435,8 @@ export function replaceBackground(
   if (mask.length !== img.width * img.height) fail("replaceBackground", "mask length must be width × height");
   const nb = typeof color === "string" ? BACKGROUND_RGB[color] : color;
   if (!nb) fail("replaceBackground", `unknown background color ${String(color)}`);
+  const done = native()?.personOn(img, mask, nb);
+  if (done) return done;
   const old = oldBackground(img, mask);
   const W = img.width;
   const s = img.data;
@@ -615,7 +620,7 @@ export function cropIdPhoto(
   assertImage(img, "cropIdPhoto");
   const plan = planIdPhotoCrop(img.width, img.height, face, spec, opts);
   const r = plan.source;
-  return resampleRect(img, r.x, r.y, r.width, r.height, plan.width, plan.height);
+  return native()?.resampled(img, r, plan.width, plan.height) ?? resampleRect(img, r.x, r.y, r.width, r.height, plan.width, plan.height);
 }
 
 // ---------------------------------------------------------------------------
@@ -678,6 +683,88 @@ const BG_LABEL: Record<BackgroundColor, string> = {
   red: "red",
 };
 
+/** Light and colour of a part of a photo. */
+export interface PhotoPart {
+  cells: number;
+  /** Mean brightness, how much it differs, and how much the colours do. */
+  light: number;
+  uneven: number;
+  colored: number;
+  rgb: Rgb;
+}
+
+/** What the checks look at, on a small copy of the photo. */
+export interface MeasuredPhoto {
+  cells: number;
+  /** null where too little of it shows; then nothing is said of its halves and of what is beside the person, either. */
+  background: PhotoPart | null;
+  /** Left and right half of the background, its upper and lower one. */
+  halves: readonly (PhotoPart | null)[];
+  /** Left and right half of the face. */
+  face: readonly (PhotoPart | null)[];
+  /** The background just beside the person and farther away, and the left and the right part of what is beside them. */
+  beside: readonly (PhotoPart | null)[];
+}
+
+function measure(img: RgbaImage, mask: Uint8Array, face: Rect | undefined): MeasuredPhoto {
+  const { image: small, sx, sy } = fastDownscale(img, 256);
+  const w = small.width;
+  const h = small.height;
+  const n = w * h;
+  const d = small.data;
+  const cover = resamplePlane(mask, img.width, img.height, w, h);
+  const bare = Uint8Array.from(cover, (v) => (v < 32 ? 1 : 0));
+  const part = (is: (i: number, x: number, y: number) => boolean): PhotoPart | null => {
+    let [c, y1, y2, b1, b2, r1, r2] = [0, 0, 0, 0, 0, 0, 0];
+    const rgb: Rgb = [0, 0, 0];
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        if (!is(i, x, y)) continue;
+        const [r, g, b] = [d[4 * i], d[4 * i + 1], d[4 * i + 2]];
+        const Yv = toY(r, g, b);
+        const cb = toCb(r, g, b);
+        const cr = toCr(r, g, b);
+        c++;
+        y1 += Yv;
+        y2 += Yv * Yv;
+        b1 += cb;
+        b2 += cb * cb;
+        r1 += cr;
+        r2 += cr * cr;
+        rgb[0] += r;
+        rgb[1] += g;
+        rgb[2] += b;
+      }
+    }
+    if (!c) return null;
+    const spread = (sum: number, squares: number): number => Math.max(0, squares / c - (sum / c) ** 2);
+    return { cells: c, light: y1 / c, uneven: Math.sqrt(spread(y1, y2)), colored: Math.sqrt(spread(b1, b2) + spread(r1, r2)), rgb: [rgb[0] / c, rgb[1] / c, rgb[2] / c] };
+  };
+  let halves: (PhotoPart | null)[] = [null, null];
+  if (face) {
+    const x0 = Math.max(0, Math.floor((face.x + 0.2 * face.width) * sx));
+    const x1 = Math.min(w, Math.ceil((face.x + 0.8 * face.width) * sx));
+    const y0 = Math.max(0, Math.floor((face.y + 0.25 * face.height) * sy));
+    const y1 = Math.min(h, Math.ceil((face.y + 0.9 * face.height) * sy));
+    const mid = (x0 + x1) / 2;
+    halves = [part((_i, x, y) => x >= x0 && x < mid && y >= y0 && y < y1), part((_i, x, y) => x >= mid && x < x1 && y >= y0 && y < y1)];
+  }
+  if (bare.reduce((s, v) => s + v, 0) < 0.02 * n) return { cells: n, background: null, halves: [], face: halves, beside: [] };
+  const person = Uint8Array.from(cover, (v) => (v >= 128 ? 1 : 0));
+  const r1 = Math.max(1, Math.round(0.02 * w));
+  const close = maxFilter(person, w, h, r1);
+  const near = maxFilter(person, w, h, Math.max(r1 + 2, Math.round(0.1 * w)));
+  const beside = (i: number): boolean => bare[i] === 1 && near[i] === 1 && close[i] === 0;
+  return {
+    cells: n,
+    background: part((i) => bare[i] === 1),
+    halves: [part((i, x) => bare[i] === 1 && x < w / 2), part((i, x) => bare[i] === 1 && x >= w / 2), part((i, _x, y) => bare[i] === 1 && y < h / 2), part((i, _x, y) => bare[i] === 1 && y >= h / 2)],
+    face: halves,
+    beside: [part(beside), part((i) => bare[i] === 1 && near[i] === 0), part((i, x) => beside(i) && x < w / 2), part((i, x) => beside(i) && x >= w / 2)],
+  };
+}
+
 /**
  * Compliance checks on a finished (cropped) photo. `face` must be in this image's coordinates.
  * Each check is "pass", "warn" (with a plain-language detail) or "unknown" (can't tell).
@@ -724,73 +811,16 @@ export function checkIdPhoto(
     else checks.push({ id: "eye_position", status: "pass", detail: `${fmt(mmv)} mm from the bottom` });
   }
 
-  // background_uniform + shadow (low resolution statistics)
-  const { image: small } = fastDownscale(img, 256);
-  const w = small.width;
-  const h = small.height;
-  const n = w * h;
-  const sm = resamplePlane(m, W, H, w, h);
-  const d = small.data;
-  const bgMask = new Uint8Array(n);
-  let bgCount = 0;
-  for (let i = 0; i < n; i++) {
-    if (sm[i] < 32) {
-      bgMask[i] = 1;
-      bgCount++;
-    }
-  }
-  const stats = (sel: (i: number, x: number, y: number) => boolean) => {
-    let c = 0;
-    let sy = 0;
-    let syy = 0;
-    let scb = 0;
-    let scbb = 0;
-    let scr = 0;
-    let scrr = 0;
-    let r = 0;
-    let gg = 0;
-    let b = 0;
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const i = y * w + x;
-        if (!sel(i, x, y)) continue;
-        const p = i * 4;
-        const Yv = toY(d[p], d[p + 1], d[p + 2]);
-        const cb = toCb(d[p], d[p + 1], d[p + 2]);
-        const cr = toCr(d[p], d[p + 1], d[p + 2]);
-        c++;
-        sy += Yv;
-        syy += Yv * Yv;
-        scb += cb;
-        scbb += cb * cb;
-        scr += cr;
-        scrr += cr * cr;
-        r += d[p];
-        gg += d[p + 1];
-        b += d[p + 2];
-      }
-    }
-    if (!c) return null;
-    const my = sy / c;
-    return {
-      count: c,
-      meanY: my,
-      stdY: Math.sqrt(Math.max(0, syy / c - my * my)),
-      stdC: Math.sqrt(Math.max(0, scbb / c - (scb / c) ** 2) + Math.max(0, scrr / c - (scr / c) ** 2)),
-      rgb: [r / c, gg / c, b / c] as [number, number, number],
-    };
-  };
-  const all = bgCount >= 0.02 * n ? stats((i) => bgMask[i] === 1) : null;
+  // background_uniform + shadow
+  const seen = native()?.measured(img, m, face?.box) ?? measure(img, m, face?.box);
+  const { cells: n, background: all } = seen;
   if (!all) checks.push({ id: "background_uniform", status: "unknown", detail: "background not visible" });
   else {
     const issues: string[] = [];
-    const left = stats((i, x) => bgMask[i] === 1 && x < w / 2);
-    const right = stats((i, x) => bgMask[i] === 1 && x >= w / 2);
-    const top = stats((i, _x, y) => bgMask[i] === 1 && y < h / 2);
-    const bottom = stats((i, _x, y) => bgMask[i] === 1 && y >= h / 2);
-    const sideDiff = left && right && left.count > 0.01 * n && right.count > 0.01 * n ? left.meanY - right.meanY : 0;
-    const vertDiff = top && bottom && top.count > 0.01 * n && bottom.count > 0.01 * n ? top.meanY - bottom.meanY : 0;
-    if (all.stdY > 12 || all.stdC > 8 || Math.abs(sideDiff) > 14 || Math.abs(vertDiff) > 14) {
+    const [left, right, top, bottom] = seen.halves;
+    const sideDiff = left && right && left.cells > 0.01 * n && right.cells > 0.01 * n ? left.light - right.light : 0;
+    const vertDiff = top && bottom && top.cells > 0.01 * n && bottom.cells > 0.01 * n ? top.light - bottom.light : 0;
+    if (all.uneven > 12 || all.colored > 8 || Math.abs(sideDiff) > 14 || Math.abs(vertDiff) > 14) {
       if (Math.abs(sideDiff) > 14) issues.push(`background is uneven (${sideDiff < 0 ? "left" : "right"} side darker)`);
       else if (Math.abs(vertDiff) > 14) issues.push(`background is uneven (${vertDiff < 0 ? "top" : "bottom"} darker)`);
       else issues.push("background is not plain");
@@ -809,38 +839,18 @@ export function checkIdPhoto(
   // shadow: face halves + background near the silhouette vs far
   const shadowIssues: string[] = [];
   let shadowKnown = false;
-  if (face) {
-    const b = face.box;
-    const fx0 = Math.max(0, Math.floor((b.x + 0.2 * b.width) * (w / W)));
-    const fx1 = Math.min(w, Math.ceil((b.x + 0.8 * b.width) * (w / W)));
-    const fy0 = Math.max(0, Math.floor((b.y + 0.25 * b.height) * (h / H)));
-    const fy1 = Math.min(h, Math.ceil((b.y + 0.9 * b.height) * (h / H)));
-    const mid = (fx0 + fx1) / 2;
-    const L = stats((_i, x, y) => x >= fx0 && x < mid && y >= fy0 && y < fy1);
-    const R = stats((_i, x, y) => x >= mid && x < fx1 && y >= fy0 && y < fy1);
-    if (L && R) {
-      shadowKnown = true;
-      const ratio = Math.min(L.meanY, R.meanY) / Math.max(1, Math.max(L.meanY, R.meanY));
-      if (ratio < 0.8) shadowIssues.push(`shadow on the ${L.meanY < R.meanY ? "left" : "right"} side of the face`);
-    }
+  const [L, R] = seen.face;
+  if (L && R) {
+    shadowKnown = true;
+    const ratio = Math.min(L.light, R.light) / Math.max(1, Math.max(L.light, R.light));
+    if (ratio < 0.8) shadowIssues.push(`shadow on the ${L.light < R.light ? "left" : "right"} side of the face`);
   }
-  if (all) {
-    const fgBin = new Uint8Array(n);
-    for (let i = 0; i < n; i++) fgBin[i] = sm[i] >= 128 ? 1 : 0;
-    const r1 = Math.max(1, Math.round(0.02 * w));
-    const r2 = Math.max(r1 + 2, Math.round(0.1 * w));
-    const d1 = maxFilter(fgBin, w, h, r1);
-    const d2 = maxFilter(fgBin, w, h, r2);
-    const near = stats((i) => bgMask[i] === 1 && d2[i] === 1 && d1[i] === 0);
-    const far = stats((i) => bgMask[i] === 1 && d2[i] === 0);
-    if (near && far && near.count > 0.005 * n && far.count > 0.005 * n) {
-      shadowKnown = true;
-      if (near.meanY < far.meanY * 0.9) {
-        const nl = stats((i, x) => bgMask[i] === 1 && d2[i] === 1 && d1[i] === 0 && x < w / 2);
-        const nr = stats((i, x) => bgMask[i] === 1 && d2[i] === 1 && d1[i] === 0 && x >= w / 2);
-        const side = nl && nr ? (nl.meanY < nr.meanY ? "left" : "right") : null;
-        shadowIssues.push(`shadow on the background${side ? ` (${side} side)` : ""}`);
-      }
+  const [near, far, nl, nr] = seen.beside;
+  if (near && far && near.cells > 0.005 * n && far.cells > 0.005 * n) {
+    shadowKnown = true;
+    if (near.light < far.light * 0.9) {
+      const side = nl && nr ? (nl.light < nr.light ? "left" : "right") : null;
+      shadowIssues.push(`shadow on the background${side ? ` (${side} side)` : ""}`);
     }
   }
   checks.push(
@@ -991,6 +1001,9 @@ export function layoutPrintSheet(
 ): RgbaImage {
   assertImage(photo, "layoutPrintSheet");
   const plan = planPrintSheet(spec, opts);
+  const cut = opts?.cutLines ?? true;
+  const done = native()?.photos(photo, plan, cut);
+  if (done) return done;
   const { width: SW, height: SH } = plan.sheet;
   const sheet: RgbaImage = { width: SW, height: SH, data: new Uint8ClampedArray(SW * SH * 4) };
   fillRgba(sheet.data, [255, 255, 255, 255]);
@@ -1008,7 +1021,7 @@ export function layoutPrintSheet(
       sd.set(src.subarray((x0 - c.x) * 4, (x1 - c.x) * 4), (dy * SW + x0) * 4);
     }
   }
-  if (opts?.cutLines ?? true) drawCutLines(sheet, plan.cells, plan.gapPx);
+  if (cut) drawCutLines(sheet, plan.cells, plan.gapPx);
   return sheet;
 }
 

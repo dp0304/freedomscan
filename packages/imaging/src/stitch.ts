@@ -17,6 +17,7 @@
  */
 import type { RgbaImage } from "./types.ts";
 import { boxBlur } from "./internal/channel.ts";
+import { native } from "./internal/native.ts";
 import { resamplePlane } from "./internal/resample.ts";
 import { assertImage, clamp, fail, lumaPlane, smoothstep } from "./internal/util.ts";
 
@@ -186,12 +187,9 @@ function xOffset(a: Plane, b: Plane, c: Candidate): number {
     const d = (saa - (sa * sa) / n) * (sbb - (sb * sb) / n);
     return d > 0 ? (sab - (sa * sb) / n) / Math.sqrt(d) : -2;
   };
-  const v = new Float32Array(2 * T + 1);
+  const v = Float32Array.from({ length: 2 * T + 1 }, (_, k) => score(k - T));
   let best = T;
-  for (let t = -T; t <= T; t++) {
-    v[t + T] = score(t);
-    if (v[t + T] > v[best]) best = t + T;
-  }
+  for (let k = 0; k <= 2 * T; k++) if (v[k] > v[best]) best = k;
   if (v[best] < v[T] + 0.02) return 0;
   let sub = 0;
   if (best > 0 && best < 2 * T) {
@@ -919,6 +917,8 @@ export function stitchVerticalDetailed(images: RgbaImage[], options: StitchOptio
     minCorrelation: options.minCorrelation ?? 0.6,
     maxScale: clamp(options.maxScale ?? 0.08, 0, 0.3),
   };
+  const done = native()?.stitched(images, opts);
+  if (done) return { ...done, ok: isOk(done.seams) };
   const n = images.length;
   const W = images[0].width;
   const minW = Math.min(...images.map((im) => im.width));
@@ -1066,9 +1066,10 @@ export function stitchVerticalDetailed(images: RgbaImage[], options: StitchOptio
     if (m) placement.align = m.map((v) => v / m[8]);
     placements.push(placement);
   }
-  const ok = seams.every((s) => s.overlap > 0 && s.confidence >= OK_CONFIDENCE);
-  return { image: { width: W, height: Hout, data: out }, overlaps, scores, ok, seams, placements };
+  return { image: { width: W, height: Hout, data: out }, overlaps, scores, ok: isOk(seams), seams, placements };
 }
+
+const isOk = (seams: readonly StitchSeam[]): boolean => seams.every((s) => s.overlap > 0 && s.confidence >= OK_CONFIDENCE);
 
 /** Long receipts captured in segments → one image (overlap matching). */
 export function stitchVertical(images: RgbaImage[], options?: StitchOptions): RgbaImage {

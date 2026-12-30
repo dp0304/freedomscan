@@ -12,6 +12,7 @@
  */
 import { alike, type Found, type Pose } from "./internal/alike.ts";
 import { boxBlur } from "./internal/channel.ts";
+import { native } from "./internal/native.ts";
 import { patchesOf } from "./internal/outline.ts";
 import type { Thing } from "./internal/piece.ts";
 import { fastDownscale } from "./internal/resample.ts";
@@ -56,6 +57,8 @@ export interface CountResult {
 
 export function countObjects(img: RgbaImage, opts: CountOptions = {}): CountResult {
   assertImage(img, "countObjects");
+  const done = native()?.counted(img, opts);
+  if (done) return done;
   const inside = opts.region ? within(opts.region) : () => true;
   let example: Thing | null = null;
   let field: Field | null = null;

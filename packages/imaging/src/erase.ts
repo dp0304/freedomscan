@@ -6,6 +6,7 @@
  */
 import { connectedRuns, type Runs } from "./internal/components.ts";
 import { maxRect } from "./internal/morph.ts";
+import { native } from "./internal/native.ts";
 import { packedPixels } from "./internal/resample.ts";
 import { findDividers, findRules, type Rule, ruleAt, ruleStrip } from "./internal/rules.ts";
 import { type Box, type Sheet, sheetOf } from "./internal/sheet.ts";
@@ -49,9 +50,12 @@ export interface EraseResult {
 /** Erase what the target means and fill in what is behind it. */
 export function erase(img: RgbaImage, target: EraseTarget, opts: EraseOptions = {}): EraseResult {
   assertImage(img, "erase");
+  checkTarget(img, target, "erase");
+  const done = native()?.erased(img, target, opts, true);
+  if (done) return { ...done, image: done.image ?? { ...img, data: img.data.slice() } };
   const out = new Int32Array(packedPixels(img.data));
   const mask = new Uint8Array(img.width * img.height);
-  const plan = select(img, target, opts, "erase");
+  const plan = select(img, target, opts);
   if (plan) {
     fillHole(plan.sheet, plan.hole, plan.rules, plan.photo, out);
     copyBack(plan, mask, img.width);
@@ -62,8 +66,11 @@ export function erase(img: RgbaImage, target: EraseTarget, opts: EraseOptions = 
 /** Only the selection, e.g. to show it before erasing (255 = would go). */
 export function eraseMask(img: RgbaImage, target: EraseTarget, opts: EraseOptions = {}): Uint8Array {
   assertImage(img, "eraseMask");
+  checkTarget(img, target, "eraseMask");
+  const done = native()?.erased(img, target, opts, false);
+  if (done) return done.mask;
   const mask = new Uint8Array(img.width * img.height);
-  const plan = select(img, target, opts, "eraseMask");
+  const plan = select(img, target, opts);
   if (plan) copyBack(plan, mask, img.width);
   return mask;
 }
@@ -98,8 +105,13 @@ function boundsOf({ sheet: { box, w, h }, hole }: Plan): Rect | null {
   return x1 < 0 ? null : { x: box.x0 + x0, y: box.y0 + y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
 }
 
+function checkTarget({ width, height }: RgbaImage, { strokes, mask }: EraseTarget, fn: string): void {
+  if (strokes?.some(({ radius }) => !(radius > 0))) fail(fn, "a stroke needs a radius > 0");
+  if (mask && mask.length !== width * height) fail(fn, "the mask must have one byte per pixel of the image");
+}
+
 /** Bounds of the target in whole pixels; null when it is empty or outside the image. */
-function reachOf(img: RgbaImage, t: EraseTarget, fn: string): Box | null {
+function reachOf(img: RgbaImage, t: EraseTarget): Box | null {
   const { width: W, height: H } = img;
   let x0 = Infinity;
   let y0 = Infinity;
@@ -112,12 +124,10 @@ function reachOf(img: RgbaImage, t: EraseTarget, fn: string): Box | null {
     y1 = Math.max(y1, d);
   };
   for (const { points, radius } of t.strokes ?? []) {
-    if (!(radius > 0)) fail(fn, "a stroke needs a radius > 0");
     for (const p of points) add(p.x - radius, p.y - radius, p.x + radius, p.y + radius);
   }
   for (const b of t.boxes ?? []) add(b.x, b.y, b.x + b.width, b.y + b.height);
   if (t.mask) {
-    if (t.mask.length !== W * H) fail(fn, "the mask must have one byte per pixel of the image");
     for (let y = 0, i = 0; y < H; y++) {
       for (let x = 0; x < W; x++, i++) {
         if (t.mask[i] < 128) continue;
@@ -182,11 +192,11 @@ function paintTarget(img: RgbaImage, box: Box, t: EraseTarget): Uint8Array {
   return area;
 }
 
-function select(img: RgbaImage, t: EraseTarget, { snap = true, text = false }: EraseOptions, fn: string): Plan | null {
+function select(img: RgbaImage, t: EraseTarget, { snap = true, text = false }: EraseOptions): Plan | null {
   const side = Math.max(img.width, img.height);
   const strip = ruleStrip(side);
   if (t.tap && !t.strokes?.length && !t.boxes?.length && !t.mask) return selectTap(img, t.tap, strip);
-  const reach = reachOf(img, t, fn);
+  const reach = reachOf(img, t);
   if (!reach) return null;
   // enough around it to follow lines out of the target and to find blank paper
   const box = grown(reach, Math.max(64, 9 * strip), img.width, img.height);

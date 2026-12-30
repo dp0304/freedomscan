@@ -33,8 +33,9 @@
  * `steps`; `autoFixAsync` accepts asynchronous steps.
  */
 import type { RgbaImage } from "./types.ts";
-import { calmPage, type PaperGrain, paperGrain } from "./grain.ts";
+import { calmPage, noteCalm, type PaperGrain, paperGrain } from "./grain.ts";
 import { labelComponents } from "./internal/components.ts";
+import { native } from "./internal/native.ts";
 import { dilate8, estimatePaper, luma8, normalizeToPaper, PAGE_PAPER, type PaperModel, paperOf, rememberPaper } from "./internal/paper.ts";
 import { fastDownscale } from "./internal/resample.ts";
 import { assertImage, clamp } from "./internal/util.ts";
@@ -329,11 +330,26 @@ interface StepRequest {
   id: AutoFixId;
 }
 
+/** What is never done, and what is done in any case. */
+function wishes({ skip = [], force = [], replay }: AutoFixOptions): { skip: Set<AutoFixId>; force: Set<AutoFixId> } {
+  const others = replay ? AUTO_FIXES.filter((id) => id !== "grain" && !replay.includes(id)) : [];
+  return { skip: new Set([...skip, ...others]), force: new Set([...force, ...(replay ?? [])]) };
+}
+
+/** All of it in one go, with the built-in steps; null: step by step. */
+function atOnce(img: RgbaImage, { steps, ...opts }: AutoFixOptions): AutoFixResult | null {
+  if (steps && Object.values(steps).some(Boolean)) return null;
+  const { skip, force } = wishes(opts);
+  const done = native()?.fixed(img, { ...opts, skip: [...skip], force: [...force] });
+  if (!done) return null;
+  const { image, calm, ...told } = done;
+  if (image && calm) noteCalm(image);
+  return { image: image ?? { width: img.width, height: img.height, data: new Uint8ClampedArray(img.data) }, ...told };
+}
+
 /** The pipeline; yields the injected steps to the (sync / async) driver. */
 function* pipeline(img: RgbaImage, opts: AutoFixOptions): Generator<StepRequest, AutoFixResult, RgbaImage> {
-  const skip = new Set(opts.skip ?? []);
-  const force = new Set([...(opts.force ?? []), ...(opts.replay ?? [])]);
-  if (opts.replay) for (const id of AUTO_FIXES) if (id !== "grain" && !opts.replay.includes(id)) skip.add(id);
+  const { skip, force } = wishes(opts);
   const steps = opts.steps ?? {};
   const dry = opts.dryRun === true;
   const wants = (id: AutoFixId, detected: boolean) => !skip.has(id) && (force.has(id) || detected);
@@ -468,6 +484,8 @@ function isPromise(v: unknown): v is Promise<unknown> {
  */
 export function autoFix(img: RgbaImage, opts: AutoFixOptions = {}): AutoFixResult {
   assertImage(img, "autoFix");
+  const done = atOnce(img, opts);
+  if (done) return done;
   const it = pipeline(img, opts);
   let r = it.next();
   while (!r.done) {
@@ -482,6 +500,8 @@ export function autoFix(img: RgbaImage, opts: AutoFixOptions = {}): AutoFixResul
 /** `autoFix` with asynchronous `steps` (e.g. an ML model running on another thread). */
 export async function autoFixAsync(img: RgbaImage, opts: AutoFixOptions = {}): Promise<AutoFixResult> {
   assertImage(img, "autoFixAsync");
+  const done = atOnce(img, opts);
+  if (done) return done;
   const it = pipeline(img, opts);
   let r = it.next();
   while (!r.done) {

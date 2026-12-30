@@ -4,6 +4,7 @@
  * print. `cardCorners` looks for the arc in each corner and carries the card on over the table.
  */
 import type { RgbaImage } from "./types.ts";
+import { native } from "./internal/native.ts";
 import { assertImage, clamp } from "./internal/util.ts";
 
 export interface CardCornersOptions {
@@ -117,6 +118,8 @@ export function cardCorners(img: RgbaImage, opts: CardCornersOptions = {}): Card
   const { width: W, height: H } = img;
   const px = Math.max(W, H) / (opts.longSideMm ?? 85.6);
   if (px * FROM < 4 || Math.min(W, H) < 2 * REACH * px) return { image: img, corners: 0 };
+  const done = native()?.cardCorners(img, opts.longSideMm ?? 85.6);
+  if (done) return done;
   const found = [0, 1, 2, 3].map((i) => {
     const [right, bottom] = [(i & 1) === 1, i > 1];
     return { right, bottom, arc: findArc(img, right, bottom, px) };

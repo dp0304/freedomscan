@@ -10,10 +10,9 @@ editing, and counting things in a photo.
   (`{ width, height, data: Uint8ClampedArray }`, row-major RGBA — the `ImageData` layout).
   No DOM, Canvas, Node or native APIs at runtime, so the same code runs in browsers, Web/Service
   Workers, Node and React Native (Hermes).
-- **Everything between photo and scan also in Rust.** `installNative(code)` of `@freedomscan/imaging/native`, called once in
-  a worker with the bytes (or the compiled module) of `@freedomscan/imaging/native.wasm`: from then on finding the page and
-  judging the photo, straightening, all looks, `autoFix` with whatever it repairs, bends, fingers, the table at the edges,
-  books, HD, handwriting, ruled lines and carbon copies take about a third of the time, with the same result to the pixel.
+- **All of it also in Rust.** `installNative(code)` of `@freedomscan/imaging/native`, called once in a worker with the bytes
+  (or the compiled module) of `@freedomscan/imaging/native.wasm`: from then on everything here that takes time, from finding
+  the page to the looks and from the eraser to counting, takes a third to a half of it, with the same result to the pixel.
   Where it cannot run it returns false, and nothing changes. See [`crates/README.md`](../../crates/README.md).
 - **Inputs are never modified** — except the drawing helpers `drawImage`, `fillRect` and
   `tileWatermark`, which draw in place on purpose.

@@ -1,5 +1,5 @@
 /** The Rust version of the repairs, of finding a page and of what somebody wrote on it: the same as the TypeScript, to the pixel. */
-import { afterEach, describe, it } from "vitest";
+import { describe, it } from "vitest";
 import {
   analyzeGrain,
   analyzeMoire,
@@ -17,10 +17,7 @@ import {
   removeShowThrough,
   sharpen,
 } from "../src/index.ts";
-import { useNative } from "../src/internal/native.ts";
 import { both, PAGES, same } from "./native-pages.ts";
-
-afterEach(() => useNative(null));
 
 describe("the Rust version", () => {
   describe.each(Object.entries(PAGES))("of %s", (_, page) => {
@@ -29,6 +26,8 @@ describe("the Rust version", () => {
         fixes: autoFix(img),
         "every fix": autoFix(img, { force: ["moire", "grain", "show_through", "sharpen", "specks"] }),
         "the fixes of a preview": autoFix(img, { replay: ["moire", "shadows"], photo: false }),
+        "what they would be": autoFix(img, { dryRun: true, beforeLook: true }),
+        "specks, too": autoFix(img, { specks: true, skip: ["moire", "grain"] }),
         grain: analyzeGrain(img),
         "no grain": reduceGrain(img),
         moire: analyzeMoire(img),

@@ -43,7 +43,7 @@ freedomscan/                     (github.com/dp0304/freedomscan; local folder ma
 │  ├─ mcp/      @freedomscan/mcp      remote MCP server (10 tools, permissions, proposals, audit)
 │  └─ ui/       @freedomscan/ui       design tokens, icons and scenes, React web components
 ├─ crates/
-│  └─ imaging/                   Rust: from the photo to the scan a second time, to the pixel, as WebAssembly for all apps (its README)
+│  └─ imaging/                   Rust: packages/imaging a second time, to the pixel, as WebAssembly for all apps (its README)
 ├─ services/
 │  └─ server/   @freedomscan/server   Hono API on Node 24 + node:sqlite; one deployment = one region
 ├─ apps/

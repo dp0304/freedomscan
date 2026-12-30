@@ -18,7 +18,7 @@
 | `packages/schema` | `@freedomscan/schema` | Shared contracts: domain model, `document.json`, MCP + REST API |
 | `packages/core` | `@freedomscan/core` | What a paper is and says: kind, fields, MRZ, names, filing rules, duplicates, reminders, search, forms, comparing two papers, mistake book, packets, checking sums, proofreading rules |
 | `packages/imaging` | `@freedomscan/imaging` | From photo to scan: page finding, looks, repairs, ID cards and photos, books, exams, customs forms, eraser, counting |
-| `crates/imaging` | – | The way from photo to scan in Rust, for all apps: in about a third of the time, the same to the pixel |
+| `crates/imaging` | – | The same in Rust, for all apps: in a third to a half of the time, the same to the pixel |
 | `packages/ocr` | `@freedomscan/ocr` | Text recognition on the device, layout, tables, invoices, bank statements, blanks of forms, formulas; six more scripts to download |
 | `packages/ocr-web` | `@freedomscan/ocr-web` | The networks of `ocr`, `vision` and `translate` in a browser: workers, stored files |
 | `packages/pdf` | `@freedomscan/pdf` | PDF toolbox, Freedomscan file format, Word / Excel / PowerPoint, traces of changes |

@@ -4,6 +4,7 @@
  * with finer steps. A piece that was pasted or drawn later doesn't fit: its values lie anywhere.
  */
 import { blockAt } from "./dct.ts";
+import { cos } from "./trig.ts";
 import { median } from "./util.ts";
 
 /** Coefficients looked at: the coarse ones, which are seldom rounded to nothing. */
@@ -28,7 +29,7 @@ export function exactLuma(data: Uint8ClampedArray, n: number): Float32Array {
 }
 
 /** One turn of the cosine in 256 steps. */
-const WAVE = Float64Array.from({ length: 256 }, (_, i) => Math.cos((i * Math.PI) / 128));
+const WAVE = Float64Array.from({ length: 256 }, (_, i) => cos((i * Math.PI) / 128));
 
 /** The coefficients in `LOW` of all blocks of a grid, or of every `every`-th in both directions. */
 function coefficients(Y: Float32Array, w: number, h: number, gx: number, gy: number, every: number): Float32Array {

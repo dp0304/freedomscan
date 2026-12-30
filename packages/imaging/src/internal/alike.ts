@@ -11,6 +11,7 @@ import { lineIn, type Outline, raysFrom, strongOf } from "./outline.ts";
 import type { Thing } from "./piece.ts";
 import { answer, describe, DIMS, type Field, type Judge, judge, type Kind, kindOf, type Peak, peaksOf, SIZES, solve, type Stats, statsOf, strangeness } from "./ringfield.ts";
 import { dot, type Lay, layOn, lift, placesOf, type Stencil } from "./stencil.ts";
+import { cos, sin } from "./trig.ts";
 import type { Point } from "../types.ts";
 import { clamp, imax, imin, median, smoothstep } from "./util.ts";
 
@@ -323,7 +324,7 @@ function onceEach(f: Field, poses: Pose[]): Pose[] {
   const under = new Int32Array(f.w * f.h);
   const out: Pose[] = [];
   for (const p of poses) {
-    const [c, s] = [Math.cos(p.angle), Math.sin(p.angle)];
+    const [c, s] = [cos(p.angle), sin(p.angle)];
     const [a, b] = [0.95 * p.long, 0.95 * p.across];
     const ry = Math.sqrt((a * s) ** 2 + (b * c) ** 2);
     const rx = Math.sqrt((a * c) ** 2 + (b * s) ** 2);

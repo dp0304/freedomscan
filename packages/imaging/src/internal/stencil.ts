@@ -3,6 +3,7 @@
  * lies. Compared are brightness and colours after taking away their mean, so a shadow doesn't matter.
  */
 import type { Field } from "./ringfield.ts";
+import { cos, sin } from "./trig.ts";
 import { clamp, imax, imin } from "./util.ts";
 
 /** A picture of the thing: places in its own frame (along, across, in cells) and what is there. */
@@ -31,8 +32,8 @@ export function placesOf(long: number, narrow: number, radius: number): Float32A
 
 /** What lies under the stencil, brightness and colours each around 0, together of length 1. */
 export function lift(f: Field, places: Float32Array, x: number, y: number, size: number, angle: number, out: Float32Array): void {
-  const c = Math.cos(angle) * size;
-  const s = Math.sin(angle) * size;
+  const c = cos(angle) * size;
+  const s = sin(angle) * size;
   const n = places.length / 2;
   let [m0, m1, m2] = [0, 0, 0];
   for (let k = 0, o = 0; k < n; k++, o += 3) {
@@ -63,8 +64,8 @@ export const dot = (a: Float32Array, b: Float32Array): number => {
  */
 function fitAt(f: Field, { places, values }: Stencil, x: number, y: number, size: number, angle: number, every: number): number {
   const { cells, w } = f;
-  const c = Math.cos(angle) * size;
-  const s = Math.sin(angle) * size;
+  const c = cos(angle) * size;
+  const s = sin(angle) * size;
   const right = w - 1;
   const bottom = f.h - 1;
   let [m0, m1, m2] = [0, 0, 0];

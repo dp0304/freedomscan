@@ -19,6 +19,8 @@ const CHANNELS = 5;
 export const DIMS = RINGS.length * CHANNELS;
 /** Sizes looked for, compared with the example; the outer ones only if things turn out to differ much. */
 export const SIZES = [0.5, 0.6, 0.71, 0.84, 1, 1.19, 1.41, 1.68, 2];
+/** Logarithm of the step from one to the next. */
+const NEXT = Math.log(1.19);
 
 export interface Field {
   /** Size in cells, without the margin. */
@@ -108,6 +110,7 @@ function discsOf(radius: number): Discs {
 /** Description of single places, `DIMS` numbers each. */
 export function describe(f: Field, size: number, places: ArrayLike<number>): Float32Array {
   const d = discsOf(size * f.radius);
+  const [wide, high] = [f.w + 2 * f.margin, f.h + 2 * f.margin];
   const n = places.length / 2;
   const out = new Float32Array(n * DIMS);
   const disc = new Float64Array(DIMS);
@@ -115,9 +118,11 @@ export function describe(f: Field, size: number, places: ArrayLike<number>): Flo
     const x = Math.round(places[2 * j]) + f.margin;
     const y = Math.round(places[2 * j + 1]) + f.margin;
     disc.fill(0);
+    // (what is found may lie beside the photo, and be so large that a ring reaches beyond the margin)
     for (const q of d.rows) {
-      const a = (y + q.dy) * f.stride + (x - q.half) * CHANNELS;
-      const b = a + (2 * q.half + 1) * CHANNELS;
+      const row = imin(high - 1, imax(0, y + q.dy)) * f.stride;
+      const a = row + imin(wide, imax(0, x - q.half)) * CHANNELS;
+      const b = row + imin(wide, imax(0, x + q.half + 1)) * CHANNELS;
       for (let c = 0; c < CHANNELS; c++) disc[q.ring * CHANNELS + c] += f.sums[b + c] - f.sums[a + c];
     }
     ringsOf(disc, d.area, out, j * DIMS);
@@ -304,7 +309,7 @@ export function peaksOf(f: Field, g: Judge, least: number, apart: number, [from,
         const dx = x > 0 && x < cols - 1 ? top(m[i - 1], m[i + 1]) : 0;
         const dy = y > 0 && y < rows - 1 ? top(m[i - cols], m[i + cols]) : 0;
         const ds = s > 0 && s < sizes.length - 1 ? top(maps[s - 1][i], maps[s + 1][i]) : 0;
-        all.push({ x: 2 * (x + dx), y: 2 * (y + dy), size: sizes[s] * 1.19 ** ds, score: v });
+        all.push({ x: 2 * (x + dx), y: 2 * (y + dy), size: sizes[s] * Math.exp(ds * NEXT), score: v });
       }
     }
   }

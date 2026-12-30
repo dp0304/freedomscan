@@ -7,6 +7,7 @@ import type { Point, Rect, RgbaImage } from "../types.ts";
 import { lineIn, type Outline, type Patches, patchesOf, type Rays, raysFrom, strongOf } from "./outline.ts";
 import { type Piece, pieceAt, PLAIN, type Thing, thingOf } from "./piece.ts";
 import { fastDownscale } from "./resample.ts";
+import { cos, sin } from "./trig.ts";
 import { clamp } from "./util.ts";
 
 /** Outlines worth less than this are looked for from beside the tap too, this many pixels away. */
@@ -38,7 +39,7 @@ export function thingAt(img: RgbaImage, at: Point | Rect): Thing | null {
   const beside = line ? [line] : [];
   for (const d of BESIDE) {
     for (let a = 0; a < 6; a++) {
-      const l = outlineAt(patches, x + d * Math.cos((a * Math.PI) / 3), y + d * Math.sin((a * Math.PI) / 3));
+      const l = outlineAt(patches, x + d * cos((a * Math.PI) / 3), y + d * sin((a * Math.PI) / 3));
       if (l && Math.hypot(l.x - x, l.y - y) < 0.7 * l.radius) beside.push(l);
     }
   }
@@ -92,7 +93,7 @@ function stands(piece: Piece, img: RgbaImage, t: Thing): boolean {
 
 /** Whether the point lies on the thing, or it is clear enough to be what was meant all the same. */
 function isOn(t: Thing, x: number, y: number): boolean {
-  const [c, s] = [Math.cos(t.angle), Math.sin(t.angle)];
+  const [c, s] = [cos(t.angle), sin(t.angle)];
   const along = ((x - t.x) * c + (y - t.y) * s) * (t.narrow / t.radius);
   const across = ((y - t.y) * c - (x - t.x) * s) / (t.radius * t.narrow);
   return t.clear >= 0.5 || Math.hypot(along, across) < 1.05;
@@ -100,18 +101,18 @@ function isOn(t: Thing, x: number, y: number): boolean {
 
 /** A point on the ellipse of a thing, or `times` as far out. */
 function onRim(t: Thing, times: number, turn: number): [number, number] {
-  const u = ((times * t.radius) / t.narrow) * Math.cos(turn);
-  const v = times * t.radius * t.narrow * Math.sin(turn);
-  return [t.x + u * Math.cos(t.angle) - v * Math.sin(t.angle), t.y + u * Math.sin(t.angle) + v * Math.cos(t.angle)];
+  const u = ((times * t.radius) / t.narrow) * cos(turn);
+  const v = times * t.radius * t.narrow * sin(turn);
+  return [t.x + u * cos(t.angle) - v * sin(t.angle), t.y + u * sin(t.angle) + v * cos(t.angle)];
 }
 
 /** Distances from the tapped point: 3 pixels, and by this factor more each time. */
 const GROW = 1.075;
 
-/** The picture along rays from a tapped point, up to a third of its size away. */
-function raysAt(p: Patches, x: number, y: number): Rays {
+/** The picture along rays from a tapped point, up to a third of its size away; null if it is too small for that. */
+function raysAt(p: Patches, x: number, y: number): Rays | null {
   const count = Math.floor(Math.log((0.32 * Math.min(p.w, p.h)) / 3) / Math.log(GROW));
-  return raysFrom(p, { x, y, long: 3, across: 3, angle: 0 }, 64, 1, GROW, count);
+  return count > 0 ? raysFrom(p, { x, y, long: 3, across: 3, angle: 0 }, 64, 1, GROW, count) : null;
 }
 
 /** A closed line around a point: the thing it makes, and how much the colour changes there. */
@@ -125,8 +126,8 @@ interface Line extends Thing {
  * the thing (the head on a coin) it goes to and fro, along a group of things too.
  */
 function linesAt(p: Patches, x: number, y: number): Line[] {
-  if (!(x >= 0 && y >= 0 && x < p.w && y < p.h)) return [];
-  const rays = raysAt(p, x, y);
+  const rays = x >= 0 && y >= 0 && x < p.w && y < p.h ? raysAt(p, x, y) : null;
+  if (!rays) return [];
   const strong = strongOf(rays);
   const lines: Line[] = [];
   const add = (o: Outline | null): void => {

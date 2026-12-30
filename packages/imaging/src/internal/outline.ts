@@ -5,6 +5,7 @@
  */
 import type { RgbaImage } from "../types.ts";
 import { fastDownscale } from "./resample.ts";
+import { cos, sin } from "./trig.ts";
 import { clamp, imax, imin } from "./util.ts";
 
 /** A picture prepared for reading means of small patches. */
@@ -99,8 +100,9 @@ export interface Rays {
 }
 
 export function raysFrom(p: Patches, at: Around, turns: number, from: number, grow: number, count: number): Rays {
-  const cos = Math.cos(at.angle);
-  const sin = Math.sin(at.angle);
+  const [along, aside] = [cos(at.angle), sin(at.angle)];
+  // (no powers in here: they differ in the last digit from one engine to the next, and so would the direction of a round outline)
+  const nearest = from / (grow * Math.sqrt(grow));
   const read = new Float32Array(3 * (count + 3));
   const step = new Float32Array(turns * count);
   const change = new Float32Array(turns * count * 3);
@@ -108,14 +110,14 @@ export function raysFrom(p: Patches, at: Around, turns: number, from: number, gr
   const ey = new Float64Array(turns);
   const inside = new Uint8Array(turns);
   for (let t = 0; t < turns; t++) {
-    const u = at.long * Math.cos((2 * Math.PI * t) / turns);
-    const v = at.across * Math.sin((2 * Math.PI * t) / turns);
-    ex[t] = u * cos - v * sin;
-    ey[t] = u * sin + v * cos;
+    const u = at.long * cos((2 * Math.PI * t) / turns);
+    const v = at.across * sin((2 * Math.PI * t) / turns);
+    ex[t] = u * along - v * aside;
+    ey[t] = u * aside + v * along;
     const [px, py] = [at.x + ex[t], at.y + ey[t]];
     inside[t] = px >= 0 && py >= 0 && px < p.w && py < p.h ? 1 : 0;
     const len = Math.sqrt(ex[t] ** 2 + ey[t] ** 2);
-    for (let k = 0, d = from * grow ** -1.5; k < count + 3; k++, d *= grow) patchAt(p, at.x + d * ex[t], at.y + d * ey[t], Math.round(0.035 * d * len), read, 3 * k);
+    for (let k = 0, d = nearest; k < count + 3; k++, d *= grow) patchAt(p, at.x + d * ex[t], at.y + d * ey[t], Math.round(0.035 * d * len), read, 3 * k);
     for (let k = 0, i = t * count; k < count; k++, i++) {
       let s = 0;
       for (let c = 3 * k, j = 3 * i; c < 3 * k + 3; c++, j++) {
@@ -160,7 +162,9 @@ export function lineIn(rays: Rays, o: LineOptions): Outline | null {
   const way = wayRound(gain, turns, n, imin(o.reach, n - 1), cost, o.least ?? 0);
   if (!way) return null;
   // area, middle and spread of what it encloses
-  const dist = Float64Array.from(way, (k) => rays.from * rays.grow ** (first + k));
+  const far = new Float64Array(end);
+  for (let k = 0, d = rays.from; k < end; k++, d *= rays.grow) far[k] = d;
+  const dist = Float64Array.from(way, (k) => far[first + k]);
   let [area, mx, my, xx, yy, xy] = [0, 0, 0, 0, 0, 0];
   for (let t = 0; t < turns; t++) {
     const q = t + 1 < turns ? t + 1 : 0;

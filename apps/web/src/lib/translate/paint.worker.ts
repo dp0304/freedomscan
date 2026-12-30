@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 /** Takes the words off a picture of a page and sets others in their place (@freedomscan/studio/words), off the page's thread. */
 import { setWords } from "@freedomscan/studio/words";
+import { loadNative } from "../scan/native.ts";
 import { serve } from "../serve.ts";
 import type { PaintJob, Painted } from "./paint.ts";
 
@@ -15,4 +16,4 @@ serve<PaintJob, Painted>(async ({ picture, jobs, language }, { signal, onProgres
   signal.throwIfAborted();
   const { places } = await setWords(ctx, jobs, language, { onProgress, pause });
   return { picture: await canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 }), places };
-});
+}, loadNative);

@@ -13,7 +13,11 @@ import { BoxEditor } from "./boxes.tsx";
 import { FileDrop, ToolLayout, ToolResult, ToolStatus, useToolRunner, type ToolOutput } from "./common.tsx";
 
 const codec = () => import("../../lib/codec.ts");
-const imagingLib = () => import("@freedomscan/imaging");
+const imagingLib = async () => {
+  const [imaging, { loadNative }] = await Promise.all([import("@freedomscan/imaging"), import("../../lib/scan/native.ts")]);
+  await loadNative();
+  return imaging;
+};
 
 // ------------------------------------------------------------------------------------- ID photo
 /** Every known size, the visitor's own country first. */

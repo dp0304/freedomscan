@@ -14,6 +14,7 @@ use std::collections::HashMap;
 use super::strokes::{Sets, Stroke, Strokes};
 use super::{A4, Class, Tone};
 use crate::num::{clamp, median, round};
+use crate::sort;
 
 /// Printed rules, along the rows and along the columns (1 on them).
 pub(super) struct Rules<'a> {
@@ -108,7 +109,7 @@ impl<'a> Black<'a> {
             let mut glyphs: Vec<&Stroke> = chars.iter().filter(|&&l| cls[l] == Class::Dark).map(|&l| &all[l]).collect();
             glyphs.retain(|s| !(s.h() < 0.6 * text || s.h() > 1.8 * text));
             let total = glyphs.iter().fold(0.0, |t, s| t + s.area);
-            glyphs.sort_by(|a, b| a.h().total_cmp(&b.h()));
+            sort::by(&mut glyphs, |s| s.h());
             let mut sum = 0.0;
             let middle = glyphs.iter().find(|s| {
                 sum += s.area;
@@ -366,7 +367,7 @@ impl<'a> Black<'a> {
                     && (self.is_char[l] || (s.w() >= 0.3 * text && s.w() <= 3.0 * text && s.h() <= 0.3 * text))
             })
             .collect();
-        members.sort_by(|&a, &b| self.s(a).x0.total_cmp(&self.s(b).x0));
+        sort::by(&mut members, |&l| self.s(l).x0);
         // A dash or bar long enough to count as a rule (no component then) bridges a wider gap.
         let bridged = |a: &Stroke, b: &Stroke| {
             let (x0, x1) = (a.x1 as usize + 1, b.x0 as usize);
@@ -407,7 +408,7 @@ impl<'a> Black<'a> {
         }
         // The text block's left edge (2nd percentile of where the glyphs start).
         let mut starts: Vec<f64> = dark.iter().map(|&l| self.s(l).x0).collect();
-        starts.sort_unstable_by(f64::total_cmp);
+        sort::numbers(&mut starts);
         let left = if starts.is_empty() { 0.0 } else { starts[(0.02 * (starts.len() - 1) as f64) as usize] };
         let mut out = vec![false; self.strokes.count + 1];
         for line in sets.groups(&members) {
@@ -478,7 +479,7 @@ impl<'a> Black<'a> {
     fn find(&self) -> Vec<usize> {
         let text = self.text;
         let mut dark: Vec<usize> = self.chars.iter().copied().filter(|&l| self.is_dark(l)).collect();
-        dark.sort_by(|&a, &b| self.s(a).x0.total_cmp(&self.s(b).x0));
+        sort::by(&mut dark, |&l| self.s(l).x0);
         let runs = self.runs(&dark);
         // Slots first (per component): printed text never sits on a blank's underline or inside an answer slot; still keep a glyph that
         // is plainly part of a printed row there (≥ 2 neighbours of the same height and top).

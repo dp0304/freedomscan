@@ -3,6 +3,7 @@
 //! printed; a printed colour ends from one cell of the grid to the next, nearly all around, and by the same step everywhere.
 use crate::components::{Bounds, connected_runs};
 use crate::num::{blue, green, red};
+use crate::sort;
 
 /// A change over two cells (share of the paper's level, in the channel that changes most) that is no shading.
 const EDGE: f64 = 0.03;
@@ -254,7 +255,7 @@ fn straight(label: &[i32], k: i32, b: &Bounds, w: usize) -> bool {
     if off.len() < 4 {
         return false;
     }
-    off.sort_unstable_by(f64::total_cmp);
+    sort::numbers(&mut off);
     off[(0.7 * off.len() as f64) as usize] <= STRAIGHT
 }
 

@@ -17,8 +17,9 @@ use crate::channel::Histogram;
 use crate::geometry::{dist, point_in_convex, polygon_area, polygon_mask};
 use crate::image::{Image, Point, Quad};
 use crate::morph::{dilate, erode};
-use crate::num::{blue, clamp, green, middle, order, red, round};
+use crate::num::{blue, clamp, green, middle, red, round};
 use crate::resample::fast_downscale;
+use crate::sort;
 use edges::{Edge, Edges, Gradient, smooth};
 use evidence::Lines;
 use outline::{Scored, best_first, centre, cut_off, evaluate, peel, refine, refine_far, shortest, side_step};
@@ -232,7 +233,7 @@ impl Scene<'_> {
     fn select(&self, scored: &[Scored], e: &Edges, prior: &dyn Fn(&Quad) -> f64) -> Option<Scored> {
         let (w, h) = (self.w, self.h);
         let mut ranked: Vec<(&Scored, f64)> = scored.iter().map(|s| (s, s.rank * prior(&s.quad))).collect();
-        ranked.sort_by(|a, b| order(b.1, a.1));
+        sort::down_by(&mut ranked, |r| r.1);
         let (mut best, mut rank) = ranked.first().map(|b| (b.0.clone(), b.1))?;
         // the same thing fitted to edges that are lighter inside (the board in its frame, the pages in the cover) beats a
         // fit that mixes in the frame's outer edge

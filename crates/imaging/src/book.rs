@@ -5,6 +5,7 @@ use crate::channel::box_blur;
 use crate::image::Image;
 use crate::num::{blue, byte, clamp, green, luma, luma_of, median, red, round};
 use crate::resample::fast_downscale;
+use crate::sort;
 
 /// The column between two pages, and how clearly it was found (0 … 1).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -93,7 +94,7 @@ pub fn without_gutter_shadow(img: &Image, most: f64) -> Option<Image> {
     let paper: [Vec<f32>; 3] = from_fn(|c| box_blur(&hist.iter().map(|h| level(&h[c])).collect::<Vec<_>>(), w, 1, r));
     let lumas: Vec<f32> = (0..w).map(|x| luma(paper[0][x] as f64, paper[1][x] as f64, paper[2][x] as f64) as f32).collect();
     let mut sorted = lumas.clone();
-    sorted.sort_by(f32::total_cmp);
+    sort::floats(&mut sorted);
     let bright = sorted[(w as f64 * 0.9).floor() as usize] as f64;
     let own: [f64; 3] = from_fn(|c| {
         let v: Vec<f64> = (0..w).filter(|&x| lumas[x] as f64 >= bright * 0.97).map(|x| paper[c][x] as f64).collect();

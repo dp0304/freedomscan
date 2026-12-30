@@ -8,8 +8,9 @@ use std::array::from_fn;
 
 use crate::geometry::{Map, UNIT, apply, homography};
 use crate::image::{Image, Point, Quad};
-use crate::num::{blue, byte, clamp, green, luma, luma_of, order, pack, red, round};
+use crate::num::{blue, byte, clamp, green, luma, luma_of, pack, red, round};
 use crate::resample::{fast_downscale, fit};
+use crate::sort;
 
 /// How deep the table reaches into the page, side by side: top, right, bottom, left. Each side has its depths at points evenly spread along
 /// it (from the left, or from the top), in thousandths of the page's size across the side; None where no table shows.
@@ -95,7 +96,7 @@ impl Strip {
                         (luma3(c), c)
                     })
                     .collect();
-                some.sort_by(|p, q| order(p.0, q.0));
+                sort::by(&mut some, |c| c.0);
                 // (ink lies below, and what glares above)
                 let lo = (0.55 * some.len() as f64) as usize;
                 let hi = ((0.92 * some.len() as f64) as usize).max(lo + 1);
@@ -111,7 +112,7 @@ impl Strip {
         (0..self.n)
             .map(|i| {
                 let mut near = own[i.saturating_sub(window)..(i + window + 1).min(self.n)].to_vec();
-                near.sort_by(|p, q| order(p.0, q.0));
+                sort::by(&mut near, |c| c.0);
                 near[near.len() / 2].1
             })
             .collect()
@@ -301,9 +302,9 @@ fn is_table(s: &Strip, d: &[usize], cost: &[f32], paper: &[Colour], ring: &[Opti
     }
     // An even band as deep everywhere, from corner to corner, on a table as even: rather print of the same colour.
     if (b - a) as f64 > 0.85 * s.n as f64 {
-        let mut sorted = d[a..b].to_vec();
-        sorted.sort_unstable();
-        let [low, mid, high] = [0.1, 0.5, 0.9].map(|q| sorted[(q * (sorted.len() - 1) as f64) as usize] as f64);
+        let mut sorted: Vec<f64> = d[a..b].iter().map(|v| *v as f64).collect();
+        sort::numbers(&mut sorted);
+        let [low, mid, high] = [0.1, 0.5, 0.9].map(|q| sorted[(q * (sorted.len() - 1) as f64) as usize]);
         if mid > 0.015 * s.across as f64 && high - low <= (0.2 * mid).max(1.5) && rough < 5.0 * (b - a) as f64 {
             return false;
         }

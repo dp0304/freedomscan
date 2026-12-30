@@ -8,9 +8,10 @@ use crate::detect::outline::centre;
 use crate::geometry::{dist, polygon_mask, some};
 use crate::image::{Image, Point, Quad};
 use crate::morph::{dilate, erode};
-use crate::num::{blue, green, hypot, is_skin, luma_of, order, red, round};
+use crate::num::{blue, green, hypot, is_skin, luma_of, red, round};
 use crate::plane::floats;
 use crate::resample::fast_downscale;
+use crate::sort;
 use crate::waves::luma256;
 
 /// The page in the photo.
@@ -322,7 +323,7 @@ impl Surface {
 
 /// The value that a fifth of a list stays below: its sharpest edges. It gets sorted.
 fn sharpest(v: &mut [f64]) -> f64 {
-    v.sort_unstable_by(|a, b| order(*a, *b));
+    sort::numbers(v);
     v[(0.2 * v.len() as f64) as usize]
 }
 

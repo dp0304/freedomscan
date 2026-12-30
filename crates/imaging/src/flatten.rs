@@ -16,6 +16,7 @@ use crate::num::{byte, clamp, round};
 use crate::paper::estimate_paper;
 use crate::resample::fast_downscale;
 use crate::rules::{Search, strip_for, transposed, vertical_rules};
+use crate::sort;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
@@ -224,7 +225,7 @@ fn margin_of(spots: &[Spot], size: f64, h: f64) -> Option<Vec<Spot>> {
         return None;
     }
     let mut p = spots.to_vec();
-    p.sort_by(|a, b| crate::num::order(a.y, b.y));
+    sort::by(&mut p, |p| p.y);
     let mut score = vec![1.0; p.len()];
     let mut back = vec![usize::MAX; p.len()];
     let mut end = 0;

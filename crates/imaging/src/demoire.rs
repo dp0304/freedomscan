@@ -31,6 +31,7 @@ use crate::paper::{PaperModel, estimate_paper};
 use crate::plane::{binomial_blur8, cell_at, gauss_from_boxes, upsample8};
 use crate::resample::{Between, place_between, upsample_plane};
 use crate::screen::{Pattern, What, screen_pattern, without_grain};
+use crate::sort;
 use crate::waves::Factors;
 
 #[derive(Clone, Copy, Debug)]
@@ -285,7 +286,7 @@ fn band_stats(src: &[u8], w: usize, h: usize, cs: usize) -> [Vec<f32>; 2] {
                     .flat_map(|j| &own[j * cw + x.saturating_sub(1)..=j * cw + (x + 1).min(cw - 1)])
                     .filter_map(|c| c.map(|c| c[k]))
                     .collect();
-                near.sort_unstable_by(f64::total_cmp);
+                sort::numbers(&mut near);
                 out.push(near.get(near.len() / 2).copied().unwrap_or(if k == 0 { 200.0 } else { 0.0 }) as f32);
             }
         }
@@ -316,7 +317,7 @@ fn paper_share([y, r, b, g]: [&[f32]; 4], w: usize, h: usize) -> Vec<f32> {
     let light = light_of(&model);
     let usual = |c: usize| {
         let mut v: Vec<f32> = model.rgb[c].iter().zip(&light).map(|(&v, &l)| (v as f64 / l as f64 - 1.0) as f32).collect();
-        v.sort_unstable_by(f32::total_cmp);
+        sort::floats(&mut v);
         v[light.len() / 2] as f64
     };
     let (pr, pb) = (usual(0), usual(2));
@@ -596,14 +597,14 @@ pub fn without_moire(img: &Image, o: &Options, analysis: Option<Analysis>, page:
     let strength = clamp(o.strength, 0.0, 1.0);
     let mut img = Cow::Borrowed(img);
     let mut page = page.map_or_else(|| Cow::Owned(measuring_copy(&img).into_owned()), Cow::Borrowed);
-    let mut a = analysis.unwrap_or_else(|| analyze(&img, &page, 8, || estimate_paper(&img).photo.is_some()));
+    let mut a = analysis.unwrap_or_else(|| analyze(&img, &page, 8, &|| estimate_paper(&img).photo.is_some()));
     let strong = |p: &Peak| p.prominence >= o.least && p.period >= 2.2;
     let close_case = || o.known && a.texture < SCREEN_TEXTURE && !a.peaks.iter().any(strong);
     let waves = if a.waves == 0.0 && close_case() { 2.0 } else { a.waves };
     if waves != 0.0 && strength > 0.0 {
         let calm = without_waves(&img, &page, waves, strength);
         page = Cow::Owned(measuring_copy(&calm).into_owned());
-        a = analyze(&calm, &page, 8, || true);
+        a = analyze(&calm, &page, 8, &|| true);
         img = Cow::Owned(calm);
     }
     let (w, h) = (img.width, img.height);

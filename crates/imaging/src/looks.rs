@@ -541,13 +541,14 @@ fn without_rules(p: &SparsePage, ink: &mut [u8]) {
     let (gw, gh) = (p.model.gw, p.model.gh);
     let level = 255 - FAINTEST;
     let dark: Vec<u8> = ink.iter().map(|&v| if v == 255 { 0 } else { (255 - v).max(level) }).collect();
-    for rule in find_rules(&dark, gw, gh, Search { level, strip: strip_for(gw.max(gh)), most: 6.0 }) {
+    for rule in find_rules(&dark, gw, gh, Search { level, strip: strip_for(gw.max(gh)), most: 6.0 }, None) {
         let (along, across, breadth) = if rule.horizontal { (1, gw, gh as i32) } else { (gw, 1, gw as i32) };
         let half = (rule.thick / 2.0).ceil() as i32;
         // On this grid a row of small or soft print looks like a line, too. But all along a line there is the same amount of ink; a thin
         // one that writing crosses is at least equally dark.
         let (mut depth, mut amount) = (Vec::new(), Vec::new());
-        for t in rule.from..=rule.to {
+        let (from, to) = (rule.from as usize, rule.to as usize);
+        for t in from..=to {
             let c = (round(rule.at(t as f64)) as i32).clamp(0, breadth - 1);
             let near = (c - half - 1).max(0)..=(c + half + 1).min(breadth - 1);
             amount.push(near.map(|v| (250 - p.luma[v as usize * across + t * along] as i32).max(0)).sum::<i32>() as f64);
@@ -556,7 +557,7 @@ fn without_rules(p: &SparsePage, ink: &mut [u8]) {
         if share_alike(&amount, 0.3, 8.0) < 0.85 && (rule.thick > 2.0 || share_alike(&depth, 0.0, 30.0) < 0.65) {
             continue;
         }
-        for t in rule.from..=rule.to {
+        for t in from..=to {
             let c = round(rule.at(t as f64)) as i32;
             for v in (c - half).max(0)..=(c + half).min(breadth - 1) {
                 ink[v as usize * across + t * along] = 255;

@@ -5,6 +5,7 @@ use super::strokes::{Evenness, Strokes};
 use super::{Class, Tone};
 use crate::num::{luma, median};
 use crate::paper::PaperModel;
+use crate::sort;
 
 /// How dark print is around every stroke: `print`, less where glare lies on the paper.
 pub(super) fn local_levels(paper: &PaperModel, strokes: &Strokes, tones: &[Tone], printed: &[usize], print: f64) -> Vec<f32> {
@@ -37,7 +38,7 @@ pub(super) fn local_levels(paper: &PaperModel, strokes: &Strokes, tones: &[Tone]
                     v.extend(&grid[b * gw + a]);
                 }
             }
-            v.sort_unstable_by(f64::total_cmp);
+            sort::numbers(&mut v);
             *around = if v.len() >= 6 { v[(0.75 * (v.len() - 1) as f64) as usize] as f32 } else { 1.0 };
         }
         // Light that lies on ink and paper alike (in linear terms, print reflecting 4 % of the paper's light).
@@ -52,7 +53,7 @@ pub(super) fn local_levels(paper: &PaperModel, strokes: &Strokes, tones: &[Tone]
 /// are pencil: then they fall into two groups, and the darker one is print.
 pub(super) fn print_darkness(levels: &[f64]) -> f64 {
     let mut v = levels.to_vec();
-    v.sort_unstable_by(f64::total_cmp);
+    sort::numbers(&mut v);
     let n = v.len();
     let mid = v[n / 2];
     let total = v.iter().fold(0.0, |s, x| s + x);

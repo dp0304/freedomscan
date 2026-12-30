@@ -12,7 +12,8 @@ use crate::geometry::{
     Line, clip_to_frame, convex_hull, intersect_lines, is_convex, line_through, order_quad, polygon_area, reduce_polygon,
 };
 use crate::image::{Point, Quad};
-use crate::num::{length, order};
+use crate::num::length;
+use crate::sort;
 
 /// Pieces below this share of the picture are joined early: crumbs, letters, the shade between two things.
 const CRUMB: f64 = 0.004;
@@ -433,6 +434,6 @@ pub fn sheets_among(t: &Tones, most: usize) -> Vec<Quad> {
         let worth = shape * shape * stood[k].min(60.0) * (p.area / (0.3 * n)).min(1.0).sqrt();
         found.push((worth, k, order_quad(&four)));
     }
-    found.sort_by(|a, b| order(b.0, a.0));
+    sort::down_by(&mut found, |f| f.0);
     found.iter().take(most).flat_map(|&(_, k, quad)| [Some(quad), four_sides(&map.pieces[k].hull, w, h)]).flatten().collect()
 }

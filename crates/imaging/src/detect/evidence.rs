@@ -7,6 +7,7 @@ use super::whole_page::Print;
 use crate::geometry::{dist, interior_angles, polygon_area};
 use crate::image::Quad;
 use crate::num::{hypot, length};
+use crate::sort;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Evidence {
@@ -87,7 +88,7 @@ fn beyond(t: &Tones, s: &Side) -> ([f64; 2], f64) {
 
 /// The value in the middle of a list, 0 of none.
 fn middle(v: &mut [f32]) -> f64 {
-    v.sort_unstable_by(f32::total_cmp);
+    sort::floats(v);
     v.get(v.len() / 2).map_or(0.0, |&v| v as f64)
 }
 
@@ -164,7 +165,7 @@ pub fn evidence_of(t: &Tones, q: &Quad, expect: Kind, print: &Print, lines: Line
             levels.extend(at((c as f64 + 0.5) / GRID as f64, (r as f64 + 0.5) / GRID as f64).map(|i| luma[i]));
         }
     }
-    levels.sort_unstable_by(f32::total_cmp);
+    sort::floats(&mut levels);
     // just inside against just outside, side by side
     let (mut on, mut all, mut same, mut shadow) = (0.0, 0.0, 0f64, 0f64);
     for side in 0..4 {

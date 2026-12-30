@@ -17,6 +17,7 @@ use crate::num::{blue, clamp, green, has_skin_colour, luma, median, red, round};
 use crate::paper::{PAGE_PAPER, PaperModel};
 use crate::plane::floats;
 use crate::resample::fast_downscale;
+use crate::sort;
 use crate::uncover::{Reduced, between};
 
 /// The fingers on a page: how much of every pixel they cover (0 … 255, with a soft edge), and the box around each.
@@ -428,7 +429,7 @@ fn off_plane(points: &[[f64; 3]]) -> f64 {
     let det = xx * yy - xy * xy;
     let (a, b) = if det > 1e-6 { ((xv * yy - yv * xy) / det, (yv * xx - xv * xy) / det) } else { (0.0, 0.0) };
     let mut rest: Vec<f64> = points.iter().map(|p| p[2] - mv - a * (p[0] - mx) - b * (p[1] - my)).collect();
-    rest.sort_unstable_by(f64::total_cmp);
+    sort::numbers(&mut rest);
     quantile(&rest, 0.9) - quantile(&rest, 0.1)
 }
 

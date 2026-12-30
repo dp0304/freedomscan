@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use crate::channel::box_blur;
 use crate::components::{Runs, regions};
 use crate::num::{clamp, hypot, round};
+use crate::sort;
 
 /// What the network says, at the size of the page: probabilities 0..255; and the darkness relative to the paper.
 pub(super) struct Opinion<'a> {
@@ -506,7 +507,7 @@ fn links(r: &Regions, w: usize, scale: f64) -> (Vec<Link>, Vec<(usize, usize)>) 
     }
     // Side by side on a line, or one part of a character above the other.
     let mut order: Vec<usize> = (1..all.len()).filter(|&k| all[k].area >= 4.0 && !all[k].large).collect();
-    order.sort_by_key(|&k| all[k].x0);
+    sort::by(&mut order, |&k| f64::from(all[k].x0));
     let least = 8.0 * scale;
     for (i, &a) in order.iter().enumerate() {
         let k = &all[a];

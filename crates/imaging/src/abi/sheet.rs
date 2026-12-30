@@ -3,13 +3,13 @@ use std::array::from_fn;
 use std::ptr::null_mut;
 use std::slice::from_raw_parts;
 
-use super::page::Page;
 use super::{address, filled, given, handle, put};
 use crate::book::{find_gutter, without_gutter_shadow};
 use crate::carbon::{self, clean_carbon_form};
 use crate::dewarp::{Bend, dewarp_page};
 use crate::flatten::{self, flatten_page};
 use crate::image::Image;
+use crate::page::Page;
 use crate::pageedges::{Outside, POINTS, cover_edges, page_edges, points};
 use crate::ruled::fade_ruled_lines;
 use crate::uncover::uncover;

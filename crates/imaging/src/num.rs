@@ -1,5 +1,5 @@
 //! Numbers: rounding, clamping, colour of packed pixels.
-use std::cmp::Ordering;
+use crate::sort;
 
 /// Nearest whole number, halves up (`Math.round`).
 #[inline(always)]
@@ -60,11 +60,6 @@ pub fn length<const N: usize>(v: [f64; N]) -> f64 {
     sum.sqrt() * max
 }
 
-/// The order of two numbers; what is no number is like any other.
-pub fn order(a: f64, b: f64) -> Ordering {
-    a.partial_cmp(&b).unwrap_or(Ordering::Equal)
-}
-
 #[inline(always)]
 pub fn red(p: u32) -> u32 {
     p & 255
@@ -123,12 +118,12 @@ pub fn median(values: &[f64]) -> f64 {
         return f64::NAN;
     }
     let mut a = values.to_vec();
-    a.sort_unstable_by(f64::total_cmp);
+    sort::numbers(&mut a);
     if n % 2 == 1 { a[(n - 1) / 2] } else { 0.5 * (a[n / 2 - 1] + a[n / 2]) }
 }
 
 /// The value in the middle of a list (the upper one of two); it gets sorted.
 pub fn middle(v: &mut [f64]) -> f64 {
-    v.sort_unstable_by(f64::total_cmp);
+    sort::numbers(v);
     v[v.len() / 2]
 }

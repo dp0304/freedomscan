@@ -17,6 +17,7 @@ use std::f64::consts::PI;
 
 use crate::fourier::{Fourier, Tile, tile, transpose};
 use crate::num::{hypot, round};
+use crate::sort;
 
 const N: usize = 64;
 const HOP: usize = N / 2;
@@ -637,7 +638,7 @@ fn grain_of(a: &[f32], w: usize, h: usize) -> f64 {
             all.push((q - (s * s) / n - (sx * sx + sy * sy) / spread) / (n - 3.0));
         }
     }
-    all.sort_unstable_by(f64::total_cmp);
+    sort::numbers(&mut all);
     all.get((all.len() as f64 * 0.3) as usize).map_or(0.0, |v| v.max(0.0).sqrt())
 }
 

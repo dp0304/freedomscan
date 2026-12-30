@@ -6,6 +6,7 @@ use crate::image::Image;
 use crate::morph::{dilate, erode};
 use crate::num::{blue, clamp, green, red, round};
 use crate::plane::floats;
+use crate::sort;
 
 pub struct Tones {
     pub w: usize,
@@ -68,7 +69,7 @@ impl Tones {
             }
         }
         let mut some: Vec<f32> = slope.iter().copied().step_by(7).collect();
-        some.sort_unstable_by(f32::total_cmp);
+        sort::floats(&mut some);
         let grain = some.get(some.len() / 2).map_or(0.0, |&v| v as f64);
         Self { w, h, scale, planes, slope, grain }
     }

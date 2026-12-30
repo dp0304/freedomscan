@@ -3,7 +3,8 @@ use std::collections::HashMap;
 
 use super::Class;
 use crate::components::{Runs, components_of, connected_runs};
-use crate::num::{median, order};
+use crate::num::median;
+use crate::sort;
 
 /// The box around a stroke (its first and last columns and rows), and its pixels.
 #[derive(Clone, Copy, Debug)]
@@ -62,7 +63,7 @@ impl Strokes {
     pub fn runs_of(&self, strokes: &[usize], text: f64) -> Vec<Vec<usize>> {
         let s = |l: usize| &self.all[l];
         let mut ls = strokes.to_vec();
-        ls.sort_by(|&a, &b| order(s(a).x0, s(b).x0));
+        sort::by(&mut ls, |&l| s(l).x0);
         let mut sets = Sets::new(ls.len());
         for i in 0..ls.len() {
             let a = s(ls[i]);
@@ -100,7 +101,7 @@ impl Strokes {
             .map(|ls| {
                 let sorted = |of: fn(&Stroke) -> f64| {
                     let mut v: Vec<f64> = ls.iter().map(|&l| of(&self.all[l])).collect();
-                    v.sort_unstable_by(f64::total_cmp);
+                    sort::numbers(&mut v);
                     v
                 };
                 let (tops, feet) = (sorted(|s| s.y0), sorted(|s| s.y1));
@@ -115,7 +116,7 @@ impl Strokes {
                 }
             })
             .collect();
-        lines.sort_by(|a, b| order(a.x0, b.x0));
+        sort::by(&mut lines, |l| l.x0);
         let mut out: Vec<Line> = Vec::new();
         for b in lines {
             let h = b.y1 - b.y0 + 1.0;
@@ -140,7 +141,7 @@ impl Strokes {
     /// How high the strokes of a run are, and which share of its neighbouring ones (`pairs` of them) begin and end at the same height.
     pub fn evenness(&self, run: &[usize]) -> Evenness {
         let mut heights: Vec<f64> = run.iter().map(|&l| self.all[l].h()).collect();
-        heights.sort_unstable_by(f64::total_cmp);
+        sort::numbers(&mut heights);
         let high = heights[(0.8 * (heights.len() - 1) as f64) as usize];
         let tall: Vec<&Stroke> = run.iter().map(|&l| &self.all[l]).filter(|s| s.h() >= 0.6 * high).collect();
         let near = (0.045 * high).max(1.0);

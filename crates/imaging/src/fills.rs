@@ -15,6 +15,7 @@ use crate::num::{blue, green, hypot, int, luma, luma_of, red, round};
 use crate::paper::PaperModel;
 use crate::plane::{cell_at, luma8};
 use crate::resample::fast_downscale;
+use crate::sort;
 
 /// What a pixel of the page stands on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -895,7 +896,7 @@ fn kinds_of(parts: &[Part], scale: f64, tints: &mut Palette, bars: &mut Palette)
             }
         }
     }
-    boxes.sort_by_key(|(_, _, o)| std::cmp::Reverse(o.size));
+    sort::down_by(&mut boxes, |(_, _, o)| o.size as f64);
     let light: Vec<_> = boxes.iter().filter(|(_, _, o)| !o.has_light() && o.is_light()).collect();
     for least in [SAME, HALF] {
         for &&(p, t, o) in &light {

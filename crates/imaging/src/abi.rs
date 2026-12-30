@@ -19,7 +19,9 @@ use crate::sharpen::{Unsharp, sharpen};
 use crate::warp::warp_perspective;
 
 mod page;
+mod retouch;
 mod sheet;
+mod tools;
 
 /// Memory for `bytes` bytes, at a multiple of 8. Its contents are arbitrary.
 #[unsafe(no_mangle)]
@@ -77,6 +79,17 @@ fn handle(img: Image) -> *mut Image {
 /// Numbers for the caller, who has room for as many.
 unsafe fn put(out: *mut f64, numbers: &[f64]) {
     unsafe { from_raw_parts_mut(out, numbers.len()) }.copy_from_slice(numbers);
+}
+
+/// A list of numbers for the caller, who drops it like other memory (`scan_memory_drop`); how many they are goes to `out`.
+unsafe fn leave(numbers: Vec<f64>, out: *mut f64) -> *mut f64 {
+    unsafe { put(out, &[numbers.len() as f64]) };
+    Box::into_raw(numbers.into_boxed_slice()).cast()
+}
+
+/// N numbers from the caller; None for null.
+unsafe fn numbers<const N: usize>(at: *const f64) -> Option<[f64; N]> {
+    (!at.is_null()).then(|| std::array::from_fn(|i| unsafe { *at.add(i) }))
 }
 
 /// Where something lies, as a number.

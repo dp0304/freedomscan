@@ -16,8 +16,9 @@ use crate::channel::{histogram, percentile};
 use crate::components::connected_runs;
 use crate::image::Image;
 use crate::morph::{dilate, erode, opening};
-use crate::num::{byte, clamp, hypot, luma, luma_of, median, order, pack, round};
+use crate::num::{byte, clamp, hypot, luma, luma_of, median, pack, round};
 use crate::resample::fast_downscale;
+use crate::sort;
 
 /// A point of a line, in pixels of the small copy: its place along the line and across it, and what it counts.
 #[derive(Clone, Copy, Debug)]
@@ -65,7 +66,7 @@ pub fn lines_in(dark: &[u8], w: usize, h: usize) -> Text {
     if heights.len() < 12 {
         return Text::default();
     }
-    heights.sort_unstable_by(f64::total_cmp);
+    sort::numbers(&mut heights);
     let size = heights[(heights.len() as f64 * 0.75) as usize].max(3.0);
     // things as large as characters; no rules, frames, photos, borders of the page
     let letter: Vec<bool> = (0..=runs.count)
@@ -161,7 +162,7 @@ pub fn edges_in<T: Copy + Into<f64>>(light: &[T], w: usize, h: usize, size: f64)
     for y in ((fh * 0.3) as usize..).step_by(4).take_while(|&y| (y as f64) < fh * 0.7) {
         some.extend(((fw * 0.2) as usize..).step_by(4).take_while(|&x| (x as f64) < fw * 0.8).map(|x| light[y * w + x].into()));
     }
-    some.sort_unstable_by(f64::total_cmp);
+    sort::numbers(&mut some);
     let level = 0.6 * some.get((some.len() as f64 * 0.75) as usize).copied().unwrap_or(0.0);
     let run = round(size * 0.6).max(3.0) as isize;
     let step = round(size * 0.5).max(2.0) as usize;
@@ -555,11 +556,10 @@ pub fn plan(text: &[Line], edges: Option<&[Line; 2]>, frame: &Frame, least: usiz
     curl
 }
 
-/// How a page is bent from left to right, told from its text and its edges on a copy of `side` pixels.
-pub fn estimate_curl(img: &Image, side: usize, o: &Bend) -> Curl {
-    let small = fast_downscale(img, side);
+/// How dark each pixel of a small picture is against its paper.
+pub fn darkness(small: &Image) -> Vec<u8> {
     let (w, h) = (small.width, small.height);
-    let paper = estimate_background(&small, 0.4);
+    let paper = estimate_background(small, 0.4);
     let mut rows = paper.rows(w, h);
     let mut dark = Vec::with_capacity(w * h);
     for (y, row) in small.px.chunks_exact(w).enumerate() {
@@ -570,7 +570,14 @@ pub fn estimate_curl(img: &Image, side: usize, o: &Bend) -> Curl {
             (255.0 - luma(c[0], c[1], c[2])) as u8
         }));
     }
-    let text = lines_in(&dark, w, h);
+    dark
+}
+
+/// How a page is bent from left to right, told from its text and its edges on a copy of `side` pixels.
+pub fn estimate_curl(img: &Image, side: usize, o: &Bend) -> Curl {
+    let small = fast_downscale(img, side);
+    let (w, h) = (small.width, small.height);
+    let text = lines_in(&darkness(&small), w, h);
     let edges = if text.lines.len() < 3 { None } else { edges_in(&lumas(&small), w, h, text.size) };
     let (sx, sy) = (w as f64 / img.width as f64, h as f64 / img.height as f64);
     let frame = Frame { width: img.width, height: img.height, w, h, sx, sy, size: text.size };
@@ -637,7 +644,7 @@ pub fn trim_to_page(img: Image) -> Image {
     for y in ((fh * 0.25) as usize..).step_by(2).take_while(|&y| (y as f64) < fh * 0.75) {
         some.extend(((fw * 0.25) as usize..).step_by(2).take_while(|&x| (x as f64) < fw * 0.75).map(|x| light[y * w + x]));
     }
-    some.sort_unstable_by(f32::total_cmp);
+    sort::floats(&mut some);
     let paper = some.get((some.len() as f64 * 0.75) as usize).map_or(255.0, |&v| v as f64);
     let (band_x, band_y) = (round(0.15 * fw).max(2.0) as usize, round(0.15 * fh).max(2.0) as usize);
     let mut dark = vec![0u8; w * h];
@@ -750,7 +757,7 @@ pub fn cut(img: &Image, x0: usize, y0: usize, x1: usize, y1: usize) -> Image {
 
 /// The order of lines from the first to the last, by where they lie on average.
 pub fn by_place(lines: &mut [&Line]) {
-    lines.sort_by(|a, b| order(place(a), place(b)));
+    sort::by(lines, |l| place(l));
 }
 
 /// Where a line lies across it, on average.

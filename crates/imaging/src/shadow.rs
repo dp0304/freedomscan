@@ -16,6 +16,7 @@ use crate::image::Image;
 use crate::num::{blue, green, hypot, luma_of, middle, red, round};
 use crate::paper::{CANDIDATE, Growth, NOT, PAPER};
 use crate::photograph::{ROWS, in_rows};
+use crate::sort;
 
 /// It covers so much of the page, and reaches its rim along so many cells.
 const SIZE: f64 = 0.015;
@@ -349,7 +350,7 @@ const PALER: f64 = 1.2;
 /// … on the darkest tenth of the print in some cells.
 fn darkest(g: &Growth, cells: &[usize]) -> f64 {
     let mut v: Vec<f64> = cells.iter().map(|&j| print(g, j)).filter(|q| *q < PRINT).collect();
-    v.sort_unstable_by(f64::total_cmp);
+    sort::numbers(&mut v);
     if v.is_empty() { f64::NAN } else { v[(0.1 * v.len() as f64) as usize] }
 }
 

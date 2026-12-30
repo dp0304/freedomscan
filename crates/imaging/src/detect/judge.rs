@@ -21,7 +21,7 @@ use super::tones::Tones;
 use super::whole_page::Print;
 use crate::geometry::{UNIT, apply, clip_to_frame, dist, homography, is_convex, order_quad, polygon_area};
 use crate::image::{Point, Quad};
-use crate::num::order;
+use crate::sort;
 
 /// How much each number counts.
 fn score(e: &Evidence) -> f64 {
@@ -142,7 +142,7 @@ fn other_sides(t: &Tones, q: &Quad, side: usize) -> Vec<Quad> {
     let mut out: Vec<[Point; 2]> = Vec::new();
     for way in [-1.0, 1.0] {
         let mut some: Vec<_> = peaks.iter().filter(|p| p.0 * way > 0.0).collect();
-        some.sort_by(|a, b| order(b.2, a.2));
+        sort::down_by(&mut some, |p| p.2);
         out.extend(some.iter().take(2).map(|p| p.1));
     }
     // as far as both neighbours are seen: a receipt that runs out of the picture
@@ -213,7 +213,7 @@ pub fn candidates(t: &Tones, seeds: &[Quad], print: &Print, expect: Kind, lines:
     let mut done: Vec<Quad> = Vec::new();
     for _ in 0..ROUNDS {
         let mut best: Vec<&Candidate> = all.iter().collect();
-        best.sort_by(|a, b| order(b.score, a.score));
+        sort::down_by(&mut best, |c| c.score);
         let old = done.len();
         for c in best {
             if done.len() - old >= WIDTH {
@@ -234,7 +234,7 @@ pub fn candidates(t: &Tones, seeds: &[Quad], print: &Print, expect: Kind, lines:
             }
         }
     }
-    all.sort_by(|a, b| order(b.score, a.score));
+    sort::down_by(&mut all, |c| c.score);
     all
 }
 

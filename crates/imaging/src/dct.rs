@@ -4,6 +4,7 @@
 use std::f64::consts::{FRAC_1_SQRT_2, SQRT_2};
 
 use crate::num::{clamp, int, median, round};
+use crate::sort;
 
 /// cos 6π/16, cos 2π/16 − cos 6π/16, cos 2π/16 + cos 6π/16.
 const C6: f64 = 0.382_683_432_365_089_84;
@@ -121,9 +122,9 @@ pub fn block(value: impl Fn(usize, usize) -> f64) -> Coefficients {
 
 /// The block at (x, y) of a plane.
 #[inline(always)]
-fn block_at(plane: &[u8], w: usize, x: usize, y: usize) -> Coefficients {
-    let rows: [&[u8]; 8] = std::array::from_fn(|r| &plane[(y + r) * w + x..][..8]);
-    block(|r, c| rows[r][c] as f64)
+pub fn block_at<T: Copy + Into<f64>>(plane: &[T], w: usize, x: usize, y: usize) -> Coefficients {
+    let rows: [&[T]; 8] = std::array::from_fn(|r| &plane[(y + r) * w + x..][..8]);
+    block(|r, c| rows[r][c].into())
 }
 
 /// Row + column of a coefficient: how fine it is.
@@ -163,6 +164,13 @@ pub struct Grain {
     pub gain: [f32; 256],
 }
 
+impl Grain {
+    /// Standard deviation per pixel at a brightness.
+    pub fn at(&self, light: f64) -> f64 {
+        self.level * self.gain[(light as usize).min(255)] as f64
+    }
+}
+
 /// Noise from the even parts of a picture. Which parts are even is judged by the coarse coefficients for the noise in the fine ones, and
 /// the other way round: noise in one says nothing about noise in the other, so picking the quietest blocks doesn't make it look smaller
 /// than it is.
@@ -198,7 +206,7 @@ pub fn grain_of(plane: &[u8], w: usize, h: usize) -> Grain {
     }
     let quietest = |by: &[f32], from: &[usize], share: f64, least: usize| -> Vec<usize> {
         let mut o = from.to_vec();
-        o.sort_by(|&p, &q| by[p].total_cmp(&by[q]));
+        sort::by(&mut o, |&q| f64::from(by[q]));
         let most = (round(share * o.len() as f64) as usize).max(least);
         o.truncate(most);
         o
@@ -218,7 +226,7 @@ pub fn grain_of(plane: &[u8], w: usize, h: usize) -> Grain {
     // Fur and leaves are everywhere the same and pass for noise, but not in the calmest corner: a block of noise never has less than half
     // of its mean energy (33 coefficients, one block in fifty).
     let mut calmest = high.clone();
-    calmest.sort_by(f32::total_cmp);
+    sort::floats(&mut calmest);
     let calm = calmest[(0.02 * n as f64) as usize] as f64 / (33.0 * 0.5);
     let fine = (1..64).filter(|&k| (4..9).contains(&frequency(k))).fold(0.0, |f, k| f + sigma[k] * sigma[k] / 33.0);
     let less = if fine > 1.2 * calm { ((1.2 * calm) / fine).sqrt() } else { 1.0 };

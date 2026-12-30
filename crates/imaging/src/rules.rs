@@ -1,21 +1,25 @@
 //! Rules: the long thin straight lines of forms, tables and ruled paper. Unlike "long runs of ink" they are traced: strip by strip,
-//! each with its own position (a scan is never perfectly square, a photographed page is slightly curved), through noise and through
-//! text that touches them.
+//! each with its own position (a scan is never perfectly square, a photographed page is slightly curved), through noise, through
+//! text that touches them, and across what covers the page to where they come out again.
 use crate::num::{clamp, middle, round};
+use crate::sort;
 
 /// "Along" and "across" are x and y, or y and x.
+#[derive(Clone, Debug)]
 pub struct Rule {
     /// Runs along x (else along y).
     pub horizontal: bool,
-    /// First and last pixel along the line.
-    pub from: usize,
-    pub to: usize,
+    /// First and last pixel along the line. One that was drawn on to another line may end beyond the plane.
+    pub from: i32,
+    pub to: i32,
     /// Centre across the line, at the middle of strip k: along = first + k · step.
     pub first: f64,
     pub step: f64,
     pub centre: Vec<f32>,
     /// Thickness in pixels (median).
     pub thick: f64,
+    /// Darkness at its centre where nothing touches it (median).
+    pub dark: u8,
 }
 
 impl Rule {
@@ -39,6 +43,13 @@ impl Rule {
     }
 }
 
+impl Rule {
+    /// The pixels along it on a plane of this length.
+    pub fn within(&self, length: usize) -> std::ops::Range<usize> {
+        self.from.max(0) as usize..(self.to + 1).clamp(0, length as i32) as usize
+    }
+}
+
 /// What is looked for.
 #[derive(Clone, Copy)]
 pub struct Search {
@@ -48,6 +59,15 @@ pub struct Search {
     pub strip: usize,
     /// Thickest line.
     pub most: f64,
+}
+
+/// Something that may lie over the page.
+#[derive(Clone, Copy)]
+pub struct Veil<'a> {
+    /// ≠ 0 where it may be: a line may be hidden there.
+    pub mask: &'a [u8],
+    /// What is seen there says nothing about the page itself: a hole, not ink on paper.
+    pub blind: bool,
 }
 
 /// Strip length for a page of this size: ≈ 3.5 mm on A4, so three strips are no stroke of a letter.
@@ -72,15 +92,17 @@ pub fn transposed(src: &[u8], w: usize, h: usize) -> Vec<u8> {
 }
 
 /// All rules of a darkness plane (0 = paper), horizontal and vertical ones.
-pub fn find_rules(dark: &[u8], w: usize, h: usize, o: Search) -> Vec<Rule> {
-    let mut rules = trace(dark, w, h, o, true);
-    rules.extend(vertical_rules(dark, w, h, o));
+pub fn find_rules(dark: &[u8], w: usize, h: usize, o: Search, veil: Option<Veil>) -> Vec<Rule> {
+    let mut rules = trace(dark, w, h, o, veil, true);
+    let turned = veil.map(|v| transposed(v.mask, w, h));
+    let veil = veil.zip(turned.as_deref()).map(|(v, mask)| Veil { mask, ..v });
+    rules.extend(trace(&transposed(dark, w, h), h, w, o, veil, false));
     rules
 }
 
 /// Those that run along y.
 pub fn vertical_rules(dark: &[u8], w: usize, h: usize, o: Search) -> Vec<Rule> {
-    trace(&transposed(dark, w, h), h, w, o, false)
+    trace(&transposed(dark, w, h), h, w, o, None, false)
 }
 
 /// A thin band of rows with ink in nearly every column of a strip, and lighter around.
@@ -91,7 +113,7 @@ struct Piece {
     thick: f64,
 }
 
-fn trace(dark: &[u8], w: usize, h: usize, o: Search, horizontal: bool) -> Vec<Rule> {
+fn trace(dark: &[u8], w: usize, h: usize, o: Search, veil: Option<Veil>, horizontal: bool) -> Vec<Rule> {
     let s = o.strip;
     let strips = w / s;
     if strips < 3 || h < 5 {
@@ -110,9 +132,20 @@ fn trace(dark: &[u8], w: usize, h: usize, o: Search, horizontal: bool) -> Vec<Ru
         }
     }
     let size = s as f64;
+    // … and the columns that may be covered
+    let hidden: Option<Vec<u32>> = veil.map(|v| {
+        let rows = v.mask.chunks_exact(w).flat_map(|row| row.chunks_exact(s).take(strips));
+        rows.map(|part| part.iter().filter(|&&c| c != 0).count() as u32).collect()
+    });
+    let blind = hidden.as_deref().filter(|_| veil.is_some_and(|v| v.blind));
+    // (columns in a hole do not count)
+    let seen = |i: usize| blind.map_or(size, |hidden| size - hidden[i] as f64);
     let mut pieces: Vec<Vec<(Piece, bool)>> = vec![Vec::new(); strips]; // with whether it is used
     for (k, found) in pieces.iter_mut().enumerate() {
-        let is_full = |y: usize| near[y * strips + k] as f64 >= 0.88 * size;
+        let is_full = |y: usize| {
+            let i = y * strips + k;
+            seen(i) >= 0.4 * size && near[i] as f64 >= 0.88 * seen(i)
+        };
         let mut y = 0;
         while y < h {
             if !is_full(y) {
@@ -141,7 +174,7 @@ fn trace(dark: &[u8], w: usize, h: usize, o: Search, horizontal: bool) -> Vec<Ru
                 m += c;
             }
             if m > 0.0 {
-                found.push((Piece { strip: k, y: sum / m, thick: (m / size).max(1.0) }, false));
+                found.push((Piece { strip: k, y: sum / m, thick: (m / seen(a * strips + k)).max(1.0) }, false));
             }
         }
     }
@@ -150,6 +183,11 @@ fn trace(dark: &[u8], w: usize, h: usize, o: Search, horizontal: bool) -> Vec<Ru
         let r = round(y);
         if r < 0.0 || r >= h as f64 { 1.0 } else { 1.0 - near[r as usize * strips + k] as f64 / size }
     };
+    let veiled = |k: usize, y: f64| {
+        let r = clamp(round(y), 0.0, h as f64 - 1.0) as usize;
+        hidden.as_ref().is_some_and(|hidden| hidden[r * strips + k] as f64 >= 0.1 * size)
+    };
+    let hole = veil.filter(|v| v.blind).map(|v| v.mask);
     let mut rules = Vec::new();
     for k0 in 0..strips {
         for start in 0..pieces[k0].len() {
@@ -179,8 +217,13 @@ fn trace(dark: &[u8], w: usize, h: usize, o: Search, horizontal: bool) -> Vec<Ru
                     // slope over the last (up to) six strips
                     let (from, to) = (piece(chain[chain.len().saturating_sub(7)]), piece((k, i)));
                     slope = clamp((to.y - from.y) / (to.strip - from.strip) as f64, -0.05 * size, 0.05 * size);
-                } else if gap > 1.0 || bare(k, y) > 0.5 {
-                    // a strip without the line: one may fail (noise)
+                    continue;
+                }
+                // a strip without the line: one may fail (noise), a hidden stretch may be long
+                if veiled(k, y) && (hole.is_some() || bare(k, y) < 0.3) {
+                    continue;
+                }
+                if gap > 1.0 || bare(k, y) > 0.5 {
                     break;
                 }
             }
@@ -188,10 +231,9 @@ fn trace(dark: &[u8], w: usize, h: usize, o: Search, horizontal: bool) -> Vec<Ru
                 continue;
             }
             let own: Vec<Piece> = chain.iter().map(|&at| piece(at)).collect();
-            let rule = to_rule(&own, s, &ink, w, h, horizontal);
-            if !is_bare(&rule, &ink, w, h) {
-                continue;
-            }
+            let mut rule = to_rule(&own, s, &ink, w, h, horizontal, hole);
+            let Some(tone) = tone_of(&rule, dark, &ink, w, h) else { continue };
+            rule.dark = tone;
             for (k, i) in chain {
                 pieces[k][i].1 = true;
             }
@@ -201,26 +243,40 @@ fn trace(dark: &[u8], w: usize, h: usize, o: Search, horizontal: bool) -> Vec<Ru
     rules
 }
 
-/// A line, not a row of dense text: in a good part of its columns there is nothing but the line (paper just above and below it).
-fn is_bare(r: &Rule, ink: &[u8], w: usize, h: usize) -> bool {
+/// How dark a line is; None for a row of dense text: in a good part of the columns of a line there is nothing else, and paper just
+/// above and below it.
+fn tone_of(r: &Rule, dark: &[u8], ink: &[u8], w: usize, h: usize) -> Option<u8> {
     let d = (r.thick / 2.0 + 2.0).ceil() as isize;
     let (mut bare, mut seen) = (0usize, 0usize);
-    for t in r.from..=r.to {
+    let mut hist = [0usize; 256];
+    for t in r.from as usize..=r.to as usize {
         let y = round(r.at(t as f64)) as isize;
         if y - d - 1 < 0 || y + d + 1 >= h as isize {
             continue;
         }
-        let at = |v: isize| ink[(y + v) as usize * w + t] != 0;
+        let place = |v: isize| (y + v) as usize * w + t;
+        let at = |v: isize| ink[place(v)] != 0;
         if !(at(0) || at(-1) || at(1)) {
-            continue; // missing here
+            continue; // hidden or missing here
         }
         seen += 1;
-        bare += usize::from(!(at(-d) || at(-d - 1) || at(d) || at(d + 1)));
+        if at(-d) || at(-d - 1) || at(d) || at(d + 1) {
+            continue;
+        }
+        bare += 1;
+        hist[dark[place(0)].max(dark[place(-1)]).max(dark[place(1)]) as usize] += 1;
     }
-    bare as f64 >= 0.4 * seen as f64
+    let mut tone = 0u8;
+    let mut n = hist[0];
+    while (n as f64) < bare as f64 / 2.0 && tone < 255 {
+        tone += 1;
+        n += hist[tone as usize];
+    }
+    (bare as f64 >= 0.4 * seen as f64).then_some(tone)
 }
 
-fn to_rule(chain: &[Piece], s: usize, ink: &[u8], w: usize, h: usize, horizontal: bool) -> Rule {
+/// `hole`: where nobody can see where it ends.
+fn to_rule(chain: &[Piece], s: usize, ink: &[u8], w: usize, h: usize, horizontal: bool, hole: Option<&[u8]>) -> Rule {
     let first = chain[0].strip;
     let n = chain[chain.len() - 1].strip - first + 1;
     let mut centre = vec![0f32; n];
@@ -234,12 +290,13 @@ fn to_rule(chain: &[Piece], s: usize, ink: &[u8], w: usize, h: usize, horizontal
     let thick = middle(&mut chain.iter().map(|p| p.thick).collect::<Vec<_>>());
     let mut rule = Rule {
         horizontal,
-        from: first * s,
-        to: (first + n) * s - 1,
+        from: (first * s) as i32,
+        to: ((first + n) * s) as i32 - 1,
         first: (first as f64 + 0.5) * s as f64 - 0.5,
         step: s as f64,
         centre,
         thick,
+        dark: 0,
     };
     // the ends, to the pixel
     let on = |rule: &Rule, x: usize| {
@@ -248,12 +305,12 @@ fn to_rule(chain: &[Piece], s: usize, ink: &[u8], w: usize, h: usize, horizontal
             return false;
         }
         let i = y as usize * w + x;
-        ink[i] | ink[i - w] | ink[i + w] == 1
+        ink[i] | ink[i - w] | ink[i + w] == 1 && hole.is_none_or(|hole| hole[i] == 0)
     };
     let mut miss = 0;
-    for x in (0..rule.from).rev() {
+    for x in (0..rule.from as usize).rev() {
         if on(&rule, x) {
-            rule.from = x;
+            rule.from = x as i32;
             miss = 0;
         } else {
             miss += 1;
@@ -263,9 +320,9 @@ fn to_rule(chain: &[Piece], s: usize, ink: &[u8], w: usize, h: usize, horizontal
         }
     }
     miss = 0;
-    for x in rule.to + 1..w {
+    for x in rule.to as usize + 1..w {
         if on(&rule, x) {
-            rule.to = x;
+            rule.to = x as i32;
             miss = 0;
         } else {
             miss += 1;
@@ -275,4 +332,141 @@ fn to_rule(chain: &[Piece], s: usize, ink: &[u8], w: usize, h: usize, horizontal
         }
     }
     rule
+}
+
+/// Short dividers: straight strokes that run exactly from one rule to the next, like the cell borders within one row of a form. Too short
+/// to be told from a letter by themselves, but no letter fills the row from line to line.
+pub fn find_dividers(dark: &[u8], w: usize, h: usize, rules: &[Rule], o: Search) -> Vec<Rule> {
+    let mut out = Vec::new();
+    for horizontal in [false, true] {
+        let between: Vec<&Rule> = rules.iter().filter(|r| r.horizontal != horizontal).collect();
+        if between.len() < 2 {
+            continue;
+        }
+        let lying = Lying {
+            dark,
+            level: o.level,
+            along: if horizontal { 1 } else { w },
+            across: if horizontal { w } else { 1 },
+            breadth: if horizontal { h } else { w },
+        };
+        let length = if horizontal { w } else { h } as f64;
+        let known: Vec<&Rule> = rules.iter().filter(|r| r.horizontal == horizontal).collect();
+        let mut close = |g: &Stroke| {
+            let (middle, mid) = ((g.a + g.b) as f64 / 2.0, (g.from + g.to) as f64 / 2.0);
+            let thick = g.to as f64 - g.from as f64 - 1.0; // (columns next to it count, too)
+            let is_known = |r: &&Rule| {
+                let strip = o.strip as f64;
+                (r.at(middle) - mid).abs() < o.most && g.a as f64 >= r.from as f64 - strip && g.b as f64 <= r.to as f64 + strip
+            };
+            if thick >= 1.0 && thick <= o.most && !known.iter().any(is_known) {
+                out.push(lying.divider(g, thick, horizontal));
+            }
+        };
+        let mut open: Vec<Stroke> = Vec::new();
+        for c in 1..lying.breadth - 1 {
+            let place = c as f64;
+            let mut crossed: Vec<(f64, f64)> = between
+                .iter()
+                .filter(|r| place >= r.from as f64 - 2.0 && place <= r.to as f64 + 2.0)
+                .map(|r| (r.at(place), r.thick / 2.0 + 1.0))
+                .collect();
+            sort::by(&mut crossed, |c| c.0);
+            let mut next: Vec<Stroke> = Vec::new();
+            let mut goes_on = vec![false; open.len()];
+            for pair in crossed.windows(2) {
+                let (a, b) = ((pair[0].0 + pair[0].1).ceil(), (pair[1].0 - pair[1].1).floor());
+                if b - a < 12.0 || a < 0.0 || b > length {
+                    continue;
+                }
+                let (a, b) = (a as usize, b as usize);
+                let gap = b - a;
+                // a few looks first: nearly every column fails here
+                if ![a + gap / 2, a + gap / 4, b - gap / 4, a + 1, b - 2].iter().all(|&t| lying.on(c, t)) {
+                    continue;
+                }
+                if ((a..b).filter(|&t| lying.on(c, t)).count() as f64) < 0.95 * gap as f64 {
+                    continue;
+                }
+                let same = |q: &Stroke| q.a.abs_diff(a) <= 2 && q.b.abs_diff(b) <= 2;
+                match (0..open.len()).find(|&i| !goes_on[i] && same(&open[i])) {
+                    Some(i) => {
+                        goes_on[i] = true;
+                        next.push(Stroke { to: c, ..open[i] });
+                    }
+                    None => next.push(Stroke { a, b, from: c, to: c, end: pair[0].1.min(pair[1].1).ceil() as i32 }),
+                }
+            }
+            open.iter().zip(&goes_on).filter(|(_, on)| !**on).for_each(|(g, _)| close(g));
+            open = next;
+        }
+        open.iter().for_each(&mut close);
+    }
+    out
+}
+
+/// A stroke from line to line: its ends (`a` … `b` − 1), its first and last column, and half the thickness of the lines at its ends.
+#[derive(Clone, Copy)]
+struct Stroke {
+    a: usize,
+    b: usize,
+    from: usize,
+    to: usize,
+    end: i32,
+}
+
+/// A plane seen along the dividers that are looked for.
+struct Lying<'a> {
+    dark: &'a [u8],
+    level: u8,
+    along: usize,
+    across: usize,
+    breadth: usize,
+}
+
+impl Lying<'_> {
+    /// Ink at (c ± 1, t)?
+    fn on(&self, c: usize, t: usize) -> bool {
+        let i = c * self.across + t * self.along;
+        [i, i - self.across, i + self.across].iter().any(|&i| self.dark[i] >= self.level)
+    }
+
+    fn divider(&self, g: &Stroke, thick: f64, horizontal: bool) -> Rule {
+        // its centre near both ends, and how dark it is
+        let third = round((g.b - g.a) as f64 / 3.0).max(1.0) as usize;
+        let mut hist = [0usize; 256];
+        let centre = [g.a, g.b - third].map(|start| {
+            let (mut sum, mut n) = (0.0, 0.0);
+            for t in start..start + third {
+                let mut most = 0;
+                for c in g.from.saturating_sub(1)..=(g.to + 1).min(self.breadth - 1) {
+                    let d = self.dark[c * self.across + t * self.along];
+                    most = most.max(d);
+                    if d >= self.level {
+                        sum += d as f64 * c as f64;
+                        n += d as f64;
+                    }
+                }
+                hist[most as usize] += 1;
+            }
+            (if n > 0.0 { sum / n } else { (g.from + g.to) as f64 / 2.0 }) as f32
+        });
+        let mut dark = 0u8;
+        let mut n = hist[0];
+        while n < third && dark < 255 {
+            dark += 1;
+            n += hist[dark as usize];
+        }
+        Rule {
+            horizontal,
+            // (on to the middle of the rules it hangs between, so that no gap is left)
+            from: g.a as i32 - g.end,
+            to: g.b as i32 - 1 + g.end,
+            first: g.a as f64 + third as f64 / 2.0,
+            step: (g.b - g.a) as f64 - third as f64,
+            centre: centre.to_vec(),
+            thick,
+            dark,
+        }
+    }
 }

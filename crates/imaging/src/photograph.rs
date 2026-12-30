@@ -12,6 +12,7 @@ use std::sync::LazyLock;
 
 use crate::num::{blue, green, luma_of, middle, red, round};
 use crate::paper::{PaperModel, Photo};
+use crate::sort;
 
 /// Light that changes evenly across a picture: the logarithm of red, green and blue over 1, x, y, xy, x², y², with x and y from −½ to ½.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -97,7 +98,7 @@ fn hue_off(k: &Light, s: &Sample) -> f64 {
 /// The light that most of the samples agree on, starting with the light ones, and their share.
 fn agreed(s: &[Sample], start: f64, fits: impl Fn(&Light, &Sample) -> bool) -> Option<(Light, f64)> {
     let mut sorted: Vec<f64> = s.iter().map(|s| s.log[1]).collect();
-    sorted.sort_unstable_by(f64::total_cmp);
+    sort::numbers(&mut sorted);
     let least = sorted[((start * s.len() as f64) as usize).min(s.len() - 1)] - 0.16;
     let mut used: Vec<bool> = s.iter().map(|s| s.log[1] > least).collect();
     let mut found = None;

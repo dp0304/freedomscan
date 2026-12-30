@@ -7,7 +7,8 @@ use crate::components::{Bounds, Runs, connected_runs};
 use crate::geometry::{Line, across, convex_hull, fit_line, intersect_lines, order_quad, reduce_polygon};
 use crate::image::{Point, Quad};
 use crate::morph::{dilate, erode};
-use crate::num::{hypot, order, round};
+use crate::num::{hypot, round};
+use crate::sort;
 
 /// Per row the first and the last pixel of a component: all that its hull needs.
 fn rims(runs: &Runs, wanted: &[usize]) -> Vec<Vec<Point>> {
@@ -103,7 +104,7 @@ pub fn edges(e: &Edges, min_area: f64, most: usize, out: &mut Vec<Quad>) {
     let size = measure(&runs, w, h);
     let extent = 0.15 * w.min(h) as f64;
     let mut ids: Vec<usize> = (1..=runs.count).filter(|&c| (size[c].1.width().max(size[c].1.height()) as f64) - 1.0 >= extent).collect();
-    ids.sort_by_key(|&c| std::cmp::Reverse(size[c].0));
+    sort::down_by(&mut ids, |&c| size[c].0 as f64);
     ids.truncate(most);
     if ids.is_empty() {
         return;
@@ -205,7 +206,7 @@ fn segments(e: &Edges, min_len: f64) -> Vec<Segment> {
         at[p as usize] = i as u32;
     }
     let mut strongest: Vec<u32> = (0..e.len() as u32).collect();
-    strongest.sort_by(|&a, &b| order(e.weight[b as usize] as f64, e.weight[a as usize] as f64));
+    sort::down_by(&mut strongest, |&i| f64::from(e.weight[i as usize]));
     let mut used = vec![false; e.len()];
     let mut pieces: Vec<Segment> = Vec::new();
     let mut region: Vec<u32> = Vec::new();
@@ -276,7 +277,7 @@ fn segments(e: &Edges, min_len: f64) -> Vec<Segment> {
             pieces.push(piece);
         }
     }
-    pieces.sort_by(|a, b| order(b.len, a.len));
+    sort::down_by(&mut pieces, |s| s.len);
     let far = 0.5 * w.min(h) as f64;
     let mut out: Vec<Segment> = Vec::new();
     for p in pieces {
@@ -298,7 +299,7 @@ fn segments(e: &Edges, min_len: f64) -> Vec<Segment> {
             None => out.push(p),
         }
     }
-    out.sort_by(|a, b| order(b.len, a.len));
+    sort::down_by(&mut out, |s| s.len);
     out
 }
 
@@ -361,6 +362,6 @@ pub fn pairs(e: &Edges, min_area: f64, out: &mut Vec<Quad>) {
             found.extend(best);
         }
     }
-    found.sort_by(|a, b| order(b.1, a.1));
+    sort::down_by(&mut found, |f| f.1);
     out.extend(found.iter().take(6).map(|f| f.0));
 }

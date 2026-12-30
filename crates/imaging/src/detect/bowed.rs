@@ -6,6 +6,7 @@ use super::tones::Tones;
 use crate::geometry::{Line, dist, fit_line, intersect_lines, is_convex};
 use crate::image::Quad;
 use crate::num::{middle, round};
+use crate::sort;
 
 /// So far (as a share of its length) a side may stray from the straight line.
 const REACH: f64 = 0.05;
@@ -67,7 +68,7 @@ impl Trace {
         let skip = round(0.04 * n as f64).max(1.0) as usize;
         let line = self.line(skip, n - skip)?;
         let mut off: Vec<f64> = (skip..n - skip).filter(|&i| self.clear[i] as f64 > 0.25).map(|i| self.off(line, i)).collect();
-        off.sort_unstable_by(f64::total_cmp);
+        sort::numbers(&mut off);
         (off[(0.9 * off.len() as f64) as usize] <= STRAIGHT * (n as f64 / 110.0).max(1.0)).then_some(line)
     }
 }

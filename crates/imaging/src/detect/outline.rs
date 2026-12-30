@@ -4,7 +4,8 @@ use crate::geometry::{
     Line, dist, fit_line, interior_angles, intersect_lines, is_convex, line_through, order_quad, pixel_at, polygon_area,
 };
 use crate::image::{Point, Quad};
-use crate::num::{clamp, hypot, order, round};
+use crate::num::{clamp, hypot, round};
+use crate::sort;
 
 #[derive(Clone, Debug)]
 pub struct Scored {
@@ -92,7 +93,7 @@ pub fn side_step(e: &Edges, a: Point, b: Point, middle: Point) -> (f64, f64) {
         }
     }
     let [luma, chroma] = steps.map(|mut s| {
-        s.sort_unstable_by(f32::total_cmp);
+        sort::floats(&mut s);
         s[7] as f64
     });
     (luma, chroma)
@@ -338,7 +339,7 @@ fn fit_far(e: &Edges, a: Point, b: Point, middle: Point, search: &Search) -> Opt
             let at = |d: f64| between(&e.g.luma, e.g.w, e.g.h, x + nx * d, y + ny * d);
             at(d - 3.0) - at(d + 3.0)
         });
-        v.sort_unstable_by(f64::total_cmp);
+        sort::numbers(&mut v);
         v[4]
     };
     let mut found: Option<(f64, usize, usize)> = None;
@@ -409,5 +410,5 @@ pub fn peel(q: &Quad, e: &Edges) -> Option<Quad> {
 
 /// The best first; equal ones stay in order.
 pub fn best_first(list: &mut [Scored]) {
-    list.sort_by(|a, b| order(b.rank, a.rank));
+    sort::down_by(list, |s| s.rank);
 }

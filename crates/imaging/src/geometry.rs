@@ -1,6 +1,7 @@
 //! Points, lines, polygons and projective maps. Corners run clockwise on the screen (y points down).
 use crate::image::{Point, Quad};
-use crate::num::{hypot, order, round};
+use crate::num::{hypot, round};
+use crate::sort;
 
 pub fn dist(a: Point, b: Point) -> f64 {
     hypot(a.x - b.x, a.y - b.y)
@@ -18,7 +19,8 @@ pub fn polygon_area(p: &[Point]) -> f64 {
 
 /// Convex hull (Andrew's monotone chain), clockwise.
 pub fn convex_hull(mut points: Vec<Point>) -> Vec<Point> {
-    points.sort_by(|a, b| order(a.x, b.x).then(order(a.y, b.y)));
+    sort::by(&mut points, |p| p.y);
+    sort::by(&mut points, |p| p.x);
     if points.len() < 3 {
         return points;
     }
@@ -114,7 +116,7 @@ pub fn order_quad(p: &[Point]) -> Quad {
     let cx = (p[0].x + p[1].x + p[2].x + p[3].x) / 4.0;
     let cy = (p[0].y + p[1].y + p[2].y + p[3].y) / 4.0;
     let mut round: [(f64, Point); 4] = std::array::from_fn(|i| (libm::atan2(p[i].y - cy, p[i].x - cx), p[i]));
-    round.sort_by(|a, b| order(a.0, b.0));
+    sort::few_by(&mut round, |r| r.0);
     let (mut start, mut best) = (0, f64::INFINITY);
     for (i, (_, p)) in round.iter().enumerate() {
         if p.x + p.y < best {
@@ -232,7 +234,7 @@ pub fn polygon_mask(poly: &Quad, w: usize, h: usize) -> Vec<u8> {
                 cuts.push(a.x + (yc - a.y) * (b.x - a.x) / (b.y - a.y));
             }
         }
-        cuts.sort_by(|a, b| order(*a, *b));
+        sort::numbers(&mut cuts);
         for [a, b] in cuts.as_chunks().0 {
             let from = (a - 0.5).ceil().max(0.0);
             let to = ((b - 0.5).ceil() - 1.0).min(w as f64 - 1.0);

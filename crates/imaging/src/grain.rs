@@ -11,6 +11,7 @@ use crate::image::Image;
 use crate::num::{blue, byte, clamp, green, luma, luma_of, median, pack, red, round, smoothstep};
 use crate::paper::PaperModel;
 use crate::plane::{Upsampler, luma_plane, luma8};
+use crate::sort;
 
 /// Grain (levels on white paper) that is left alone, because the looks make it white with the paper, and from which on all of it goes.
 const SHOWS: [f64; 2] = [3.0, 5.0];
@@ -118,7 +119,7 @@ impl Grain {
         // round, so that grain isn't taken for smaller than it is.
         let calm = |blocks: &[usize], by: fn(&Blank) -> f64| -> Vec<usize> {
             let mut order = blocks.to_vec();
-            order.sort_by(|&p, &q| by(&found[p]).total_cmp(&by(&found[q])));
+            sort::by(&mut order, |&q| by(&found[q]));
             order.truncate((blocks.len() >> 1).max(ENOUGH));
             order
         };
@@ -157,7 +158,7 @@ impl Grain {
         }
         let parts = Parts::of(w, h, noisy.iter().map(|&q| (&found[q], deviation(q) / by_light[found[q].on] as f64)));
         let mut levels: Vec<f32> = found.iter().map(|b| on_white(by_light[b.on] as f64, b.on as f64) as f32).collect();
-        levels.sort_by(f32::total_cmp);
+        sort::floats(&mut levels);
         let (mut shows, mut all) = (0.0, 0.0);
         for (&l, &p) in light.iter().zip(&model.paper) {
             if p != 0 {
@@ -302,7 +303,7 @@ impl Parts {
                 if v.len() < TELL {
                     return 0.0;
                 }
-                v.sort_by(f64::total_cmp);
+                sort::numbers(&mut v);
                 clamp(v[(0.4 * v.len() as f64) as usize], FACTOR[0], FACTOR[1])
             })
             .collect();

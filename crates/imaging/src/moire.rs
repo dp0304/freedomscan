@@ -19,6 +19,7 @@ use crate::fourier::{Fourier, Tile, tile, transpose};
 use crate::image::Image;
 use crate::num::{blue, clamp, green, hypot, luma, middle, red, round};
 use crate::resample::{fast_downscale, resample_rect};
+use crate::sort;
 use crate::waves::screen_waves;
 
 #[derive(Clone, Copy, Debug)]
@@ -230,7 +231,7 @@ fn spectrum_peaks(p: &[f64], most: i32, axis: i32) -> Vec<Spot> {
             peaks.push(Spot { u, v, prominence: sum / (5.0 * median) });
         }
     }
-    peaks.sort_by(|a, b| b.prominence.total_cmp(&a.prominence));
+    sort::down_by(&mut peaks, |p| p.prominence);
     peaks.truncate(12);
     peaks
 }
@@ -248,22 +249,21 @@ pub fn measuring_copy(img: &Image) -> Cow<'_, Image> {
 
 /// Analysis of a picture on its measuring copy `page`, with `grid` × `grid` tiles (8: the full analysis). `photo`: whether it is a
 /// photograph (what is light in one is no paper on which a screen's waves would show); asked only when it matters.
-pub fn analyze(img: &Image, page: &Image, grid: usize, photo: impl FnOnce() -> bool) -> Analysis {
+pub fn analyze(img: &Image, page: &Image, grid: usize, photo: &dyn Fn() -> bool) -> Analysis {
     measure(img, page, grid, Some(photo))
 }
 
 /// The same on a copy of at most 2400 px, without the waves: the exact frequencies of fine patterns, for removing them at that resolution.
 /// (A page up to 10 % larger is analysed as it is.)
 pub fn analyze_detail(img: &Image, grid: usize) -> Analysis {
-    let none = None::<fn() -> bool>;
     if img.long_side() as f64 <= DETAIL_SIDE as f64 * 1.1 {
-        measure(img, img, grid, none)
+        measure(img, img, grid, None)
     } else {
-        measure(img, &fast_downscale(img, DETAIL_SIDE), grid, none)
+        measure(img, &fast_downscale(img, DETAIL_SIDE), grid, None)
     }
 }
 
-fn measure(img: &Image, s: &Image, grid: usize, photo: Option<impl FnOnce() -> bool>) -> Analysis {
+fn measure(img: &Image, s: &Image, grid: usize, photo: Option<&dyn Fn() -> bool>) -> Analysis {
     let (w, h) = (s.width, s.height);
     // px of the copy → px of the picture
     let scale = img.width as f64 / w as f64;
@@ -347,13 +347,13 @@ fn measure(img: &Image, s: &Image, grid: usize, photo: Option<impl FnOnce() -> b
         for p in spots.iter_mut().filter(|p| p.u.abs().min(p.v.abs()) < 2) {
             p.prominence /= 4.0;
         }
-        spots.sort_by(|a, b| b.prominence.total_cmp(&a.prominence));
+        sort::down_by(&mut spots, |p| p.prominence);
         in_chroma = spots.into_iter().map(|p| peak_of(p, true)).collect();
     }
     let strongest_of = |peaks: &[Peak]| peaks.first().map_or(0.0, |p| p.prominence);
     let (luma_prominence, chroma_prominence) = (strongest_of(&in_luma), strongest_of(&in_chroma));
     let mut peaks = [&in_luma[..], &in_chroma[..]].concat();
-    peaks.sort_by(|a, b| b.prominence.total_cmp(&a.prominence));
+    sort::down_by(&mut peaks, |p| p.prominence);
     peaks.truncate(10);
     let bin = |p: &Peak| [round(p.fx * scale * N as f64) as i32, round(p.fy * scale * N as f64) as i32];
     // coverage: in how many (non-blank) tiles is the pattern itself present — a strong single bin within 3 bins of one of the main peaks, in

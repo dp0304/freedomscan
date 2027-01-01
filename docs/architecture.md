@@ -189,7 +189,8 @@ their counterpart:
 | AI providers | The client talks the real protocols, in tests to a pretend service. A server without a key answers with a deterministic stand-in (`AI_FAKE`): good for trying the steps, not for answers |
 | Mail, text messages, push | `console` prints them to the log, `webhook` hands them to a relay of your own. No provider is built in |
 | Sign-in with Apple, Google, WeChat, passkeys; payments | The routes exist and answer 501 |
-| Google Drive, Dropbox, OneDrive, Baidu, Aliyun | Providers are written and tested against simulated servers. They need client IDs and are hidden until then |
+| Google Drive | In the phone apps, by signing in with Google, once a build has client IDs. Tested against a simulated server only. Not in the web app |
+| Dropbox, OneDrive, Baidu, Aliyun | Providers are written and tested against simulated servers. They need client IDs and are hidden until then |
 | Virus scan of received files | Knows the EICAR test signature only; `MODERATION=webhook` asks a service of your own |
 | `semantic=true` in search | Is accepted and looks for words |
 | Demo of the pages behind links | Without an API address the portal shows made-up requests and documents (`?demo=1`) |

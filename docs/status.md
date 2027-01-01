@@ -91,7 +91,9 @@ Every number is from made-up papers or open photo sets, none from users.
 - **Decisions 29, 31, 33–36 and 37–42** in the [product design](product/自由掃描-完整產品設計.md) (§0.1): solving and
   grading in the China edition, who pays for AI, what is done to a photo without asking, what is downloaded, unsaved
   scans, no system backup, mistakes as documents, when a filing rule is offered.
-- **Drives:** Google Drive, Dropbox, OneDrive, Baidu and Aliyun need client IDs. They are hidden until then.
+- **Google Drive:** the phone apps can sign in with Google and sync with it, tested against a pretended Google only. Each
+  build needs client IDs of a Google Cloud project (README of the apps); without them the app says so.
+- **Other drives:** Dropbox, OneDrive, Baidu and Aliyun need client IDs. They are hidden until then.
 - **A public server:** a machine, a domain, a mail service behind the webhook, a privacy policy (`PRIVACY_URL`). Builds of
   the tools site and of the pages behind links need its addresses (`SITE_URL`, `APP_URL`, `VITE_SITE_URL`).
 - **Networks we do not host:** formulas and the readers for other scripts come from the publishers' repositories,

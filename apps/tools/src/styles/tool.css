@@ -533,7 +533,7 @@ input[type="range"] {
   width: 2px;
 }
 .guide.is-active::before {
-  background: #4dabf7;
+  background: var(--fs-brand-600);
 }
 .guide-label {
   position: absolute;
@@ -553,7 +553,7 @@ input[type="range"] {
   transform: translateX(6px);
 }
 .guide:focus-visible {
-  outline: 3px solid #4dabf7;
+  outline: 3px solid var(--fs-brand-600);
   outline-offset: 0;
 }
 
@@ -634,13 +634,13 @@ input[type="range"] {
   display: block;
   height: 5px;
   border-radius: 3px;
-  background: #e4e7ec;
+  background: #dfe7da;
   animation: skeleton 1.2s ease-in-out infinite alternate;
 }
 .paper-skeleton i:nth-child(1) {
   width: 62%;
   height: 7px;
-  background: #d0d5dd;
+  background: #c6d2bf;
 }
 .paper-skeleton i:nth-child(2) {
   width: 92%;

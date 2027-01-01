@@ -99,6 +99,9 @@ How a screen uses them (`src/ui/ground.tsx`):
 - The tints of the hues are a step lighter on the canvas (`useHue` does that), or a tinted card would melt into it.
 - Marks that lie **on paper** (a frame, a ring, a highlighted word) use `LIGHT_THEME`: paper is white in dark mode too.
 - The web apps have only the surface inks, on `bg`, and use `primary` for filled buttons.
+- What cannot use a variable of `tokens.css` carries the value and has a test that compares it: the theme colours, the manifest, the waiting page and the icons of the web apps
+  (`packages/ui/test/shells.test.ts`), and the pages of the server where somebody signs in to connect an AI app (`services/server/test/connect-pages.test.ts`).
+- Two brushes that do opposite things never share a colour family: erasing is green, bringing back is the brown of `warning`.
 
 Contrast rules:
 

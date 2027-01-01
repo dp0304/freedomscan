@@ -3905,7 +3905,7 @@ form + .legal-links {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1px rgb(15 23 42 / 0.18);
+  box-shadow: inset 0 0 0 1px rgb(18 26 16 / 0.18);
 }
 
 .id-photo-results {
@@ -4661,7 +4661,7 @@ form + .legal-links {
   inset: 0;
   display: grid;
   place-items: center;
-  color: #6b7280;
+  color: #53614d;
   font: var(--fs-text-callout);
   pointer-events: none;
 }
@@ -4778,7 +4778,10 @@ form + .legal-links {
   width: min(100%, 700px);
 }
 
+/* The brushes lie on paper, which is white in the dark as well: the light values of `primary-strong` and `warning`. */
 .exam-sheet {
+  --erase: var(--fs-brand-700);
+  --restore: #854706;
   position: relative;
   display: grid;
   place-items: center;
@@ -4832,7 +4835,7 @@ form + .legal-links {
 .exam-ring {
   position: absolute;
   aspect-ratio: 1;
-  border: 2px solid var(--fs-primary);
+  border: 2px solid var(--erase);
   border-radius: 50%;
   box-shadow: 0 0 0 1px rgb(255 255 255 / 0.7);
   pointer-events: none;
@@ -4840,7 +4843,7 @@ form + .legal-links {
 }
 
 .exam-ring--restore {
-  border-color: var(--fs-success);
+  border-color: var(--restore);
 }
 
 /* A light goes down the page while it is worked on. */

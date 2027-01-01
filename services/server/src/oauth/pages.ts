@@ -14,50 +14,50 @@ type Html = HtmlEscapedString | Promise<HtmlEscapedString>;
 /** Colours of packages/ui/src/tokens.css, whose names they keep: `test/connect-pages.test.ts` compares them. */
 export const COLOURS = {
   light: {
-    bg: "#f3f5fa",
-    "bg-secondary": "#e8ecf4",
+    bg: "#dde8d6",
+    "bg-secondary": "#eaf1e6",
     surface: "#ffffff",
-    border: "#e3e7ef",
-    "border-control": "#838c9d",
-    text: "#101828",
-    "text-secondary": "#475467",
-    "text-tertiary": "#5f697e",
-    primary: "#2e5bff",
-    "primary-pressed": "#2148e0",
-    "primary-subtle": "#eef3ff",
-    "primary-text": "#1e43d6",
+    border: "#dfe7da",
+    "border-control": "#717d6b",
+    text: "#121a10",
+    "text-secondary": "#3e4b39",
+    "text-tertiary": "#53614d",
+    primary: "#2f6112",
+    "primary-pressed": "#234a0d",
+    "primary-subtle": "#e9fad0",
+    "primary-text": "#2b5912",
     "on-primary": "#ffffff",
-    danger: "#d1281c",
-    "danger-bg": "#fef3f2",
-    "hue-amber-tint": "#fff3df",
-    "hue-amber-text": "#93450a",
-    "hue-ink-tint": "#edf0f6",
-    "hue-ink-text": "#344054",
-    "focus-ring": "0 0 0 3px rgba(63, 103, 255, 0.28)",
-    "shadow-sm": "0 1px 2px rgba(31, 45, 92, 0.05), 0 4px 16px -6px rgba(31, 45, 92, 0.1)",
+    danger: "#b8330e",
+    "danger-bg": "#ffe0d4",
+    "hue-amber-tint": "#f8facb",
+    "hue-amber-text": "#52550a",
+    "hue-ink-tint": "#edf0eb",
+    "hue-ink-text": "#2a3327",
+    "focus-ring": "0 0 0 3px rgba(90, 154, 34, 0.34)",
+    "shadow-sm": "0 1px 2px rgba(18, 26, 16, 0.05)",
   },
   dark: {
-    bg: "#0e0f13",
-    "bg-secondary": "#23262f",
-    surface: "#181a20",
-    border: "#282c35",
-    "border-control": "#6b7381",
-    text: "#f2f4f7",
-    "text-secondary": "#b4bcc8",
-    "text-tertiary": "#929cac",
-    primary: "#7d9bff",
-    "primary-pressed": "#9db3ff",
-    "primary-subtle": "#1a2547",
-    "primary-text": "#a9bcff",
-    "on-primary": "#0b1020",
-    danger: "#f97066",
-    "danger-bg": "#34171a",
-    "hue-amber-tint": "#362713",
-    "hue-amber-text": "#fec84b",
-    "hue-ink-tint": "#22262f",
-    "hue-ink-text": "#cdd5df",
-    "focus-ring": "0 0 0 3px rgba(125, 155, 255, 0.35)",
-    "shadow-sm": "0 0 0 1px rgba(255, 255, 255, 0.06)",
+    bg: "#131d11",
+    "bg-secondary": "#304230",
+    surface: "#243423",
+    border: "#304030",
+    "border-control": "#7c9274",
+    text: "#f2f8ee",
+    "text-secondary": "#c0ceb9",
+    "text-tertiary": "#b4c4ad",
+    primary: "#b9f25a",
+    "primary-pressed": "#cff791",
+    "primary-subtle": "#2a3d19",
+    "primary-text": "#cff791",
+    "on-primary": "#10180c",
+    danger: "#ff9f80",
+    "danger-bg": "#43200f",
+    "hue-amber-tint": "#2f3112",
+    "hue-amber-text": "#e6ec7c",
+    "hue-ink-tint": "#252d22",
+    "hue-ink-text": "#d5ded0",
+    "focus-ring": "0 0 0 3px rgba(185, 242, 90, 0.35)",
+    "shadow-sm": "0 0 0 1px rgba(222, 250, 205, 0.05)",
   },
 } as const;
 const variables = (set: Record<string, string>) => Object.entries(set).map(([k, v]) => `--${k}:${v}`).join(";");
@@ -78,7 +78,7 @@ ul{list-style:none}
 main{width:100%;max-width:440px;border-radius:20px;background:var(--surface);box-shadow:var(--shadow-sm);padding:32px}
 main.wide{max-width:640px}
 .pair{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:20px}
-.tile{width:56px;height:56px;border-radius:12.6px;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,#5b7cff 0%,#2e5bff 55%,#2148e0 100%)}
+.tile{width:56px;height:56px;border-radius:12.6px;display:grid;place-items:center;color:#10180d;background:linear-gradient(150deg,#ddfcaa 0%,#b2ee57 48%,#8fd63c 100%)}
 .tile.app{background:var(--hue-ink-tint);color:var(--hue-ink-text);font-size:24px;font-weight:600}
 .dots{display:flex;gap:4px}
 .dots i{width:4px;height:4px;border-radius:2px;background:var(--border-control)}
@@ -138,10 +138,10 @@ main{padding:24px 20px}
 .decide button{flex:1;min-width:0}
 }`;
 
-// The mark of packages/ui/src/brand.ts.
+// The mark of packages/ui/src/brand.ts, black on the lime of --fs-gradient-brand in both modes.
 const MARK = "M3.75 9.5V7a2 2 0 0 1 2-2h2.5M3.75 14.5V17a2 2 0 0 0 2 2h2.5M13.25 19h2.5a2 2 0 0 0 2-2v-2.5M13.25 5h7.5";
-const mark = `<path d="${MARK}" transform="translate(4.2 4.2) scale(.65)" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
-const ICON = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="5.4" fill="#2e5bff"/>${mark}</svg>`)}`;
+const mark = `<path d="${MARK}" transform="translate(4.2 4.2) scale(.65)" stroke="#10180d" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+const ICON = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="5.4" fill="#b2ee57"/>${mark}</svg>`)}`;
 
 const chevron = raw(`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`);
 const folderIcon = raw(`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h3.7a2 2 0 0 1 1.5.7l1.1 1.3h6.7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>`);

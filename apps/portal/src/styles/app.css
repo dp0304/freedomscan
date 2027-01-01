@@ -1087,7 +1087,7 @@ textarea.input {
   transition: fill var(--fs-duration) var(--fs-ease);
 }
 .quad-fill.is-locked {
-  fill: rgba(63, 103, 255, 0.2);
+  fill: rgba(178, 238, 87, 0.2);
   stroke: var(--fs-brand-500);
 }
 .quad-corners {
@@ -1262,7 +1262,7 @@ textarea.input {
   border-radius: var(--fs-radius-full);
   border: 0;
   background: #ffffff;
-  color: #101828;
+  color: #121a10;
   font-size: 17px;
   font-weight: 600;
   cursor: pointer;
@@ -1340,7 +1340,7 @@ textarea.input {
   margin-top: var(--fs-space-6);
   padding: 5px;
   border-radius: var(--fs-radius-full);
-  background: rgba(16, 24, 40, 0.88);
+  background: rgba(18, 26, 16, 0.88);
   box-shadow: var(--fs-shadow-lg);
   color: #ffffff;
 }
@@ -1357,13 +1357,13 @@ textarea.input {
   border-radius: var(--fs-radius-full);
   background: #ffffff;
   box-shadow: none;
-  color: #101828;
+  color: #121a10;
   font: var(--fs-text-subhead);
   font-weight: 600;
 }
 .reader-download:hover:not(:disabled),
 .reader-download:active:not(:disabled) {
-  background: #e8ecf4;
+  background: #eaf1e6;
 }
 .pdf-page {
   position: relative;
@@ -1402,7 +1402,7 @@ textarea.input {
   height: 0;
 }
 .textLayer ::selection {
-  background: rgba(63, 103, 255, 0.3);
+  background: rgba(90, 154, 34, 0.3);
 }
 .textLayer .endOfContent {
   display: block;

@@ -55,9 +55,9 @@ async function render(svg, w, h, quality = 0.9) {
 
 if (process.argv.includes("--share")) {
   const { brandMark } = await import("../src/brand.ts");
-  const mark = `<svg viewBox="0 0 24 24" width="132" height="132"><rect width="24" height="24" rx="5.4" fill="#fff"/><path d="${brandMark.path}" transform="${brandMark.tile.markTransform}" fill="none" stroke="#2148E0" stroke-width="${brandMark.tile.markStrokeWidth}" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const mark = `<svg viewBox="0 0 24 24" width="132" height="132"><rect width="24" height="24" rx="5.4" fill="#fff"/><path d="${brandMark.path}" transform="${brandMark.tile.markTransform}" fill="none" stroke="#10180D" stroke-width="${brandMark.tile.markStrokeWidth}" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   await page.setViewportSize({ width: 1200, height: 630 });
-  await page.setContent(`<style>body{margin:0;height:630px;display:grid;grid-template-columns:330px 1fr;align-items:center;justify-items:center;background:radial-gradient(120% 140% at 100% 0%,rgb(255 255 255/.26),transparent 52%),linear-gradient(120deg,#2148E0,#2E5BFF 48%,#6484FF)}.m{margin-left:70px;filter:drop-shadow(0 18px 30px rgb(23 47 140/.5))}.h{width:800px;height:458px;margin-left:-10px;filter:drop-shadow(0 26px 34px rgb(23 47 140/.45))}</style><div class="m">${mark}</div><div class="h">${svgOf(scenes.hero[1], 640, 366)}</div>`);
+  await page.setContent(`<style>body{margin:0;height:630px;display:grid;grid-template-columns:330px 1fr;align-items:center;justify-items:center;background:radial-gradient(120% 140% at 100% 0%,rgb(255 255 255/.26),transparent 52%),linear-gradient(120deg,#8FD63C,#B2EE57 48%,#DDFCAA)}.m{margin-left:70px;filter:drop-shadow(0 18px 30px rgb(26 58 11/.4))}.h{width:800px;height:458px;margin-left:-10px;filter:drop-shadow(0 26px 34px rgb(26 58 11/.4))}</style><div class="m">${mark}</div><div class="h">${svgOf(scenes.hero[1], 640, 366)}</div>`);
   await page.screenshot({ path: arg("--share"), type: "jpeg", quality: 88 });
   await browser.close();
   process.exit(0);

@@ -115,7 +115,7 @@
 }
 
 .tally__line {
-  filter: drop-shadow(0 0 1.5px rgb(16 24 40 / 0.8));
+  filter: drop-shadow(0 0 1.5px rgb(18 26 16 / 0.8));
 }
 
 .tally__box {
@@ -149,7 +149,7 @@
   fill: rgb(255 255 255 / 0.45);
   stroke: #fff;
   stroke-width: 3px;
-  filter: drop-shadow(0 0 3px rgb(16 24 40 / 0.7));
+  filter: drop-shadow(0 0 3px rgb(18 26 16 / 0.7));
   transform-box: fill-box;
   transform-origin: center;
   animation: tally-pending 1s var(--fs-ease) infinite alternate;
@@ -326,7 +326,7 @@
   min-width: 26px;
   padding: 2px 7px;
   border-radius: 11px;
-  background: rgb(16 24 40 / 0.82);
+  background: rgb(18 26 16 / 0.82);
   color: #fff;
   font: var(--fs-text-subhead);
   font-weight: 700;
@@ -344,7 +344,7 @@
   min-width: 0;
   height: 24px;
   border-radius: 50%;
-  background: rgb(16 24 40 / 0.62);
+  background: rgb(18 26 16 / 0.62);
   color: #fff;
   opacity: 0;
 }

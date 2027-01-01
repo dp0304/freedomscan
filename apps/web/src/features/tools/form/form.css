@@ -1,7 +1,7 @@
 /* A form on the bench. The paper stays white in the dark, and so does everything that lies on it: colours of its own. */
 .form-pages {
   --ink: #12329b;
-  --mark: 46 91 255;
+  --mark: 61 117 22;
 }
 
 .form-pages > li {
@@ -169,11 +169,11 @@
 
 .blank--list,
 .blank--list:hover {
-  background: var(--fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232e5bff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9.5 6 6 6-6'/%3E%3C/svg%3E") right 2px center / 1.4cqw no-repeat;
+  background: var(--fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233d7516' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9.5 6 6 6-6'/%3E%3C/svg%3E") right 2px center / 1.4cqw no-repeat;
 }
 
 .blank--list option {
-  color: #111827;
+  color: #121a10;
 }
 
 .blank--sign {
@@ -181,7 +181,7 @@
   place-items: center;
   box-shadow: none;
   outline: 1.5px dashed rgb(var(--mark) / 0.55);
-  color: #1e43d6;
+  color: var(--fs-brand-800);
   font-size: clamp(9px, 1.7cqw, 14px);
   line-height: 1.2;
 }

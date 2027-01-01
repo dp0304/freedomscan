@@ -85,7 +85,7 @@ type Mode = "all" | "answers";
 
 const BRUSH_PX = { min: 8, max: 64, initial: 24 } as const;
 /** Live stroke colours on the white paper preview (not theme colours: the paper is always white). */
-const STROKE_RGBA: Record<Tool, string> = { erase: "rgba(46, 91, 255, 0.38)", restore: "rgba(18, 140, 74, 0.38)" };
+const STROKE_RGBA: Record<Tool, string> = { erase: "rgba(61, 117, 22, 0.38)", restore: "rgba(133, 71, 6, 0.38)" };
 
 const optionsKey = (o: Options) => `${o.keepRed ? 1 : 0}${o.keepPencil ? 1 : 0}${o.blackInk ? 1 : 0}`;
 
@@ -361,7 +361,7 @@ export default function ExamCleaner(props: ExamCleanerProps) {
     }
     if (hover) {
       ctx.lineWidth = 1.5;
-      ctx.strokeStyle = "rgba(16, 24, 40, 0.75)";
+      ctx.strokeStyle = "rgba(18, 26, 16, 0.75)";
       ctx.beginPath();
       ctx.arc(hover.x, hover.y, brushPx / 2, 0, Math.PI * 2);
       ctx.stroke();

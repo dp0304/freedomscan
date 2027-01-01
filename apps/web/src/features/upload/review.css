@@ -144,7 +144,7 @@
   margin: 2px;
   border-radius: var(--fs-radius-full);
   background: var(--fs-warning);
-  color: #101828;
+  color: #10180d;
 }
 
 /* ------------------------------------------------------------------ the page */
@@ -159,7 +159,7 @@
   padding: var(--fs-space-6) var(--fs-space-7) 72px;
   overflow: hidden;
   border-radius: var(--fs-radius-lg);
-  background: radial-gradient(110% 90% at 50% 8%, #262a34, #15171d 58%, #0c0d11);
+  background: radial-gradient(110% 90% at 50% 8%, #243423, #131d11 58%, #0d140c);
 }
 
 .scan-review__sheets {

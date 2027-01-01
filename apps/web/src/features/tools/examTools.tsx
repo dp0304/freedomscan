@@ -338,7 +338,7 @@ function ExamSheet({ page, view, working, brush, radius, onStroke }: { page: Exa
     ctx.lineCap = ctx.lineJoin = "round";
     ctx.globalAlpha = 0.4;
     for (const s of [...page.strokes.filter((x) => !on?.includes(x)), ...(drawing.current ? [drawing.current] : [])]) {
-      ctx.strokeStyle = css.getPropertyValue(s.action === "erase" ? "--fs-primary" : "--fs-success").trim();
+      ctx.strokeStyle = css.getPropertyValue(s.action === "erase" ? "--erase" : "--restore").trim();
       ctx.lineWidth = s.radius * 2 * k;
       ctx.beginPath();
       for (const [i, p] of s.points.entries()) {

@@ -40,7 +40,7 @@
 .scan-demo__dim {
   position: absolute;
   inset: 0;
-  background: #07090f;
+  background: #0c120a;
   opacity: 0.52;
   animation: scan-demo-dim 0.85s ease-in-out var(--pull) backwards;
 }
@@ -86,7 +86,7 @@
   position: absolute;
   inset: -72px 14px auto;
   height: 72px;
-  background: linear-gradient(to top, rgb(61 104 255 / 0.5), rgb(61 104 255 / 0));
+  background: linear-gradient(to top, rgb(143 214 60 / 0.5), rgb(143 214 60 / 0));
   content: "";
 }
 
@@ -95,15 +95,15 @@
   inset: -2px 0 auto;
   height: 3px;
   border-radius: 2px;
-  background: #dce6ff;
-  box-shadow: 0 0 16px 4px rgb(91 128 255 / 0.95);
+  background: var(--fs-brand-100);
+  box-shadow: 0 0 16px 4px rgb(143 214 60 / 0.95);
   content: "";
 }
 
 .scan-demo__frame {
   position: absolute;
   inset: 0;
-  background: rgb(91 128 255 / 0.17);
+  background: rgb(143 214 60 / 0.17);
   opacity: 0;
   animation: scan-demo-frame calc(var(--clean) + 0.05s - var(--find)) linear var(--find);
 }
@@ -117,7 +117,7 @@
 }
 
 .scan-demo__frame path {
-  stroke: #5b80ff;
+  stroke: var(--fs-brand-500);
   stroke-width: 6;
   stroke-linejoin: round;
   stroke-dasharray: 1;
@@ -131,7 +131,7 @@
   width: 20px;
   height: 20px;
   margin: -10px;
-  border: 4px solid #3d68ff;
+  border: 4px solid var(--fs-brand-600);
   border-radius: 50%;
   background: #fff;
   animation: scan-demo-pop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) var(--find) backwards;
@@ -182,7 +182,7 @@
   height: 38px;
   padding: 0 18px 0 14px;
   border-radius: 19px;
-  background: rgb(13 15 21 / 0.8);
+  background: rgb(12 18 10 / 0.8);
   font: 600 15px/1 var(--fs-font);
   opacity: 0;
 }

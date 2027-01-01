@@ -218,15 +218,15 @@
 
 .plan-drawing__paper {
   fill: var(--fs-paper);
-  filter: drop-shadow(0 1px 2px rgb(16 24 40 / 0.22));
+  filter: drop-shadow(0 1px 2px rgb(18 26 16 / 0.22));
 }
 
 .plan-drawing__pic {
-  fill: #b9c2d3;
+  fill: #b4c4ad;
 }
 
 .layout-tile[aria-checked="true"] .plan-drawing__pic {
-  fill: #2f5bff;
+  fill: var(--fs-brand-700);
 }
 
 .panel-more > summary {

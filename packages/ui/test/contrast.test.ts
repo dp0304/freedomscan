@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { hue, semantic, shadow } from "../src/tokens.ts";
+import { canvas, chosen, forest, gradient, hue, semantic, shadow } from "../src/tokens.ts";
 
 /** WCAG 2.x relative luminance / contrast for #RRGGBB. */
 const lum = (hex: string) => {
@@ -44,8 +44,68 @@ describe.each(["light", "dark"] as const)("semantic colours (%s) meet WCAG 2.2 A
   });
 });
 
+/** `rgba()` laid over an opaque colour. */
+const over = (top: string, ground: string) => {
+  const m = /^rgba\((\d+),(\d+),(\d+),([\d.]+)\)$/.exec(top.replace(/\s/g, ""));
+  if (!m) return top;
+  const a = Number(m[4]);
+  return `#${[1, 3, 5].map((i, n) => Math.round(Number(m[n + 1]) * a + parseInt(ground.slice(i, i + 2), 16) * (1 - a)).toString(16).padStart(2, "0")).join("")}`;
+};
+
+describe.each(["light", "dark"] as const)("the green ground of the apps (%s)", (scheme) => {
+  const v = canvas[scheme];
+  // Both ends of the gradient, and what shines through: cards of the second rank, wells, the bar at the bottom.
+  const grounds = { from: v.from, to: v.to, "quiet on from": over(v.quiet, v.from), "quiet on to": over(v.quiet, v.to), "well on from": over(v.well, v.from), "well on to": over(v.well, v.to) };
+  // The bars at the bottom have a ground and inks of their own.
+  const f = forest[scheme];
+  const bars = { forest: f.ground, "well on forest": over(v.well, f.ground) };
+
+  it.each(["text", "textSecondary", "textTertiary", "primary", "primaryText", "success", "warning", "danger"] as const)("%s ≥ 4.5:1 everywhere on it", (role) => {
+    for (const [name, bg] of Object.entries(grounds)) expect(contrast(v[role], bg), `${role} on ${name}`).toBeGreaterThanOrEqual(4.5);
+    for (const [name, bg] of Object.entries(bars)) expect(contrast(f[role], bg), `${role} on ${name}`).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("controls and glyphs ≥ 3:1", () => {
+    for (const [name, bg] of Object.entries(grounds)) for (const role of ["borderControl", "focus"] as const) expect(contrast(v[role], bg), `${role} on ${name}`).toBeGreaterThanOrEqual(3);
+    for (const [name, bg] of Object.entries(bars)) for (const role of ["borderControl", "focus"] as const) expect(contrast(f[role], bg), `${role} on ${name}`).toBeGreaterThanOrEqual(3);
+  });
+
+  it("the chosen one and the bars stand out from the ground, and the ink on them is readable", () => {
+    const c = chosen[scheme];
+    expect(contrast(c.ink, c.fill)).toBeGreaterThanOrEqual(4.5);
+    for (const bg of [v.from, v.to, over(v.quiet, v.to), semantic[scheme].surface]) expect(contrast(c.fill, bg), bg).toBeGreaterThanOrEqual(3);
+  });
+
+  it("the accent is no ink in light mode: it would be gone on the pale ground", () => {
+    if (scheme === "light") for (const ground of [canvas.light, semantic.light]) for (const role of ["primary", "primaryText", "focus"] as const) expect(ground[role]).not.toBe(semantic.light.accent);
+  });
+
+  it("the well is a well on cards, too: every ink stays readable in it", () => {
+    const c = semantic[scheme];
+    for (const card of [c.surface, c.elevated]) for (const role of ["text", "textSecondary", "textTertiary", "primary"] as const) expect(contrast(c[role], over(v.well, card)), role).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+it("tells a role from its colour: no ink of the light mode means two things", () => {
+  const roles = ["text", "textSecondary", "textTertiary", "textDisabled", "primary", "primaryText", "borderControl", "success", "warning", "danger"] as const;
+  const means = new Map<string, string>();
+  for (const ground of [canvas.light, forest.light, semantic.light]) for (const role of roles) expect(means.set(ground[role], means.get(ground[role]) ?? role).get(ground[role]), ground[role]).toBe(role);
+});
+
+describe.each(["light", "dark"] as const)("fills (%s)", (scheme) => {
+  const c = semantic[scheme];
+  it("words on the accent, on its pressed tone, on the brand gradient and on counters ≥ 4.5:1", () => {
+    for (const bg of [c.accent, c.accentPressed, gradient.brand.from, gradient.brand.via, gradient.brand.to]) expect(contrast(c.onAccent, bg), bg).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(c.onBadge, c.badge)).toBeGreaterThanOrEqual(4.5);
+  });
+  it("text stays readable on the chosen row and on the tints of a state", () => {
+    for (const role of ["text", "textSecondary"] as const) for (const bg of ["primarySubtle", "primarySubtleStrong", "successBg", "warningBg", "dangerBg"] as const) expect(contrast(c[role], c[bg]), `${role} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 describe.each(Object.entries(hue))("hue %s", (_, h) => {
   it("carries white glyphs (≥ 3:1) and readable text on both tints", () => {
+    expect(contrast("#FFFFFF", h.main)).toBeGreaterThanOrEqual(3);
     expect(contrast("#FFFFFF", h.deep)).toBeGreaterThanOrEqual(3);
     for (const scheme of ["light", "dark"] as const) {
       expect(contrast(h[scheme].text, h[scheme].tint), `${scheme} tint`).toBeGreaterThanOrEqual(4.5);

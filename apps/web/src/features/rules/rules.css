@@ -6,7 +6,7 @@
   flex: none;
   place-items: center;
   background: linear-gradient(135deg, var(--hue-main), var(--hue-deep));
-  color: var(--fs-on-gradient);
+  color: #ffffff; /* on the deep tones of a hue; --fs-on-gradient is black, for the lime */
 }
 
 .rule-sign--big {

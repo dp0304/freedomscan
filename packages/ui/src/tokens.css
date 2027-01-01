@@ -1,126 +1,130 @@
-/* Freedomscan design tokens — "Quiet Paper" (docs/design/visual-language.md). Mirrors tokens.ts.
+/* Freedomscan design tokens — "Green Room" (docs/design/visual-language.md). Mirrors tokens.ts.
    Import once: `import "@freedomscan/ui/tokens.css"`. Theme follows the OS; force with
    <html data-theme="light|dark">. Never use raw hex in components — use these variables. */
 :root {
-  /* Brand (cobalt) */
-  --fs-brand-50: #eef3ff;
-  --fs-brand-100: #dce6ff;
-  --fs-brand-200: #bccdff;
-  --fs-brand-300: #8faaff;
-  --fs-brand-400: #6484ff;
-  --fs-brand-500: #3f67ff;
-  --fs-brand-600: #2e5bff;
-  --fs-brand-700: #2148e0;
-  --fs-brand-800: #1c3bb5;
-  --fs-brand-900: #172f8c;
-  --fs-gradient-brand: linear-gradient(135deg, #5b7cff 0%, #2e5bff 55%, #2148e0 100%);
-  --fs-on-gradient: #ffffff; /* text and marks on brand gradients, in both themes */
-  /* Veils on the gradient, in both themes: white (light, lines, tracks) and brand-900 (buttons, bars).
+  /* Brand: pale lime to forest. 400 is the accent */
+  --fs-brand-50: #f3fce4;
+  --fs-brand-100: #e9fad0;
+  --fs-brand-200: #d6f4a4;
+  --fs-brand-300: #c4f47b;
+  --fs-brand-400: #b2ee57;
+  --fs-brand-500: #8fd63c;
+  --fs-brand-600: #5a9a22;
+  --fs-brand-700: #3d7516;
+  --fs-brand-800: #2b5912;
+  --fs-brand-900: #1a3a0b;
+  --fs-gradient-brand: linear-gradient(150deg, #ddfcaa 0%, #b2ee57 48%, #8fd63c 100%);
+  --fs-on-gradient: #10180d; /* text and marks on brand gradients, in both themes */
+  /* Veils on the gradient, in both themes: white (light, lines, tracks) and a paler lime (buttons, bars).
      Plain colours, so that a hero stays readable in browsers without color-mix. */
-  --fs-veil: rgba(255, 255, 255, 0.26);
-  --fs-shade: rgba(23, 47, 140, 0.34);
-  --fs-shade-strong: rgba(23, 47, 140, 0.52);
+  --fs-veil: rgba(255, 255, 255, 0.34);
+  --fs-shade: rgba(255, 255, 255, 0.42);
+  --fs-shade-strong: rgba(255, 255, 255, 0.62);
 
-  --fs-primary: #2e5bff;
-  --fs-primary-pressed: #2148e0;
-  --fs-primary-strong: #3f67ff; /* large shapes, icons, focus — not small text */
-  --fs-primary-subtle: #eef3ff;
-  --fs-primary-subtle-strong: #dce6ff;
-  --fs-primary-text: #1e43d6; /* text/icons on primary-subtle */
+  --fs-primary: #2f6112;
+  --fs-primary-pressed: #234a0d;
+  --fs-primary-strong: #3d7516; /* large shapes, icons, focus — not small text */
+  --fs-primary-subtle: #e9fad0;
+  --fs-primary-subtle-strong: #d6f4a4;
+  --fs-primary-text: #2b5912; /* text/icons on primary-subtle */
   --fs-on-primary: #ffffff;
 
   /* Surfaces: canvas → surface → elevated */
-  --fs-bg: #f3f5fa; /* app canvas */
-  --fs-bg-secondary: #e8ecf4; /* sunken: fields, wells, tracks */
+  --fs-bg: #dde8d6; /* app canvas */
+  --fs-bg-secondary: #eaf1e6; /* sunken: fields, wells, tracks */
   --fs-surface: #ffffff;
-  --fs-surface-hover: #f9fafb;
+  --fs-surface-hover: #f6f9f4;
   --fs-elevated: #ffffff;
-  --fs-border: #e3e7ef;
-  --fs-border-strong: #cdd4e0;
-  --fs-border-control: #838c9d; /* inputs, checkboxes: 3:1 non-text contrast */
-  --fs-text: #101828;
-  --fs-text-secondary: #475467;
-  --fs-text-tertiary: #5f697e;
-  --fs-text-disabled: #98a2b3;
-  --fs-overlay: rgba(16, 24, 40, 0.45);
+  --fs-border: #dfe7da;
+  --fs-border-strong: #c6d2bf;
+  --fs-border-control: #717d6b; /* inputs, checkboxes: 3:1 non-text contrast */
+  --fs-text: #121a10;
+  --fs-text-secondary: #3e4b39;
+  --fs-text-tertiary: #53614d;
+  --fs-text-disabled: #93a18b;
+  --fs-overlay: rgba(12, 18, 10, 0.55);
   --fs-paper: #ffffff;
-  --fs-inverse: #101828;
+  --fs-inverse: #16260f;
   --fs-on-inverse: #ffffff;
+  --fs-accent: #b2ee57;
+  --fs-accent-pressed: #8fd63c;
+  --fs-on-accent: #10180d;
+  --fs-badge: #cc3d12;
+  --fs-on-badge: #fffefc;
 
-  --fs-success: #067647;
-  --fs-success-bg: #ecfdf3;
-  --fs-warning: #b54708;
-  --fs-warning-bg: #fffaeb;
-  --fs-danger: #d1281c;
-  --fs-danger-bg: #fef3f2;
-  --fs-focus: #3f67ff;
-  --fs-focus-ring: 0 0 0 3px rgba(63, 103, 255, 0.28);
+  --fs-success: #1d6929;
+  --fs-success-bg: #e0f6dc;
+  --fs-warning: #854706;
+  --fs-warning-bg: #fff0d2;
+  --fs-danger: #b8330e;
+  --fs-danger-bg: #ffe0d4;
+  --fs-focus: #3d7516;
+  --fs-focus-ring: 0 0 0 3px rgba(90, 154, 34, 0.34);
 
   /* Hues: tools, folders, file kinds. tint → tint2 behind a picture, text on both, soft → main → deep in icons.
      <div data-hue="violet"> maps one of them to --hue-tint, --hue-text … (end of this file). */
-  --fs-hue-cobalt-soft: #8facff;
-  --fs-hue-cobalt-main: #3d68ff;
-  --fs-hue-cobalt-deep: #1f45d8;
-  --fs-hue-cobalt-tint: #e7eeff;
-  --fs-hue-cobalt-tint2: #d3e1ff;
-  --fs-hue-cobalt-text: #1e43d6;
-  --fs-hue-violet-soft: #b9a1ff;
-  --fs-hue-violet-main: #7a5af8;
-  --fs-hue-violet-deep: #5b35d9;
-  --fs-hue-violet-tint: #efeaff;
-  --fs-hue-violet-tint2: #e0d6ff;
-  --fs-hue-violet-text: #5b35d9;
-  --fs-hue-emerald-soft: #5fdda5;
-  --fs-hue-emerald-main: #12a671;
-  --fs-hue-emerald-deep: #067647;
-  --fs-hue-emerald-tint: #e0f7ec;
-  --fs-hue-emerald-tint2: #c6f0dc;
-  --fs-hue-emerald-text: #067647;
-  --fs-hue-coral-soft: #ffa08c;
-  --fs-hue-coral-main: #f6523f;
-  --fs-hue-coral-deep: #c9271a;
-  --fs-hue-coral-tint: #ffece8;
-  --fs-hue-coral-tint2: #ffdad3;
-  --fs-hue-coral-text: #b42318;
-  --fs-hue-amber-soft: #ffd36b;
-  --fs-hue-amber-main: #f79a0b;
-  --fs-hue-amber-deep: #c26406;
-  --fs-hue-amber-tint: #fff3df;
-  --fs-hue-amber-tint2: #ffe6bc;
-  --fs-hue-amber-text: #93450a;
-  --fs-hue-pink-soft: #ffa9d2;
-  --fs-hue-pink-main: #e63b9b;
-  --fs-hue-pink-deep: #b91c74;
-  --fs-hue-pink-tint: #ffeaf5;
-  --fs-hue-pink-tint2: #ffd6ea;
-  --fs-hue-pink-text: #a8155f;
-  --fs-hue-teal-soft: #6fe3d6;
-  --fs-hue-teal-main: #0fa396;
-  --fs-hue-teal-deep: #0b6e66;
-  --fs-hue-teal-tint: #def7f4;
-  --fs-hue-teal-tint2: #c2efea;
-  --fs-hue-teal-text: #0b6e66;
-  --fs-hue-sky-soft: #8ed6ff;
-  --fs-hue-sky-main: #1295e0;
-  --fs-hue-sky-deep: #0668a8;
-  --fs-hue-sky-tint: #e2f3ff;
-  --fs-hue-sky-tint2: #c8e8ff;
-  --fs-hue-sky-text: #065986;
-  --fs-hue-ink-soft: #b7c0ce;
-  --fs-hue-ink-main: #667085;
-  --fs-hue-ink-deep: #3b4658;
-  --fs-hue-ink-tint: #edf0f6;
-  --fs-hue-ink-tint2: #dfe5ef;
-  --fs-hue-ink-text: #344054;
+  --fs-hue-cobalt-soft: #cdf589;
+  --fs-hue-cobalt-main: #5e9f22;
+  --fs-hue-cobalt-deep: #346b10;
+  --fs-hue-cobalt-tint: #e9fad0;
+  --fs-hue-cobalt-tint2: #d6f4a4;
+  --fs-hue-cobalt-text: #2b5912;
+  --fs-hue-violet-soft: #93bc93;
+  --fs-hue-violet-main: #3f7049;
+  --fs-hue-violet-deep: #21452a;
+  --fs-hue-violet-tint: #e2efdf;
+  --fs-hue-violet-tint2: #cbe1c8;
+  --fs-hue-violet-text: #22472b;
+  --fs-hue-emerald-soft: #a5e49a;
+  --fs-hue-emerald-main: #3c9543;
+  --fs-hue-emerald-deep: #1f642a;
+  --fs-hue-emerald-tint: #e1f6dd;
+  --fs-hue-emerald-tint2: #c8eec2;
+  --fs-hue-emerald-text: #1d5e28;
+  --fs-hue-coral-soft: #ebdcb3;
+  --fs-hue-coral-main: #a0803f;
+  --fs-hue-coral-deep: #6b5023;
+  --fs-hue-coral-tint: #f8f1df;
+  --fs-hue-coral-tint2: #f0e4c3;
+  --fs-hue-coral-text: #65491a;
+  --fs-hue-amber-soft: #eff283;
+  --fs-hue-amber-main: #8c9117;
+  --fs-hue-amber-deep: #5c600b;
+  --fs-hue-amber-tint: #f8facb;
+  --fs-hue-amber-tint2: #edf19c;
+  --fs-hue-amber-text: #52550a;
+  --fs-hue-pink-soft: #bff0d3;
+  --fs-hue-pink-main: #369c6d;
+  --fs-hue-pink-deep: #1c6746;
+  --fs-hue-pink-tint: #dff8e9;
+  --fs-hue-pink-tint2: #c2f0d5;
+  --fs-hue-pink-text: #195f40;
+  --fs-hue-teal-soft: #9dd4c2;
+  --fs-hue-teal-main: #388673;
+  --fs-hue-teal-deep: #1b584a;
+  --fs-hue-teal-tint: #dbf1ea;
+  --fs-hue-teal-tint2: #bfe5d9;
+  --fs-hue-teal-text: #195345;
+  --fs-hue-sky-soft: #c7dbbf;
+  --fs-hue-sky-main: #6d9062;
+  --fs-hue-sky-deep: #425f39;
+  --fs-hue-sky-tint: #ebf2e7;
+  --fs-hue-sky-tint2: #d8e6d1;
+  --fs-hue-sky-text: #3a5632;
+  --fs-hue-ink-soft: #a7b3a1;
+  --fs-hue-ink-main: #3a4437;
+  --fs-hue-ink-deep: #10160e;
+  --fs-hue-ink-tint: #edf0eb;
+  --fs-hue-ink-tint2: #dce2d9;
+  --fs-hue-ink-text: #2a3327;
 
   /* Elevation */
-  --fs-shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.05);
-  --fs-shadow-sm: 0 1px 2px rgba(31, 45, 92, 0.05), 0 4px 16px -6px rgba(31, 45, 92, 0.1);
-  --fs-shadow-md: 0 6px 16px -4px rgba(16, 24, 40, 0.1), 0 2px 4px -2px rgba(16, 24, 40, 0.05);
-  --fs-shadow-lg: 0 16px 40px -8px rgba(16, 24, 40, 0.16), 0 4px 12px -4px rgba(16, 24, 40, 0.06);
-  --fs-shadow-paper: 0 0 0 1px rgba(16, 24, 40, 0.06), 0 1px 2px rgba(16, 24, 40, 0.06),
-    0 6px 14px -6px rgba(16, 24, 40, 0.16);
-  --fs-shadow-brand: 0 8px 20px -6px rgba(46, 91, 255, 0.45);
+  --fs-shadow-xs: 0 1px 1px rgba(18, 26, 16, 0.04);
+  --fs-shadow-sm: 0 1px 2px rgba(18, 26, 16, 0.05);
+  --fs-shadow-md: 0 6px 16px -6px rgba(12, 18, 10, 0.22);
+  --fs-shadow-lg: 0 16px 40px -8px rgba(12, 18, 10, 0.34), 0 4px 12px -4px rgba(12, 18, 10, 0.14);
+  --fs-shadow-paper: 0 0 0 1px rgba(18, 26, 16, 0.06), 0 1px 2px rgba(18, 26, 16, 0.08), 0 6px 14px -6px rgba(18, 26, 16, 0.22);
+  --fs-shadow-brand: 0 6px 18px -8px rgba(12, 18, 10, 0.55);
   --fs-shadow-floating: var(--fs-shadow-lg); /* v1 name */
   --fs-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.16); /* top sheen on filled buttons */
 
@@ -133,10 +137,10 @@
   --fs-tracking-tight: -0.02em; /* display, large titles (Latin only) */
   --fs-tracking: -0.01em; /* titles, headlines (Latin only) */
 
-  --fs-text-display: 700 34px/41px var(--fs-font);
-  --fs-text-large-title: 700 28px/34px var(--fs-font);
-  --fs-text-title: 600 22px/28px var(--fs-font);
-  --fs-text-headline: 600 17px/24px var(--fs-font);
+  --fs-text-display: 400 34px/41px var(--fs-font);
+  --fs-text-large-title: 400 28px/34px var(--fs-font);
+  --fs-text-title: 500 22px/28px var(--fs-font);
+  --fs-text-headline: 500 17px/24px var(--fs-font);
   --fs-text-body: 400 16px/24px var(--fs-font);
   --fs-text-callout: 400 15px/22px var(--fs-font);
   --fs-text-secondary-size: 400 15px/22px var(--fs-font);
@@ -159,13 +163,13 @@
 
   /* Radius */
   --fs-radius-paper: 4px;
-  --fs-radius-xs: 6px;
-  --fs-radius-sm: 8px;
-  --fs-radius-control: 10px;
-  --fs-radius-md: 12px;
-  --fs-radius-lg: 16px;
-  --fs-radius-card: 20px;
-  --fs-radius-xl: 24px;
+  --fs-radius-xs: 7px;
+  --fs-radius-sm: 10px;
+  --fs-radius-control: 13px;
+  --fs-radius-md: 16px;
+  --fs-radius-lg: 20px;
+  --fs-radius-card: 24px;
+  --fs-radius-xl: 28px;
   --fs-radius-full: 9999px;
 
   /* Layout */
@@ -194,69 +198,69 @@
 /* Dark: tonal surfaces instead of shadows; paper stays white (§12.2). */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --fs-primary: #7d9bff;
-    --fs-primary-pressed: #9db3ff;
-    --fs-primary-strong: #7d9bff;
-    --fs-primary-subtle: #1a2547;
-    --fs-primary-subtle-strong: #22305c;
-    --fs-primary-text: #a9bcff;
-    --fs-on-primary: #0b1020;
-    --fs-bg: #0e0f13;
-    --fs-bg-secondary: #23262f;
-    --fs-surface: #181a20;
-    --fs-surface-hover: #1c1f24;
-    --fs-elevated: #20232b;
-    --fs-border: #282c35;
-    --fs-border-strong: #343944;
-    --fs-border-control: #6b7381;
-    --fs-text: #f2f4f7;
-    --fs-text-secondary: #b4bcc8;
-    --fs-text-tertiary: #929cac;
-    --fs-text-disabled: #5d6573;
-    --fs-overlay: rgba(0, 0, 0, 0.6);
-    --fs-inverse: #f2f4f7;
-    --fs-on-inverse: #101828;
-    --fs-success: #47cd89;
-    --fs-success-bg: #0f2a1d;
-    --fs-warning: #fdb022;
-    --fs-warning-bg: #2e2311;
-    --fs-danger: #f97066;
-    --fs-danger-bg: #34171a;
-    --fs-hue-cobalt-tint: #1b2645;
-    --fs-hue-cobalt-tint2: #24345f;
-    --fs-hue-cobalt-text: #a9bcff;
-    --fs-hue-violet-tint: #27204a;
-    --fs-hue-violet-tint2: #352b66;
-    --fs-hue-violet-text: #c4b5fd;
-    --fs-hue-emerald-tint: #122e24;
-    --fs-hue-emerald-tint2: #194234;
-    --fs-hue-emerald-text: #75e0a7;
-    --fs-hue-coral-tint: #3a1d1c;
-    --fs-hue-coral-tint2: #532724;
-    --fs-hue-coral-text: #fda29b;
-    --fs-hue-amber-tint: #362713;
-    --fs-hue-amber-tint2: #4c3717;
-    --fs-hue-amber-text: #fec84b;
-    --fs-hue-pink-tint: #381a2d;
-    --fs-hue-pink-tint2: #50233f;
-    --fs-hue-pink-text: #faa7e0;
-    --fs-hue-teal-tint: #112e2c;
-    --fs-hue-teal-tint2: #17423f;
-    --fs-hue-teal-text: #5fe9d0;
-    --fs-hue-sky-tint: #122c3f;
-    --fs-hue-sky-tint2: #184059;
-    --fs-hue-sky-text: #7cd4fd;
-    --fs-hue-ink-tint: #22262f;
-    --fs-hue-ink-tint2: #2d333f;
-    --fs-hue-ink-text: #cdd5df;
-    --fs-focus: #7d9bff;
-    --fs-focus-ring: 0 0 0 3px rgba(125, 155, 255, 0.35);
-    --fs-shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.05);
-    --fs-shadow-sm: 0 0 0 1px rgba(255, 255, 255, 0.06);
-    --fs-shadow-md: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 8px 20px rgba(0, 0, 0, 0.35);
-    --fs-shadow-lg: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 16px 40px rgba(0, 0, 0, 0.5);
+    --fs-primary: #b9f25a;
+    --fs-primary-pressed: #cff791;
+    --fs-primary-strong: #b9f25a;
+    --fs-primary-subtle: #2a3d19;
+    --fs-primary-subtle-strong: #37501f;
+    --fs-primary-text: #cff791;
+    --fs-on-primary: #10180c;
+    --fs-bg: #131d11;
+    --fs-bg-secondary: #304230;
+    --fs-surface: #243423;
+    --fs-surface-hover: #243322;
+    --fs-elevated: #2d3f2b;
+    --fs-border: #304030;
+    --fs-border-strong: #43553f;
+    --fs-border-control: #7c9274;
+    --fs-text: #f2f8ee;
+    --fs-text-secondary: #c0ceb9;
+    --fs-text-tertiary: #b4c4ad;
+    --fs-text-disabled: #66775f;
+    --fs-overlay: rgba(0, 0, 0, 0.62);
+    --fs-inverse: #f2f8ee;
+    --fs-on-inverse: #121a10;
+    --fs-success: #7fdd8e;
+    --fs-success-bg: #18351d;
+    --fs-warning: #ffc46b;
+    --fs-warning-bg: #3a2c12;
+    --fs-danger: #ff9f80;
+    --fs-danger-bg: #43200f;
+    --fs-hue-cobalt-tint: #26381a;
+    --fs-hue-cobalt-tint2: #34501f;
+    --fs-hue-cobalt-text: #cff791;
+    --fs-hue-violet-tint: #1b2f1f;
+    --fs-hue-violet-tint2: #264330;
+    --fs-hue-violet-text: #a9d6ae;
+    --fs-hue-emerald-tint: #193219;
+    --fs-hue-emerald-tint2: #234824;
+    --fs-hue-emerald-text: #98e49e;
+    --fs-hue-coral-tint: #332b19;
+    --fs-hue-coral-tint2: #483c22;
+    --fs-hue-coral-text: #ead6a3;
+    --fs-hue-amber-tint: #2f3112;
+    --fs-hue-amber-tint2: #434617;
+    --fs-hue-amber-text: #e6ec7c;
+    --fs-hue-pink-tint: #173125;
+    --fs-hue-pink-tint2: #204736;
+    --fs-hue-pink-text: #9ce8c1;
+    --fs-hue-teal-tint: #15302a;
+    --fs-hue-teal-tint2: #1e453c;
+    --fs-hue-teal-text: #94deca;
+    --fs-hue-sky-tint: #26331f;
+    --fs-hue-sky-tint2: #354a2d;
+    --fs-hue-sky-text: #c6dfbb;
+    --fs-hue-ink-tint: #252d22;
+    --fs-hue-ink-tint2: #323c2f;
+    --fs-hue-ink-text: #d5ded0;
+    --fs-focus: #b9f25a;
+    --fs-focus-ring: 0 0 0 3px rgba(185, 242, 90, 0.35);
+    --fs-shadow-xs: 0 0 0 1px rgba(222, 250, 205, 0.04);
+    --fs-shadow-sm: 0 0 0 1px rgba(222, 250, 205, 0.05);
+    --fs-shadow-md: 0 0 0 1px rgba(222, 250, 205, 0.08), 0 8px 20px rgba(0, 0, 0, 0.35);
+    --fs-shadow-lg: 0 0 0 1px rgba(222, 250, 205, 0.08), 0 16px 40px rgba(0, 0, 0, 0.5);
     --fs-shadow-paper: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 6px 16px rgba(0, 0, 0, 0.45);
-    --fs-shadow-brand: 0 8px 24px -6px rgba(125, 155, 255, 0.35);
+    --fs-shadow-brand: 0 6px 20px -8px rgba(185, 242, 90, 0.35);
     --fs-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.1);
     color-scheme: dark;
   }
@@ -265,69 +269,69 @@
 /* `.fs-dark`: a part of the page that is dark in both themes, such as an editor with a page in it. */
 .fs-dark,
 :root[data-theme="dark"] {
-  --fs-primary: #7d9bff;
-  --fs-primary-pressed: #9db3ff;
-  --fs-primary-strong: #7d9bff;
-  --fs-primary-subtle: #1a2547;
-  --fs-primary-subtle-strong: #22305c;
-  --fs-primary-text: #a9bcff;
-  --fs-on-primary: #0b1020;
-  --fs-bg: #0e0f13;
-  --fs-bg-secondary: #23262f;
-  --fs-surface: #181a20;
-  --fs-surface-hover: #1c1f24;
-  --fs-elevated: #20232b;
-  --fs-border: #282c35;
-  --fs-border-strong: #343944;
-  --fs-border-control: #6b7381;
-  --fs-text: #f2f4f7;
-  --fs-text-secondary: #b4bcc8;
-  --fs-text-tertiary: #929cac;
-  --fs-text-disabled: #5d6573;
-  --fs-overlay: rgba(0, 0, 0, 0.6);
-  --fs-inverse: #f2f4f7;
-  --fs-on-inverse: #101828;
-  --fs-success: #47cd89;
-  --fs-success-bg: #0f2a1d;
-  --fs-warning: #fdb022;
-  --fs-warning-bg: #2e2311;
-  --fs-danger: #f97066;
-  --fs-danger-bg: #34171a;
-  --fs-hue-cobalt-tint: #1b2645;
-  --fs-hue-cobalt-tint2: #24345f;
-  --fs-hue-cobalt-text: #a9bcff;
-  --fs-hue-violet-tint: #27204a;
-  --fs-hue-violet-tint2: #352b66;
-  --fs-hue-violet-text: #c4b5fd;
-  --fs-hue-emerald-tint: #122e24;
-  --fs-hue-emerald-tint2: #194234;
-  --fs-hue-emerald-text: #75e0a7;
-  --fs-hue-coral-tint: #3a1d1c;
-  --fs-hue-coral-tint2: #532724;
-  --fs-hue-coral-text: #fda29b;
-  --fs-hue-amber-tint: #362713;
-  --fs-hue-amber-tint2: #4c3717;
-  --fs-hue-amber-text: #fec84b;
-  --fs-hue-pink-tint: #381a2d;
-  --fs-hue-pink-tint2: #50233f;
-  --fs-hue-pink-text: #faa7e0;
-  --fs-hue-teal-tint: #112e2c;
-  --fs-hue-teal-tint2: #17423f;
-  --fs-hue-teal-text: #5fe9d0;
-  --fs-hue-sky-tint: #122c3f;
-  --fs-hue-sky-tint2: #184059;
-  --fs-hue-sky-text: #7cd4fd;
-  --fs-hue-ink-tint: #22262f;
-  --fs-hue-ink-tint2: #2d333f;
-  --fs-hue-ink-text: #cdd5df;
-  --fs-focus: #7d9bff;
-  --fs-focus-ring: 0 0 0 3px rgba(125, 155, 255, 0.35);
-  --fs-shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.05);
-  --fs-shadow-sm: 0 0 0 1px rgba(255, 255, 255, 0.06);
-  --fs-shadow-md: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 8px 20px rgba(0, 0, 0, 0.35);
-  --fs-shadow-lg: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 16px 40px rgba(0, 0, 0, 0.5);
+  --fs-primary: #b9f25a;
+  --fs-primary-pressed: #cff791;
+  --fs-primary-strong: #b9f25a;
+  --fs-primary-subtle: #2a3d19;
+  --fs-primary-subtle-strong: #37501f;
+  --fs-primary-text: #cff791;
+  --fs-on-primary: #10180c;
+  --fs-bg: #131d11;
+  --fs-bg-secondary: #304230;
+  --fs-surface: #243423;
+  --fs-surface-hover: #243322;
+  --fs-elevated: #2d3f2b;
+  --fs-border: #304030;
+  --fs-border-strong: #43553f;
+  --fs-border-control: #7c9274;
+  --fs-text: #f2f8ee;
+  --fs-text-secondary: #c0ceb9;
+  --fs-text-tertiary: #b4c4ad;
+  --fs-text-disabled: #66775f;
+  --fs-overlay: rgba(0, 0, 0, 0.62);
+  --fs-inverse: #f2f8ee;
+  --fs-on-inverse: #121a10;
+  --fs-success: #7fdd8e;
+  --fs-success-bg: #18351d;
+  --fs-warning: #ffc46b;
+  --fs-warning-bg: #3a2c12;
+  --fs-danger: #ff9f80;
+  --fs-danger-bg: #43200f;
+  --fs-hue-cobalt-tint: #26381a;
+  --fs-hue-cobalt-tint2: #34501f;
+  --fs-hue-cobalt-text: #cff791;
+  --fs-hue-violet-tint: #1b2f1f;
+  --fs-hue-violet-tint2: #264330;
+  --fs-hue-violet-text: #a9d6ae;
+  --fs-hue-emerald-tint: #193219;
+  --fs-hue-emerald-tint2: #234824;
+  --fs-hue-emerald-text: #98e49e;
+  --fs-hue-coral-tint: #332b19;
+  --fs-hue-coral-tint2: #483c22;
+  --fs-hue-coral-text: #ead6a3;
+  --fs-hue-amber-tint: #2f3112;
+  --fs-hue-amber-tint2: #434617;
+  --fs-hue-amber-text: #e6ec7c;
+  --fs-hue-pink-tint: #173125;
+  --fs-hue-pink-tint2: #204736;
+  --fs-hue-pink-text: #9ce8c1;
+  --fs-hue-teal-tint: #15302a;
+  --fs-hue-teal-tint2: #1e453c;
+  --fs-hue-teal-text: #94deca;
+  --fs-hue-sky-tint: #26331f;
+  --fs-hue-sky-tint2: #354a2d;
+  --fs-hue-sky-text: #c6dfbb;
+  --fs-hue-ink-tint: #252d22;
+  --fs-hue-ink-tint2: #323c2f;
+  --fs-hue-ink-text: #d5ded0;
+  --fs-focus: #b9f25a;
+  --fs-focus-ring: 0 0 0 3px rgba(185, 242, 90, 0.35);
+  --fs-shadow-xs: 0 0 0 1px rgba(222, 250, 205, 0.04);
+  --fs-shadow-sm: 0 0 0 1px rgba(222, 250, 205, 0.05);
+  --fs-shadow-md: 0 0 0 1px rgba(222, 250, 205, 0.08), 0 8px 20px rgba(0, 0, 0, 0.35);
+  --fs-shadow-lg: 0 0 0 1px rgba(222, 250, 205, 0.08), 0 16px 40px rgba(0, 0, 0, 0.5);
   --fs-shadow-paper: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 6px 16px rgba(0, 0, 0, 0.45);
-  --fs-shadow-brand: 0 8px 24px -6px rgba(125, 155, 255, 0.35);
+  --fs-shadow-brand: 0 6px 20px -8px rgba(185, 242, 90, 0.35);
   --fs-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.1);
   color-scheme: dark;
 }

@@ -1,4 +1,4 @@
-# Visual language: "Quiet Paper" v2
+# Visual language: "Green Room"
 
 This refines §12 of the product design (`docs/product/自由掃描-完整產品設計.md`). The tokens live in
 `packages/ui/src/tokens.ts` and `tokens.css`, the brand mark in `packages/ui/src/brand.ts` and `brand/*.svg`,
@@ -17,25 +17,31 @@ rectangles, and no brand anywhere.
 - The screens where people spend their time (camera, review, editor) were plain black with system headers and system dialogs.
 - Dark mode was an inverted light mode.
 
-v2 keeps the calm base and adds three things: **colour for things, pictures of the result, and screens that belong together.**
+v2 kept the calm base and added three things: **colour for things, pictures of the result, and screens that belong together.**
+
+**v2 was still cold.** Blue on grey-white is what every office app looks like. "Green Room" (2027-01) keeps the layouts, the words and the drawings
+of v2 and changes what they are made of: a green ground with a gradient (pale sage in light mode, deep forest in dark mode), white cards on it, lime with black words for what can be pressed,
+forest green for the few things that count, hatched lines where a bar is still empty, and large light titles.
 
 ## Principles
 
-1. **Paper is the hero.** The UI sits on a soft canvas (`bg`). Documents are white paper with a real paper shadow.
-   Thumbnails never turn dark in dark mode.
+1. **Paper is the hero.** The phone apps stand on a green ground, never on white, so white paper is the brightest thing on every screen.
+   Documents are white paper with a real paper shadow. Thumbnails never turn dark in dark mode.
 2. **Show the result.** A tool is introduced by a picture of what comes out: the exam without the pencil, the ID card on one A4 page,
    the table in Excel. A person who cannot read the label should still guess the tool.
-3. **One colour for actions, nine for things.** Cobalt `primary` marks what can be pressed: the one main action, selection, links, focus.
-   The nine **hues** give tools, folders and file kinds a face. A hue never means a state, and a button is never coloured by a hue.
-4. **Depth, not lines.** Hierarchy comes from surface plus elevation. Use borders only for hairline list separators,
-   form-control outlines (`border-control`) and dark-mode rings. Never combine a border and a shadow on the same box in light mode.
-5. **Calm type, generous space.** Use a few clear sizes and strong titles. The secondary text tone does most of the hierarchy work.
-6. **Our own frame, native behaviour.** Top bars, docks, sheets and dialogs are drawn by the app, so every screen has the same proportions.
+3. **Lime is for pressing, forest is for what counts.** `accent`, always with black on it, marks the one main action and a switch that is on.
+   In light mode the chosen one (`chosen`), the bars at the bottom and the block with the number that counts are forest green: few, dark and easy to find on a pale screen.
+   Orange (`badge`) is only for counters that want a look. The nine **hues** give tools, folders and file kinds a face; they are shades of a garden,
+   none of them red or orange, and they never mean a state.
+4. **Every ground has its ink.** What stands on the canvas, on a card and on a dark bar is the same role in another colour. A component never picks the ink itself (see Grounds).
+5. **Colour lifts, not shadow.** A white card on green needs no outline and next to no shadow. Real shadows are for what floats: sheets, toasts, the scan button.
+6. **Calm type, generous space.** Use a few clear sizes, large light titles, and the secondary tone for the hierarchy.
+7. **Our own frame, native behaviour.** Top bars, docks, sheets and dialogs are drawn by the app, so every screen has the same proportions.
    Gestures, haptics, back, text scaling, screen readers and the keyboard stay the platform's.
-7. **Dark is designed, not derived.** Every screen is checked in both modes before it ships. The camera and the editors are always dark.
-8. **Motion has a cause.** A sheet comes from the bottom because it returns there; a page flies into the counter because it was taken.
+8. **Dark is designed, not derived.** Every screen is checked in both modes before it ships. The camera and the editors are always dark.
+9. **Motion has a cause.** A sheet comes from the bottom because it returns there; a page flies into the counter because it was taken.
    With reduced motion, use fades only.
-9. **Finish matters.** Nothing truncates awkwardly, nothing overlaps, nothing leads nowhere. Copy is fully localised, and counts agree with lists.
+10. **Finish matters.** Nothing truncates awkwardly, nothing overlaps, nothing leads nowhere. Copy is fully localised, and counts agree with lists.
 
 ## Colour
 
@@ -43,38 +49,64 @@ Use semantic roles only (`semantic.light|dark.*` in TS, `--fs-*` in CSS). Never 
 
 | Role | Light | Dark | Use |
 |---|---|---|---|
-| `bg` | #F3F5FA | #0E0F13 | App canvas: window behind panels, sidebar, mobile screen background, document wells |
-| `bgSecondary` | #E8ECF4 | #23262F | Sunken: search fields, segmented tracks, thumbnail wells, skeletons, hover on canvas |
-| `surface` | #FFFFFF | #181A20 | Content panel, cards, list groups |
-| `elevated` | #FFFFFF | #20232B | Menus, popovers, dialogs, sheets |
-| `border` | #E3E7EF | #282C35 | Hairline separators |
-| `borderStrong` | #CDD4E0 | #343944 | Dividers that must read; secondary button outline |
-| `borderControl` | #838C9D | #6B7381 | Text-field, checkbox and radio outlines (3:1, WCAG 1.4.11) |
-| `text` | #101828 | #F2F4F7 | Primary text (17.8 : 1 / 16.1 : 1) |
-| `textSecondary` | #475467 | #B4BCC8 | Supporting text, inactive nav labels and icons |
-| `textTertiary` | #5F697E | #929CAC | Metadata, timestamps, placeholders (≥ 4.5 : 1 on every surface) |
-| `textDisabled` | #98A2B3 | #5D6573 | Disabled only; never meaningful text |
-| `primary` | #2E5BFF | #7D9BFF | Primary button fill, links, selection, active icon |
-| `primaryPressed` | #2148E0 | #9DB3FF | Hover/pressed fill |
-| `primarySubtle` | #EEF3FF | #1A2547 | Selected row, tonal button, info tint |
-| `primarySubtleStrong` | #DCE6FF | #22305C | Hover on selected row, tonal icon tile |
-| `primaryText` | #1E43D6 | #A9BCFF | Text and icons on `primarySubtle*` |
-| `onPrimary` | #FFFFFF | #0B1020 | Text on `primary` |
-| `success` / `successBg` | #067647 / #ECFDF3 | #47CD89 / #0F2A1D | Saved, synced, done |
-| `warning` / `warningBg` | #B54708 / #FFFAEB | #FDB022 / #2E2311 | Needs attention, expiring |
-| `danger` / `dangerBg` | #D1281C / #FEF3F2 | #F97066 / #34171A | Errors, destructive actions |
-| `overlay` | rgba(16,24,40,.45) | rgba(0,0,0,.6) | Modal scrim (web adds `backdrop-filter: blur(4px)`) |
+| `accent` / `onAccent` | #B2EE57 / #10180D | same | Filled buttons, switches. **Words on it are always `onAccent`**, never white |
+| `accentPressed` | #8FD63C | same | Pressed fill, the deep end of the brand gradient |
+| `chosen` / `onChosen` (apps) | #24401A / #EAFAD0 | #B2EE57 / #10180D | The chosen chip, part of a segmented control, day, tick |
+| `badge` / `onBadge` | #CC3D12 / #FFFEFC | same | Counters that want a look. Nothing else is this orange |
+| `inverse` / `onInverse` | #16260F / #FFF | #F2F8EE / #121A10 | Toasts, tooltips, the block with the number that counts |
+| `bg` | #DDE8D6 | #131D11 | The pale ground of the web apps. The phone apps paint `canvas` instead |
+| `bgSecondary` | #EAF1E6 | #304230 | Sunken inside a card: wells, tracks, quiet buttons, skeletons |
+| `surface` | #FFFFFF | #243423 | Cards, list groups, panels of tools |
+| `elevated` | #FFFFFF | #2D3F2B | Menus, popovers, dialogs, sheets |
+| `border` | #DFE7DA | #304030 | Hairline separators |
+| `borderStrong` | #C6D2BF | #43553F | Dividers that must read |
+| `borderControl` | #717D6B | #7C9274 | Outlines of fields, boxes and radios (3:1, WCAG 1.4.11) |
+| `text` | #121A10 | #F2F8EE | Primary text (17.8 : 1 on white) |
+| `textSecondary` | #3E4B39 | #C0CEB9 | Supporting text |
+| `textTertiary` | #53614D | #B4C4AD | Metadata, timestamps, placeholders (≥ 4.5 : 1 on every surface) |
+| `textDisabled` | #93A18B | #66775F | Disabled only; never meaningful text |
+| `primary` | #2F6112 | #B9F25A | **Words, glyphs and rings**: links, the glyph in use, the ring of the chosen one. Not a fill |
+| `primarySubtle` / `primaryText` | #E9FAD0 / #2B5912 | #2A3D19 / #CFF791 | The chosen row, a quiet button on a card, a hint |
+| `success` / `successBg` | #1D6929 / #E0F6DC | #7FDD8E / #18351D | Saved, synced, done |
+| `warning` / `warningBg` | #854706 / #FFF0D2 | #FFC46B / #3A2C12 | Needs attention, expiring |
+| `danger` / `dangerBg` | #B8330E / #FFE0D4 (salmon) | #FF9F80 / #43200F | Errors, destructive actions |
+| `overlay` | rgba(12,18,10,.55) | rgba(0,0,0,.62) | Modal scrim |
 | `paper` | #FFFFFF | #FFFFFF | Document paper, always white |
-| `inverse` / `onInverse` | #101828 / #FFF | #F2F4F7 / #101828 | Toasts, tooltips |
+
+### Grounds
+
+The phone apps have three grounds, and each has its own set of inks: `canvas`, `forest` and `semantic` in `tokens.ts`.
+
+| | Light mode | Dark mode |
+|---|---|---|
+| **Canvas** (`Canvas`), the screen | Gradient from a lime sage #DFEFCB (top) to sage #C3D9B3, flat from 70% of the height on, so that bars at the bottom stand on one colour | #0E160D → #1A2818 |
+| Inks on it | `text` #14200F, `textSecondary` #33422D, `textTertiary` #3F4F38, `primary` #28560E, `success` #14551E, `warning` #693702, `danger` #8F2608 | The inks of the dark table above |
+| Second-rank cards, chips, the squares of glyph buttons, the well behind a thumbnail (`quiet`, `tray`) | White at 46%: a step between the ground and a white card | White at 6%, thumbnails on `well` |
+| Search fields (`field`) | White | `well` |
+| Tracks and wells (`well`) | A darker green | A lighter green |
+| **Surface** (`Surface`), cards, sheets, fields | White or a pale tint, the inks of the table above | A lighter green, light inks |
+| **Forest** (`Surface on="forest"`), tab bar, docks, action bars, the storage block | #1E3318 with light inks: `text` #FBFEF8, `textSecondary` #DCE8D5, `primary` #C3F56E, `danger` #FFC0AB | #0D140C |
+
+It has to be seen that the light ground is green. Do not let it fade to an off-white: the white cards have no shadow and would be gone.
+
+How a screen uses them (`src/ui/ground.tsx`):
+
+- `Canvas` is the background of every screen that is not a camera or an editor. `Surface` is a `View` with a light background, `Press ground="surface"` a button with one.
+  They tell what is inside them which ground it stands on.
+- `Txt`, `Text`, `TextInput`, `ActivityIndicator`, `View` and `Icon` from `src/ui` translate the colour of a role to that ground (`inkOn`). So a screen takes `c` once, hands `c.textSecondary` to a line,
+  and the line is legible everywhere. This works because no colour means two roles: keep it so when a value changes.
+- A dark bar is `Surface on="forest"` with `c.bar`, and calls `useDarkBottom()`: Android's own buttons under it turn light. On every other light screen they are dark. The status bar is dark on the canvas and light on `DarkScreen`.
+- The tints of the hues are a step lighter on the canvas (`useHue` does that), or a tinted card would melt into it.
+- Marks that lie **on paper** (a frame, a ring, a highlighted word) use `LIGHT_THEME`: paper is white in dark mode too.
+- The web apps have only the surface inks, on `bg`, and use `primary` for filled buttons.
 
 Contrast rules:
 
-- Every text pair in the table meets WCAG 2.2 AA (≥ 4.5 : 1) on `bg`, `bgSecondary`, `surface` and `elevated`.
-  `packages/ui/test/contrast.test.ts` enforces this; add new pairs there.
-- **One exception:** `primary` text on `bgSecondary` is 4.4 : 1. Use `primaryText` for links or labels inside sunken fields.
-- White text on the gradient's light end (#5B7CFF) is only 3.6 : 1, so the gradient carries **icons and large text (≥ 24 px / 19 px bold)** only.
-  Buttons with normal-size labels use solid `primary`.
-- Status is never conveyed by colour alone. Pills carry an icon or a text label.
+- Every pair of words and ground reaches 4.5 : 1 (WCAG 2.2 AA), large words and glyphs 3 : 1: the surface inks on `bg`, `bgSecondary`, `surface`, `elevated` and the tints, the canvas inks on both
+  ends of the gradient, on `quiet` and `well`, the forest inks on the bar. `chosen` stands out from ground and card by 3 : 1. `packages/ui/test/contrast.test.ts` enforces this; add new pairs there.
+- **Never white on lime or on a medium green.** White on #B2EE57 has 1.4 : 1. On the accent and the brand gradient the ink is `onAccent` (≥ 10 : 1); white stands only on `main` → `deep` of a hue, and only as a glyph.
+- **Never lime words, thin lines or dots on a light ground.** There a link, a tab's underline, a bullet and a ring are `primary`, a deep green. Lime is a large fill with black on it, or a mark on the forest.
+- Status is never conveyed by colour alone. Success is a tick, an error a cross or an exclamation mark, both with a word: for some eyes the green and the orange are one colour.
 
 ### Hues
 
@@ -82,31 +114,39 @@ A hue belongs to a *thing*: a tool, a folder, a kind of file, a reminder. Each h
 (`hue.<name>` in TS, `--fs-hue-<name>-*` in CSS, `data-hue="<name>"` maps one to `--hue-*`):
 `tint` → `tint2` is the card behind a picture, `text` is readable on both, and `soft` → `main` → `deep` is the gradient of an icon.
 
-| Hue | Main | Examples |
-|---|---|---|
-| `cobalt` | #3D68FF | Scan, Word, edit text, codes, guide |
-| `teal` | #0FA396 | ID cards, copies, wallet, forms, flattening |
-| `emerald` | #12A671 | Excel, receipts, signatures, evidence, compression |
-| `sky` | #1295E0 | Whiteboard, customs, translation, ID photos, sending to a computer |
-| `violet` | #7A5AF8 | AI, solving, text, formulas, handwriting pad |
-| `pink` | #E63B9B | Erasing, removing handwriting, collage |
-| `coral` | #F6523F | PDF, slides, exams, invoices, grading |
-| `amber` | #F79A0B | Books, mistakes book, encryption, photo HD |
-| `ink` | #667085 | Redaction, print, trash, everything neutral |
+**The names are older than the colours.** They are ids in the apps and in people's data (the colour of a folder), so they stayed:
+
+| Name | Is now | Main | Examples |
+|---|---|---|---|
+| `cobalt` | lime | #5E9F22 | Scan, Word, edit text, codes, guide |
+| `teal` | eucalyptus | #388673 | ID cards, copies, wallet, forms, flattening |
+| `emerald` | leaf | #3C9543 | Excel, receipts, signatures, evidence, compression |
+| `sky` | sage | #6D9062 | Whiteboard, customs, translation, ID photos, sending to a computer |
+| `violet` | pine | #3F7049 | AI, solving, text, formulas, handwriting pad |
+| `pink` | mint | #369C6D | Erasing, removing handwriting, collage |
+| `coral` | sand | #A0803F | PDF, slides, exams, invoices, grading |
+| `amber` | citron | #8C9117 | Books, mistakes book, encryption, photo HD |
+| `ink` | black | #3A4437 | Redaction, print, trash, everything neutral |
 
 The full list is `hue` in the app's `src/lib/tools.ts`: one tool has the same hue wherever it appears.
 
-- A group of cards uses hues side by side; one card uses one hue. Neighbours never share one.
-- Red as a warning is `danger`, never `coral`.
-- White glyphs sit on the gradient `main` → `deep` and always have their name next to them (amber alone reaches only 2.2 : 1).
+- A group of cards uses hues side by side; one card uses one hue. Neighbours never share one. The hues are closer to each other than they used to be, so a thing is known by its
+  picture and its name, never by its hue alone.
+- None of them is red or orange: that is `danger` and `badge`.
+- White glyphs (`onHue`) sit on the gradient `main` → `deep`, at least 3 : 1, and have their name next to them.
+- A mark that has nothing but its colour (a folder glyph in a row, a bar, a dot) is `glyph` from `useHue`: `main` on a white card, `soft` on a dark one.
 - `packages/ui/test/contrast.test.ts` checks `text` on both tints in both modes, and that `tokens.css` mirrors `tokens.ts`.
 
 The brand scale (`brand.50…900`) and neutral scale (`ink.0…900`) exist for illustrations and charts. Components use roles and hues.
 
-**Gradient:** `linear-gradient(135deg, #5B7CFF 0%, #2E5BFF 55%, #2148E0 100%)` (`--fs-gradient-brand`,
-`gradient.brand`). Pair it with a top sheen (`--fs-highlight`) on filled hero buttons and with `shadow.brand` beneath.
-On a hero card the light end sits at the top right (`--fs-veil`); buttons and bars on it are `--fs-shade`. White text of normal size stays on the
-600–700 part: on the 400 end it has only 3.6 : 1.
+**Gradient:** `linear-gradient(150deg, #DDFCAA 0%, #B2EE57 48%, #8FD63C 100%)` (`--fs-gradient-brand`, `gradient.brand`), with a top sheen (`--fs-highlight`) on filled hero buttons.
+Words and glyphs on it are black at every size. For the scan button, the brand mark, the one hero button of a screen, and the two banners (storage on 我, AI in the toolbox).
+
+### Hatch and bars
+
+- **What is not there yet is hatched.** The empty part of a progress bar is a row of slanted lines (`hatch`, `Hatch` in `src/ui/hatch.tsx`), the done part a solid pill (`fx.done`: a deep green on light grounds, lime on dark ones). The two differ in shape, so the
+  bar reads without its colour.
+- **Bars of a chart** are firm at the top and fade to nothing at the foot (`fx.bar`; `fx.barNow` in `warning` for the one that waits for the user). Each has its number above it. The area under a curve fades the same way.
 
 ## Pictures
 
@@ -114,7 +154,7 @@ Everything is drawn in code: SVG in `packages/ui/art/src/{icons,scenes}.mjs`, re
 `node packages/ui/art/build.mjs`. No stock art, no photos of people, no emoji. Two families:
 
 - **Icons** (68, `icons/<id>.webp`, 48 dp): one per tool. A rounded coloured body with a gradient, one white or paper-coloured detail,
-  light from the top left, a soft shadow below. They stand on `surface` without a tile. Use them from 26 to 48 dp.
+  light from the top left, a soft shadow below. They are green, sand and black. They stand on `surface` without a tile. Use them from 26 to 48 dp.
 - **Scenes** (59, `scenes/<id>.webp`): the result of a tool, on the hue's tint. Paper is white with grey text lines, one element carries the hue,
   one small badge tells the action (check, arrow, sparkle). Kinds: `wide` and `third` for toolbox cards, `tall` for guide cards,
   `hero` and `ai` for banners, `desk` and the two states of a page for the welcome demo and the web app's home, and four **messages**: `delivered` (sent), `link_expired`, `link_missing` and `offline`.
@@ -129,19 +169,19 @@ Rules for drawing:
 
 ## Elevation
 
-Elevation is layered: canvas, then surface, then elevated. In light mode it comes from shadows; in dark mode from lighter
-surfaces plus a 1 px white ring.
+Elevation is layered: canvas, then quiet, then surface, then elevated. In light mode each is a step lighter than the one below, and that is what lifts a card; in dark mode a lighter green plus a faint ring does.
 
 | Token | Light | Use |
 |---|---|---|
-| `xs` | 1 px soft | Active nav pill, segmented thumb, secondary button |
-| `sm` | 2-layer soft, slightly blue | Cards, content panel, list groups |
-| `md` | soft lift | Hovered card, floating toolbar |
+| `xs` | 1 px, hardly there | Secondary button (web), segmented thumb (web) |
+| `sm` | 1 px soft | Cards, list groups |
+| `md` | soft lift | Floating toolbar, hovered card |
 | `lg` | ambient + key | Menus, popovers, dialogs, toasts, command palette |
 | `paper` | hairline ring + contact + ambient | Every document/page thumbnail and page in the viewer |
-| `brand` | cobalt glow | Scan button and the one hero CTA per screen, never on lists |
+| `brand` | neutral, close | Scan button and the one hero CTA per screen, never on lists. In dark mode a faint lime glow |
+| `fx.rise` (app) | upward, soft | Panels that stand at the bottom and cover what goes on behind them |
 
-In dark mode, every level is a 1 px white ring (5–8%) on a lighter tonal surface; `md`, `lg` and `paper` add a dark ambient shadow.
+In dark mode every level is a 1 px ring (4–8%) on a lighter surface; `md`, `lg` and `paper` add a dark ambient shadow.
 React Native (new architecture) accepts the same CSS strings via the `boxShadow` style prop.
 
 ## Type
@@ -152,10 +192,10 @@ Microsoft JhengHei before SC / YaHei.
 
 | Role | Size / line (CJK line) | Weight | Use |
 |---|---|---|---|
-| `display` | 34 / 41 (44) | 700 | Welcome hero, onboarding |
-| `largeTitle` | 28 / 34 (38) | 700 | Mobile large titles; web page title on wide screens |
-| `title` | 22 / 28 (32) | 600 | Web page titles, dialog hero, section heroes |
-| `headline` | 17 / 24 (26) | 600 | Card titles, dialog titles, list-group headers on web |
+| `display` | 34 / 41 (44) | 400 | Welcome hero, onboarding |
+| `largeTitle` | 28 / 34 (38) | 400 | Mobile large titles; web page title on wide screens |
+| `title` | 22 / 28 (32) | 500 | Web page titles, dialog hero, section heroes |
+| `headline` | 17 / 24 (26) | 500 | Card titles, dialog titles, list-group headers on web |
 | `body` | 17 mobile · 16 web / 24 (26–27) | 400 | Running text |
 | `callout` | 16 / 22 (24) | 400 | Dense body, form fields on web |
 | `secondary` | 15 / 21 (23) | 400 | Row titles (500), descriptions |
@@ -166,6 +206,7 @@ Microsoft JhengHei before SC / YaHei.
 
 Type rules:
 
+- **Large and light.** Size makes a title, not weight. A number that is the point of a card (a total, the storage used) is light too, at 34 and more. Nothing under 17 is lighter than 400.
 - Negative tracking (`tracking`, em) applies to **Latin** headings only. CJK stays at 0; `tokens.css` resets it under `:lang(zh|ja|ko)`.
 - Use tabular numerals (`font-variant-numeric: tabular-nums`) for counts, sizes, dates in tables and timers.
 - Section labels are sentence case (CJK has no case). No ALL CAPS except for kbd glyphs.
@@ -173,10 +214,10 @@ Type rules:
 
 ## Shape and space
 
-- **Radii.** `paper` 4 for document thumbnails and pages; `xs` 6 for badges and kbd; `sm` 8 for nav and menu items;
-  `control` 10 for web buttons, inputs and segmented controls; `md` 12 for mobile buttons, cards, menus and toasts;
-  `lg` 16 for web cards, the content panel and dialogs; `card` 20 for mobile cards and the toolbox;
-  `xl` 24 for mobile sheets, docks and hero art. A picture inside a card uses the card's radius minus the gap.
+- **Radii.** `paper` 4 for document thumbnails and pages; `xs` 7 for counters and kbd; `sm` 10 for nav and menu items;
+  `control` 13 for web buttons and inputs and for the glyph buttons of the app; `md` 16 for tiles and fields inside a card, menus and toasts;
+  `lg` 20 for web cards, the content panel and dialogs; `card` 24 for mobile cards and the toolbox;
+  `xl` 28 for mobile sheets, docks and hero art; `full` for buttons with words, chips and labels. A picture inside a card uses the card's radius minus the gap.
 - **Spacing.** Spacing is 4-based (`space` / `--fs-space-*`). Gaps inside a card are 12–16; between cards 16–24;
   between page sections 32–48. Page margins are 16 (phone), 20 (large phone), 24 (tablet), and 32 (web content panel).
 - **Touch targets.** Touch targets are ≥ 44 pt on iOS, ≥ 48 dp on Android, and ≥ 32 px on web pointer UIs. The visual size may be smaller; extend the hit area.
@@ -188,29 +229,30 @@ Type rules:
 
 - **Mark.** The mark is a scan frame whose top-right corner opens into an outward line: files are free to leave.
   The path lives in `brandMark.path` (`packages/ui/src/brand.ts`), and the sources are `brand/mark.svg`, `brand/logo-tile.svg` and `brand/app-icon.svg`.
-- **Tile.** The tile is a gradient rounded square (radius 22.5%) with the white mark at 65% scale, stroke 2.3.
+- **Tile.** The tile is a gradient rounded square (radius 22.5%) in lime with the black mark (#10180D) at 65% scale, stroke 2.3.
   It is used for the web sidebar lockup (28 px), favicon, welcome hero, mobile onboarding and splash.
 - **Lockup.** The lockup is the tile plus the wordmark (「自由掃描」 or "Freedomscan", `headline` 600, `text` colour), with an 10 px gap.
-- **App icon.** The iOS and generic icon is a full-bleed gradient with the white mark (`assets/icon.png`). The Android adaptive icon uses a gradient background,
-  a white foreground and a monochrome layer for themed icons. The splash uses the tile on `bg`.
-- **Clear space.** Clear space around the mark is ≥ 25% of the tile size. Do not recolour the mark, except white, `text` or `primary`.
+- **App icon.** The iOS and generic icon is a full-bleed gradient with the black mark (`assets/icon.png`). The Android adaptive icon uses a gradient background,
+  a black foreground and a monochrome layer for themed icons. The splash uses the tile on the canvas.
+- **Clear space.** Clear space around the mark is ≥ 25% of the tile size. Do not recolour the mark, except `onAccent`, white, `text` or `primary`.
 
 ## Components (shared spec)
 
 ### Buttons
 
-| Kind | Fill | Text | Elevation | Hover / pressed |
+| Kind | On a card | On the canvas | Words | Elevation |
 |---|---|---|---|---|
-| primary | `primary` + `--fs-highlight` | `onPrimary` | `xs` | `primaryPressed`; press scale .97 |
-| hero (scan, one per screen max) | gradient + highlight | white | `brand` | brightness 1.05, lift −1 px |
-| secondary | `surface` | `text` | `xs` + 1 px `borderStrong` ring | `surface-hover` |
-| tonal | `primarySubtle` | `primaryText` | none | `primarySubtleStrong` |
-| ghost | transparent | `textSecondary` | none | `bgSecondary` (8% ink) |
-| danger | `danger` + highlight | `onPrimary` | `xs` | darker |
-| danger, quiet | `surface` | `danger` | `xs` + 1 px `borderStrong` ring | `dangerBg` |
+| primary | `accent` | `accent` | `onAccent` | none |
+| hero (one per screen at most) | brand gradient + highlight | the same | `onAccent` | `brand` |
+| secondary | `bgSecondary` | `surface` | `text` of the card | none |
+| tonal | `primarySubtle` | `quiet` | `primaryText`; on the canvas `text` | none |
+| ghost | transparent | transparent | `textSecondary` | none |
+| danger | `danger` | `danger` of the card | `onPrimary` | none |
+| danger, quiet | transparent | transparent | `danger` | none |
 
+- **Shape.** A button with words is a pill. A button with a glyph only is a rounded square (`control`) on `quiet`, on a card on `bgSecondary`.
 - **Heights.** Web buttons are 40 (default) or 32 (small); icon-only buttons are 32 or 36 square with an `aria-label`. Mobile buttons are 50.
-  Labels are `subhead` 500 on web and `headline` 600 on mobile.
+  Labels are `subhead` 500 on web and `headline` 500 on mobile.
 - **Deleting and ending.** On a page the quiet one opens the question, so that it is never the loudest thing there. The filled one stands in the question and says what it does.
 - **Disabled.** Use 40% opacity and no shadow.
 - **Loading.** Show a spinner in place of the leading icon, keep the width fixed, and set `aria-busy`.
@@ -218,17 +260,19 @@ Type rules:
 ### Inputs
 
 - **Shape.** Web inputs are 40 tall with `control` radius, a `surface` fill, a 1 px `borderControl` outline and a focus ring `--fs-focus-ring` plus border `primary`.
-- **Search.** Search fields are a **sunken pill**: `bgSecondary` fill, no border, radius full, 36–40 tall, a leading search icon, and a trailing `⌘K` kbd chip on web.
+- **In the app** a field is white with radius `md`, on the canvas as on a card, so the keyboard always writes dark on light; an error has a `danger` outline, a glyph and a sentence.
+- **Search.** Search fields are a **sunken pill**: `well` in the app, `bgSecondary` on the web, no border, radius full, 36–40 tall, a leading search icon, and a trailing `⌘K` kbd chip on web.
 - **Labels.** Labels sit above the field (`subhead`, `text`). Helper and error text sits below (`footnote`; errors in `danger` with an icon).
-- **Switch (web).** 40 × 24. Off is a ring with a small grey thumb, on is a `primary` track with a full one: place and size say it without the colour, so no word stands beside it.
+- **Switch (web).** 40 × 24. Off is a ring with a small grey thumb, on is an `accent` track with a full black one and, in the app, a tick in it: place and size say it without the colour, so no word stands beside it.
 - **One of several (web).** Rows as wide as the group, at least 44 high, hairlines between them, a `primary` tick at the end of the chosen one and its name in 600.
   What has a look is shown instead of named: the three appearances are small pictures of the app in their own colours.
 
 ### Cards and groups
 
-- **Card.** A card is a `surface` with `lg` radius and `sm` shadow, padded 16–20. In dark mode it is a `surface` with an `md` ring. No border in light mode.
+- **Card.** A card is a `surface` with `lg` radius (app: `card`) and next to no shadow, padded 16–20. What comes second is a `quiet` card, half way between the ground and white. No border in light mode.
 - **List group.** A list group (settings, mobile lists) is a single card containing rows separated by hairlines (`border`, inset to the text start).
   The group title sits above it in `footnote` or `label` `textTertiary`.
+  Rows that are views of their own overlap by `SEAM`, or the green shines through between them.
 
 ### Document thumbnail (the signature element)
 
@@ -238,7 +282,7 @@ Type rules:
   A blank white rectangle is never acceptable.
 - **Multi-page.** Multi-page documents show a second sheet peeking behind, offset 4/4 with `paper` shadow at 60%, plus a page-count badge (`label`, inverse pill).
 - **Hover (web).** The well darkens one step, the paper lifts 2 px (`md`), and quick actions fade in (top-right, 28 px ghost icon buttons on a white pill).
-- **Selected.** A 2 px `primary` ring on the well, plus a filled check badge at the top-left.
+- **Selected.** A 2 px `primary` ring on the well, plus a `chosen` badge with a tick.
 
 ### Grid card (web documents)
 
@@ -287,22 +331,22 @@ Type rules:
 
 The app draws its own bars and overlays (`src/ui` in the mobile repositories), so all screens share one set of proportions.
 
-- **Top bar (`NavBar`).** The same on every screen that is not a tab; the system's header is used nowhere. `bg`, 58 high (iOS 46), back arrow in a 44 target, the title as `headline` on the left with an optional `label` line under it
+- **Top bar (`NavBar`).** The same on every screen that is not a tab; the system's header is used nowhere. It stands on the canvas without a ground of its own, 58 high (iOS 46), the back arrow in a translucent rounded square with a 44 target, the title as `headline` on the left with an optional `label` line under it
   ("2026-12-22 · 3 頁 · 2.2MB"). The line also reports work in progress ("正在寫入 PDF"). Actions are 1–3 glyphs on the right; more go into a sheet.
-- **Dock (`Dock`).** The bottom bar of document screens: `surface`, top corners `xl`, soft upward shadow, 64 high plus the safe area,
-  3–5 actions as glyph over `caption`. At most one is the **hero**: a 48 gradient circle for what people come for (share).
+- **Dock (`Dock`).** The bottom bar of document screens: forest green with light glyphs, top corners `xl`, 64 high plus the safe area,
+  3–5 actions as glyph over `caption`. At most one is the **hero**: a 48 gradient circle with a black glyph for what people come for (share).
   A row of suggestion pills may stand above the actions, chosen by the document's type.
-- **Tab bar.** Four tabs plus the scan button (see Mobile screens). A `danger` dot on 我 when the backup failed or two versions wait for a decision, not when the phone is merely offline.
+- **Tab bar.** Forest green in both modes. Four tabs plus the scan button (see Mobile screens). The tab in use is a filled glyph in `primary` on a pill, its name in `text`: shape says it, too. A `badge` dot on 我 when the backup failed or two versions wait for a decision, not when the phone is merely offline.
   A screen reader hears the reason with the name of the tab.
-- **Sheet (`Sheet`).** `elevated`, top corners `xl`, grabber, title left and close right; drag down, tap outside or back closes it.
+- **Sheet (`Sheet`).** `elevated`, top corners `xl`; one that holds cards of its own stands on the canvas green instead. A grabber, title left and close right; drag down, tap outside or back closes it.
   Choices, menus and small forms open here. A sheet never opens on top of another one: the first closes.
 - **Question (`ask`).** iOS shows its own alert. Android shows a card (radius 26, title 20, `callout` text) with the answers side by side when they are short,
   the safe answer on the left. The button names the action ("放棄", "移到回收桶"), never "OK".
-- **Toast.** `inverse` pill above the dock or tab bar. It stays as long as it takes to read, 4 to 10 s: a second to notice it, 0.2 s for a Chinese character, 0.055 s for a letter,
+- **Toast.** `inverse` block above the dock or tab bar: forest green in light mode, nearly white in dark mode. It stays as long as it takes to read, 4 to 10 s: a second to notice it, 0.2 s for a Chinese character, 0.055 s for a letter,
   two more with a button (`toast-time.ts`). A touch removes it. At most one action (`復原`). A proposal ("以後…都自動放這裡？") has two answers and stays 16 s.
 - **Work that takes time.** Under 300 ms: nothing. Up to 2 s: the button shows a spinner. Longer: `BusyOverlay` with the tool's scene, what is happening in words,
   a real progress bar and a cancel button.
-- **Dark tools (`dark.tsx`).** Black canvas, controls `rgba(255,255,255,.11)`, inactive text at 68%, the active tool in the dark `primary`.
+- **Dark tools (`dark.tsx`).** Black canvas, controls `rgba(255,255,255,.11)`, inactive text at 68%, the active tool in `accent`. Panels are `camera.panel`, what floats over the picture `camera.chip`.
   Order from the bottom: main bar, tool panel, options of the tool; the page keeps the rest of the screen.
 - **Rows of documents.** The name over two lines, never with a single character left alone on the second; what still needs a look is one word with a dot in the line below;
   one "more" button, no second one beside it.
@@ -347,6 +391,7 @@ Old and new words stand in a correction, a comparison, a rewritten sentence, a r
 
 - **Track.** `bgSecondary`, `control` radius, 2 padding.
 - **Thumb.** `surface`, `xs` shadow, `sm` radius. Animate it with `transform`.
+- **In the app** the track is a pill and the thumb `chosen`. A chip that is on is filled with `chosen`, too, and has a tick.
 
 ### Empty states and illustration
 
@@ -428,9 +473,9 @@ The person may be in a hurry, on an old phone, inside WeChat. Each page says who
 
 ## Mobile screens
 
-- **Background.** `bg` with a faint brand glow behind the top of the four tabs. Groups are `surface` cards with `card` radius (20) and `sm` shadow.
-- **Tab bar.** `surface` with rounded top corners. Four tabs (首頁, 文件, 工具箱, 我) plus the raised **scan button**: a 64 gradient circle with the scan glyph, `brand` shadow
-  and a `bg` ring. A long press on it opens the capture modes.
+- **Background.** The canvas (see Grounds). Groups are `surface` cards with `card` radius (24).
+- **Tab bar.** Four tabs (首頁, 文件, 工具箱, 我) on the dark bar plus the raised **scan button**: a 64 gradient circle with the black scan glyph
+  and a ring in the colour of the bar. A long press on it opens the capture modes.
 - **Home.** Brand row with the AI entry; the search field with the code scanner at its end; one card with eight tools (the person can choose which);
   one row of slim notices, only when there is something: a scan or an edit that is not finished, papers to look at, what runs out within a month, news of the person's own server;
   then recent documents as rows. Nothing asks for an account, a rating or money.
@@ -440,10 +485,10 @@ The person may be in a hurry, on an old phone, inside WeChat. Each page says who
 - **AI.** Four tabs (通用, 學習, 編輯, 美化); each row is icon, name, one line that says what comes back. A tool that works without a network carries the pill 離線可用.
 - **Me.** The storage card on the brand gradient says first *where the files are* and how much room they take. Then four shortcuts (證件夾, 錯題本, 提醒, 回收桶) and grouped settings
   with coloured glyph tiles and a second line that tells what is inside.
-- **Document.** Pages as paper on `bg`, page counter as a dark pill, suggestions by type, and the dock with share as hero.
+- **Document.** Pages as paper on the canvas, page counter as a dark pill, suggestions by type, and the dock with share as hero.
   Tap a page for the full-screen viewer; hold it for the page manager.
 - **Page manager.** Two-column grid, tick to select, hold to drag, the dock acts on the selection.
-- **Camera.** Black. Flash, look, quality, grid and help on top; the live outline in `frameLocked` with its hint as a pill ("拿近一點", "別動，正在拍"); the mode dial with the selected mode in the middle;
+- **Camera.** Black. Flash, look, quality, grid and help on top; the live outline in `frameLocked` (lime) with its hint as a pill ("拿近一點", "別動，正在拍"); the mode dial with the selected mode in the middle;
   shutter 72 between import and the page counter. Taken pages fly into the counter.
 - **Review.** The page on black, a strip of **looks rendered from this very page**, chips for what was found (glare, a cut corner) and what the mode can do
   (remove handwriting, blank paper, 1 : 1 copy), then crop, rotate, adjust, sort, retake and the one filled button "儲存". It says where the file goes before it goes there.
@@ -451,7 +496,7 @@ The person may be in a hurry, on an old phone, inside WeChat. Each page says who
 - **Onboarding.** The welcome *shows* the product: a live demo finds a page on a desk, straightens and cleans it. Then four picture cards for the use, the place for the files
   with nothing chosen beforehand, the camera with its reason, and the first scan. Every step can be skipped; nothing is asked twice.
 - **Icons and splash.** `assets/icon.png`, `assets/splash-icon.png`, and on Android the two layers `assets/adaptive-*.png`; the front one is also the themed icon.
-  Android's notifications wear the outline of the sign (`modules/fs-remind`).
+  Android's notifications wear the outline of the sign (`modules/fs-remind`). The home screen widget has the same colours (`modules/fs-entry`): a lime tile with black words, the others on pale or dark green.
 
 ## Motion
 
@@ -464,20 +509,28 @@ The person may be in a hurry, on an old phone, inside WeChat. Each page says who
 
 ## Dark mode
 
-- **Surfaces.** Surfaces get lighter as they rise: canvas #0E0F13, then surface #181A20, then elevated #20232B. There are no big black shadows on cards.
-- **Primary.** Primary lightens to #7D9BFF with dark text (`onPrimary` #0B1020).
+- **Surfaces.** Surfaces get lighter as they rise: canvas #0E160D → #1A2818, then surface #243423, then elevated #2D3F2B. All of them are green, none is grey: with the lime
+  buttons that is what makes it the same app. There are no big black shadows on cards.
+- **Accent.** Lime and black words stay exactly as they are. `primary` becomes lime itself (#B9F25A), because on a dark card it may be a word.
 - **Paper.** Paper stays white. Dim it slightly with `filter: brightness(.92)` on thumbnails only, never in the viewer.
-- **Gradient.** The gradient is unchanged; the brand shadow becomes a softer glow.
+- **Gradient.** The gradient is unchanged; the brand shadow becomes a faint glow.
+- **Toasts** turn nearly white, so they stand out on the dark as the forest green ones do on the light.
+- **The chosen one** is lime in the dark, where a forest green would be gone.
 - **Hues.** Tints turn into deep tones of the same hue (`hue.<name>.dark`), pictures stay as they are. Icons keep their colours.
 - **Status bar.** Light content on the dark screens (camera, review, editors) even when the app is in light mode, and back when they close.
 
 ## Don't
 
 - Use raw hex or ad-hoc shadows in components (use roles and tokens).
+- Put white words on lime or on a medium green, or lime words on white.
+- Put a light background on a dark bar without `Surface`: what is in it would be written in light ink.
+- Use more than one forest block on a screen besides the bar. Two are decoration, one is an emphasis.
+- Use orange for anything but counters, warnings and errors.
 - Put a border and a shadow on the same light-mode card.
-- Show more than one filled primary button per view, or put the gradient on text-heavy or small buttons.
+- Show more than one filled primary button per view, or put the gradient on small buttons.
 - Use emoji as icons, mix icon sets, or mix filled and outline icons at one level.
-- Use tinted full-width section backgrounds or coloured sidebars. Tints belong to cards.
+- Use tinted full-width section backgrounds or coloured sidebars. The ground is one gradient, tints belong to cards.
+- Recolour what belongs to a document: pages, thumbnails, exports, stamps, signatures, pens and the designs of cards and résumés have their own colours.
 - Put a hue on a button, or use a hue to say that something is wrong or done.
 - Introduce a tool with a sentence where a picture of the result fits.
 - Announce features that do not exist ("即將推出"), or show an entry that leads nowhere.

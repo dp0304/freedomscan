@@ -7,7 +7,7 @@
   height: 40px;
   border-radius: 50%;
   background: linear-gradient(135deg, var(--hue-soft), var(--hue-main) 55%, var(--hue-deep));
-  color: var(--fs-on-gradient);
+  color: #ffffff; /* on the deep tones of a hue; --fs-on-gradient is black, for the lime */
   font: var(--fs-text-title);
   font-size: 19px;
 }

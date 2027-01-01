@@ -351,7 +351,7 @@ img {
   overflow: hidden;
   border-radius: var(--fs-radius-xl);
   background: radial-gradient(120% 150% at 100% 0%, var(--fs-veil), rgba(255, 255, 255, 0) 54%),
-    linear-gradient(120deg, var(--fs-brand-700), var(--fs-brand-600) 52%, var(--fs-brand-400));
+    var(--fs-gradient-brand);
   box-shadow: var(--fs-highlight), var(--fs-shadow-brand);
   color: var(--fs-on-gradient);
 }
@@ -463,8 +463,7 @@ img {
   width: 100%;
 }
 .btn-hero {
-  /* The gradient's light end is kept outside: labels are normal-size text. */
-  background: linear-gradient(135deg, var(--fs-brand-600), var(--fs-brand-700));
+  background: var(--fs-gradient-brand);
   box-shadow: var(--fs-highlight), var(--fs-shadow-brand);
   color: var(--fs-on-gradient);
 }

@@ -4,7 +4,7 @@
 掃描用得到的功能，這裡全部免費；檔案放在你選的地方。
 
 - Product design: [docs/product/自由掃描-完整產品設計.md](docs/product/自由掃描-完整產品設計.md)
-- Visual language ("Quiet Paper": colour, type, elevation, components, brand): [docs/design/visual-language.md](docs/design/visual-language.md)
+- Visual language ("Green Room": colour, type, elevation, components, brand): [docs/design/visual-language.md](docs/design/visual-language.md)
 - What works today, what is missing and what was never tried: [docs/status.md](docs/status.md)
 - What is new: [docs/release-notes/2026-12-26.md](docs/release-notes/2026-12-26.md)
 - Architecture: what depends on what, how phone, server and browser share one library: [docs/architecture.md](docs/architecture.md)

@@ -2,19 +2,10 @@
  * Shapes shared by the tool icons and the toolbox illustrations: one light from the top left,
  * soft gel colours, white paper. Everything returns SVG strings; gradients are collected per picture.
  */
+import { hue } from "../../src/tokens.ts";
 
-/** Hue families: [light, main, deep]. White on `main` is ≥ 3:1. */
-export const HUE = {
-  cobalt: ["#8FACFF", "#3D68FF", "#1F45D8"],
-  violet: ["#B9A1FF", "#7A5AF8", "#5B35D9"],
-  emerald: ["#5FDDA5", "#12A671", "#067647"],
-  coral: ["#FFA08C", "#F6523F", "#C9271A"],
-  amber: ["#FFD36B", "#F79A0B", "#C26406"],
-  pink: ["#FFA9D2", "#E63B9B", "#B91C74"],
-  teal: ["#6FE3D6", "#0FA396", "#0B6E66"],
-  sky: ["#8ED6FF", "#1295E0", "#0668A8"],
-  ink: ["#B7C0CE", "#667085", "#3B4658"],
-};
+/** Hue families of the design tokens: [light, main, deep]. White on `main` is ≥ 3:1. */
+export const HUE = Object.fromEntries(Object.entries(hue).map(([name, h]) => [name, [h.soft, h.main, h.deep]]));
 
 let seq = 0;
 /** One picture's definitions. */
@@ -44,7 +35,7 @@ export class Defs {
     const [a, b, c] = HUE[hue];
     return this.lin([[0, a], [0.5, b], [1, c]]);
   }
-  shadow(color = "#101828", dy = 2, blur = 2.4, op = 0.22) {
+  shadow(color = "#1A2018", dy = 2, blur = 2.4, op = 0.22) {
     return `url(#${this.add((id) => `<filter id="${id}" x="-40%" y="-40%" width="180%" height="190%"><feDropShadow dx="0" dy="${dy}" stdDeviation="${blur}" flood-color="${color}" flood-opacity="${op}"/></filter>`)})`;
   }
   clip(shape) {
@@ -75,14 +66,14 @@ export function doc(d, x, y, w, h, hue, { r = 7, fold = 15, shadow = true } = {}
 }
 
 /** White paper with a soft shadow. */
-export function paper(d, x, y, w, h, { r = 6, fold = 0, shade = "#22356B", op = 0.34, fill } = {}) {
-  const tone = fill ?? d.lin([[0, "#FFFFFF"], [0.55, "#F1F5FE"], [1, "#DCE6FB"]], 0, 0, 0.35, 1);
+export function paper(d, x, y, w, h, { r = 6, fold = 0, shade = "#3F533A", op = 0.34, fill } = {}) {
+  const tone = fill ?? d.lin([[0, "#FFFFFF"], [0.55, "#F7FAF5"], [1, "#EAF2E5"]], 0, 0, 0.35, 1);
   const body = fold ? `<path d="${sheetPath(x, y, w, h, r, fold)}" fill="${tone}"/>` : rr(x, y, w, h, r, `fill="${tone}"`);
-  return `<g filter="${d.shadow(shade, 2, 2.2, op)}">${body}</g>${fold ? `<path d="M${f(x + w - fold)} ${f(y)}V${f(y + fold - 3)}a3 3 0 0 0 3 3H${f(x + w)}Z" fill="#B9C9EE"/>` : ""}`;
+  return `<g filter="${d.shadow(shade, 2, 2.2, op)}">${body}</g>${fold ? `<path d="M${f(x + w - fold)} ${f(y)}V${f(y + fold - 3)}a3 3 0 0 0 3 3H${f(x + w)}Z" fill="#CDDFC8"/>` : ""}`;
 }
 
 /** Bars of "text": `rows` = [width, …] in units. */
-export function bars(x, y, rows, { gap = 8, h = 4, color = "#AFC0E4", op = 1 } = {}) {
+export function bars(x, y, rows, { gap = 8, h = 4, color = "#C3D5BE", op = 1 } = {}) {
   return rows.map((w, i) => (Array.isArray(w) ? rr(x + w[0], y + i * gap, w[1], h, h / 2, `fill="${w[2] ?? color}" opacity="${op}"`) : rr(x, y + i * gap, w, h, h / 2, `fill="${color}" opacity="${op}"`))).join("");
 }
 
@@ -104,23 +95,23 @@ export function badge(d, cx, cy, r, hue, inner) {
 /** Pencil / pen lying at `angle`, tip at (x, y), length `len`. */
 export function pen(d, x, y, len, angle, hue = "amber", w = 9) {
   const [a, b, c] = HUE[hue];
-  return `<g transform="translate(${x} ${y}) rotate(${angle})" filter="${d.shadow("#1F2B4D", 1.6, 1.6, 0.26)}">
-<path d="M0 0L${f(w * 1.25)} ${f(-w / 2)}V${f(w / 2)}Z" fill="#FFE7C2"/><path d="M0 0L${f(w * 0.5)} ${f(-w * 0.2)}V${f(w * 0.2)}Z" fill="#27324A"/>
+  return `<g transform="translate(${x} ${y}) rotate(${angle})" filter="${d.shadow("#313E2E", 1.6, 1.6, 0.26)}">
+<path d="M0 0L${f(w * 1.25)} ${f(-w / 2)}V${f(w / 2)}Z" fill="#FFE7C2"/><path d="M0 0L${f(w * 0.5)} ${f(-w * 0.2)}V${f(w * 0.2)}Z" fill="#353E33"/>
 <rect x="${f(w * 1.2)}" y="${f(-w / 2)}" width="${f(len - w * 2.1)}" height="${w}" fill="${d.lin([a, b, c], 0, 0, 0, 1)}"/>
-<rect x="${f(len - w * 0.95)}" y="${f(-w / 2)}" width="${f(w * 0.95)}" height="${w}" rx="${f(w * 0.28)}" fill="${d.lin(["#FF9FB0", "#E8506A"], 0, 0, 0, 1)}"/>
-<rect x="${f(len - w * 1.15)}" y="${f(-w / 2)}" width="${f(w * 0.3)}" height="${w}" fill="#DDE4F2"/></g>`;
+<rect x="${f(len - w * 0.95)}" y="${f(-w / 2)}" width="${f(w * 0.95)}" height="${w}" rx="${f(w * 0.28)}" fill="${d.lin(["#E5D8B9", "#CAAE6E"], 0, 0, 0, 1)}"/>
+<rect x="${f(len - w * 1.15)}" y="${f(-w / 2)}" width="${f(w * 0.3)}" height="${w}" fill="#E6EFE0"/></g>`;
 }
 
 /** Magnifier: lens centre, radius, handle towards the lower right. */
 export function lens(d, cx, cy, r, hue = "cobalt", glass = 0.35) {
   const k = r * 0.72;
-  return `<g filter="${d.shadow("#1F2B4D", 1.8, 2, 0.28)}">${stroke(`M${f(cx + k)} ${f(cy + k)}L${f(cx + k + r * 0.72)} ${f(cy + k + r * 0.72)}`, HUE[hue][2], r * 0.42)}
+  return `<g filter="${d.shadow("#313E2E", 1.8, 2, 0.28)}">${stroke(`M${f(cx + k)} ${f(cy + k)}L${f(cx + k + r * 0.72)} ${f(cy + k + r * 0.72)}`, HUE[hue][2], r * 0.42)}
 <circle cx="${cx}" cy="${cy}" r="${r}" fill="#fff" fill-opacity="${glass}" stroke="${d.gel(hue)}" stroke-width="${f(r * 0.3)}"/></g>
 ${stroke(`M${f(cx - r * 0.5)} ${f(cy - r * 0.12)}A${f(r * 0.52)} ${f(r * 0.52)} 0 0 1 ${f(cx - r * 0.08)} ${f(cy - r * 0.5)}`, "#fff", r * 0.13, 'opacity=".9"')}`;
 }
 
 /** Head-and-shoulders portrait inside a box (clipped by the caller). */
-export function person(cx, cy, s, { skin = "#FFD9BD", hair = "#2B3350", shirt = "#FFFFFF", jacket = null } = {}) {
+export function person(cx, cy, s, { skin = "#FFD9BD", hair = "#3A4437", shirt = "#FFFFFF", jacket = null } = {}) {
   return `<g transform="translate(${cx} ${cy}) scale(${s})">
 <path d="M-17 30C-17 17 -9 12.5 0 12.5S17 17 17 30Z" fill="${jacket ?? shirt}"/>${jacket ? `<path d="M-5.5 12.8L0 21L5.5 12.8Z" fill="#fff"/>` : ""}
 <rect x="-3.8" y="6" width="7.6" height="9" rx="3.6" fill="#F2BE9C"/><circle cx="0" cy="0" r="9.4" fill="${skin}"/>

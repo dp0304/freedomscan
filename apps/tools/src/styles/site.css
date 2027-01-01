@@ -277,7 +277,7 @@ img,
   border-radius: var(--fs-radius-xl);
   background:
     radial-gradient(120% 140% at 100% 0%, var(--fs-veil), rgba(255, 255, 255, 0) 52%),
-    linear-gradient(120deg, var(--fs-brand-700), var(--fs-brand-600) 48%, var(--fs-brand-400));
+    var(--fs-gradient-brand);
   box-shadow: var(--fs-highlight), var(--fs-shadow-brand);
   color: var(--fs-on-gradient);
 }
@@ -322,7 +322,7 @@ img,
 .hero-btn.is-solid {
   background: var(--fs-on-gradient);
   box-shadow: var(--fs-shadow-md);
-  color: var(--fs-brand-700);
+  color: var(--fs-brand-300);
 }
 .hero-btn.is-solid:hover {
   background: var(--fs-brand-50);

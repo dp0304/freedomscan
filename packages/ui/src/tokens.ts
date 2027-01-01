@@ -1,68 +1,71 @@
 /**
- * Design tokens — "Quiet Paper" v2 (docs/design/visual-language.md, refines §12).
+ * Design tokens — "Green Room" (docs/design/visual-language.md, refines §12).
  *
- * - Documents are the hero: the UI sits on a soft canvas so white paper thumbnails stand out.
- * - Depth comes from layered soft shadows (light) and tonal surfaces (dark), not borders everywhere.
- * - One colour for actions (cobalt), nine hues for things, status colours for states.
+ * - The ground is a soft gradient from forest to sage. What is read lies on it: white and pale lime cards.
+ * - Colours next to each other make the layers; hardly any shadow and no lines around boxes.
+ * - Lime for what can be pressed, black for the numbers that count, orange only for counters, warnings and errors.
  *
  * Plain objects so web (CSS vars in tokens.css), React Native and Astro can all consume them.
  * Keep semantic key names stable — apps read `semantic.light.*` / `--fs-*` everywhere.
  */
 
-/** Brand scale (cobalt). 600 is the primary; 500 only for large shapes, focus rings and icons. */
+/** Brand scale, from pale lime to forest. 400 is the accent (`semantic.*.accent`), 800 the words on 50 and 100. */
 export const brand = {
-  50: "#EEF3FF",
-  100: "#DCE6FF",
-  200: "#BCCDFF",
-  300: "#8FAAFF",
-  400: "#6484FF",
-  500: "#3F67FF", // 4.6:1 on white — large text, icons, focus ring
-  600: "#2E5BFF", // 5.2:1 on white — buttons, links, selection
-  700: "#2148E0", // 6.9:1 — pressed
-  800: "#1C3BB5",
-  900: "#172F8C",
+  50: "#F3FCE4",
+  100: "#E9FAD0", // pale lime cards
+  200: "#D6F4A4",
+  300: "#C4F47B",
+  400: "#B2EE57", // the accent: black words on it 13:1
+  500: "#8FD63C",
+  600: "#5A9A22",
+  700: "#3D7516",
+  800: "#2B5912", // 8:1 on white
+  900: "#1A3A0B",
 } as const;
 
-/** Cool neutral ink scale. */
+/** Neutral scale with a little green in it. */
 export const ink = {
   0: "#FFFFFF",
-  25: "#FAFBFC",
-  50: "#F3F5FA", // canvas
-  100: "#E8ECF4", // sunken: search fields, wells, segmented tracks
-  200: "#E3E7EF", // hairlines
-  300: "#CDD4E0", // strong borders, control outlines
-  400: "#98A2B3", // disabled, placeholder icons — NOT for text
-  500: "#5F697E", // tertiary text: 4.7:1 on ink100, 5.5:1 on white
-  600: "#475467", // secondary text 7.7:1
-  700: "#344054",
-  800: "#1D2939",
-  900: "#101828", // primary text 17.7:1
+  25: "#FAFCF8",
+  50: "#F2F6EF",
+  100: "#E7EEE2",
+  200: "#DFE7DA", // hairlines
+  300: "#C6D2BF", // strong borders, control outlines
+  400: "#93A18B", // disabled, placeholder icons — NOT for text
+  500: "#53614D", // tertiary text: 6.5:1 on white
+  600: "#3E4B39", // secondary text 9.2:1
+  700: "#2F3B2B",
+  800: "#1E281B",
+  900: "#121A10", // primary text 17.8:1
 } as const;
 
 /**
  * Hues of things: tools, folders, file kinds (never of a state or a button). `tint` is the card behind a scene,
- * `tint2` its second gradient stop, `text` is readable on both. White glyphs sit on `main` → `deep` and always
- * have their name next to them: `main` alone gives 3.1–5:1, amber 2.2:1.
+ * `tint2` its second gradient stop, `text` is readable on both. White glyphs sit on `main` → `deep`: ≥ 3:1 everywhere.
+ *
+ * The names are older than the colours and stayed, because every app and the documents' data use them:
+ * cobalt is lime, violet pine, emerald leaf, coral sand, amber citron, pink mint, teal eucalyptus, sky sage, ink black.
+ * None of them is red or orange: those are for what is wrong.
  */
 export const hue = {
-  cobalt: { soft: "#8FACFF", main: "#3D68FF", deep: "#1F45D8", light: { tint: "#E7EEFF", tint2: "#D3E1FF", text: "#1E43D6" }, dark: { tint: "#1B2645", tint2: "#24345F", text: "#A9BCFF" } },
-  violet: { soft: "#B9A1FF", main: "#7A5AF8", deep: "#5B35D9", light: { tint: "#EFEAFF", tint2: "#E0D6FF", text: "#5B35D9" }, dark: { tint: "#27204A", tint2: "#352B66", text: "#C4B5FD" } },
-  emerald: { soft: "#5FDDA5", main: "#12A671", deep: "#067647", light: { tint: "#E0F7EC", tint2: "#C6F0DC", text: "#067647" }, dark: { tint: "#122E24", tint2: "#194234", text: "#75E0A7" } },
-  coral: { soft: "#FFA08C", main: "#F6523F", deep: "#C9271A", light: { tint: "#FFECE8", tint2: "#FFDAD3", text: "#B42318" }, dark: { tint: "#3A1D1C", tint2: "#532724", text: "#FDA29B" } },
-  amber: { soft: "#FFD36B", main: "#F79A0B", deep: "#C26406", light: { tint: "#FFF3DF", tint2: "#FFE6BC", text: "#93450A" }, dark: { tint: "#362713", tint2: "#4C3717", text: "#FEC84B" } },
-  pink: { soft: "#FFA9D2", main: "#E63B9B", deep: "#B91C74", light: { tint: "#FFEAF5", tint2: "#FFD6EA", text: "#A8155F" }, dark: { tint: "#381A2D", tint2: "#50233F", text: "#FAA7E0" } },
-  teal: { soft: "#6FE3D6", main: "#0FA396", deep: "#0B6E66", light: { tint: "#DEF7F4", tint2: "#C2EFEA", text: "#0B6E66" }, dark: { tint: "#112E2C", tint2: "#17423F", text: "#5FE9D0" } },
-  sky: { soft: "#8ED6FF", main: "#1295E0", deep: "#0668A8", light: { tint: "#E2F3FF", tint2: "#C8E8FF", text: "#065986" }, dark: { tint: "#122C3F", tint2: "#184059", text: "#7CD4FD" } },
-  ink: { soft: "#B7C0CE", main: "#667085", deep: "#3B4658", light: { tint: "#EDF0F6", tint2: "#DFE5EF", text: "#344054" }, dark: { tint: "#22262F", tint2: "#2D333F", text: "#CDD5DF" } },
+  cobalt: { soft: "#CDF589", main: "#5E9F22", deep: "#346B10", light: { tint: "#E9FAD0", tint2: "#D6F4A4", text: "#2B5912" }, dark: { tint: "#26381A", tint2: "#34501F", text: "#CFF791" } },
+  violet: { soft: "#93BC93", main: "#3F7049", deep: "#21452A", light: { tint: "#E2EFDF", tint2: "#CBE1C8", text: "#22472B" }, dark: { tint: "#1B2F1F", tint2: "#264330", text: "#A9D6AE" } },
+  emerald: { soft: "#A5E49A", main: "#3C9543", deep: "#1F642A", light: { tint: "#E1F6DD", tint2: "#C8EEC2", text: "#1D5E28" }, dark: { tint: "#193219", tint2: "#234824", text: "#98E49E" } },
+  coral: { soft: "#EBDCB3", main: "#A0803F", deep: "#6B5023", light: { tint: "#F8F1DF", tint2: "#F0E4C3", text: "#65491A" }, dark: { tint: "#332B19", tint2: "#483C22", text: "#EAD6A3" } },
+  amber: { soft: "#EFF283", main: "#8C9117", deep: "#5C600B", light: { tint: "#F8FACB", tint2: "#EDF19C", text: "#52550A" }, dark: { tint: "#2F3112", tint2: "#434617", text: "#E6EC7C" } },
+  pink: { soft: "#BFF0D3", main: "#369C6D", deep: "#1C6746", light: { tint: "#DFF8E9", tint2: "#C2F0D5", text: "#195F40" }, dark: { tint: "#173125", tint2: "#204736", text: "#9CE8C1" } },
+  teal: { soft: "#9DD4C2", main: "#388673", deep: "#1B584A", light: { tint: "#DBF1EA", tint2: "#BFE5D9", text: "#195345" }, dark: { tint: "#15302A", tint2: "#1E453C", text: "#94DECA" } },
+  sky: { soft: "#C7DBBF", main: "#6D9062", deep: "#425F39", light: { tint: "#EBF2E7", tint2: "#D8E6D1", text: "#3A5632" }, dark: { tint: "#26331F", tint2: "#354A2D", text: "#C6DFBB" } },
+  ink: { soft: "#A7B3A1", main: "#3A4437", deep: "#10160E", light: { tint: "#EDF0EB", tint2: "#DCE2D9", text: "#2A3327" }, dark: { tint: "#252D22", tint2: "#323C2F", text: "#D5DED0" } },
 } as const;
 export type HueName = keyof typeof hue;
 
 /** Raw palette kept for older imports (same names as v1). */
 export const color = {
   light: {
-    primary600: brand[600],
-    primary700: brand[700],
-    primary500: brand[500],
+    primary600: brand[700],
+    primary700: brand[800],
+    primary500: brand[600],
     primary50: brand[50],
     gray900: ink[900],
     gray700: ink[600],
@@ -71,130 +74,243 @@ export const color = {
     gray200: ink[200],
     gray50: ink[50],
     white: "#FFFFFF",
-    success: "#067647",
-    successBg: "#ECFDF3",
-    warning: "#B54708",
-    warningBg: "#FFFAEB",
-    danger: "#D1281C",
-    dangerBg: "#FEF3F2",
+    success: "#1D6929",
+    successBg: "#E0F6DC",
+    warning: "#854706",
+    warningBg: "#FFF0D2",
+    danger: "#B8330E",
+    dangerBg: "#FFE0D4",
   },
   dark: {
-    bg: "#0E0F13",
-    surface: "#181A20",
-    elevated: "#20232B",
-    border: "#282C35",
-    text: "#F2F4F7",
-    textSecondary: "#B4BCC8",
-    primary: "#7D9BFF",
-    onPrimary: "#0B1020",
-    success: "#47CD89",
-    warning: "#FDB022",
-    danger: "#F97066",
+    bg: "#131D11",
+    surface: "#243423",
+    elevated: "#2D3F2B",
+    border: "#304030",
+    text: "#F2F8EE",
+    textSecondary: "#C0CEB9",
+    primary: "#B9F25A",
+    onPrimary: "#10180C",
+    success: "#7FDD8E",
+    warning: "#FFC46B",
+    danger: "#FF9F80",
   },
 } as const;
 
-/** Semantic roles resolved per scheme — use these in components, never raw hex. */
+/** The same in both modes. */
+const both = {
+  accent: brand[400], // filled buttons, switches, the chosen one, progress
+  accentPressed: brand[500],
+  onAccent: "#10180D", // words and glyphs on the accent and on the brand gradient
+  badge: "#CC3D12", // counters that want a look; nothing else is this orange
+  onBadge: "#FFFEFC",
+} as const;
+
+/**
+ * Semantic roles resolved per scheme — use these in components, never raw hex.
+ * These are the colours of what lies on **light ground**: white and pale cards, sheets, paper (in dark mode: on dark
+ * cards). What stands on the green ground itself has its own inks, `canvas`, and so have the bars, `forest`.
+ */
 export const semantic = {
   light: {
-    bg: ink[50], // app canvas (screens, sidebar, document wells)
-    bgSecondary: ink[100], // sunken fields, segmented tracks, thumbnail wells
+    bg: "#DDE8D6", // the pale ground of the web apps; the phone apps paint `canvas` instead
+    bgSecondary: "#EAF1E6", // sunken fields, segmented tracks, thumbnail wells
     surface: "#FFFFFF", // cards, lists, content panel
     elevated: "#FFFFFF", // menus, popovers, sheets, dialogs (with shadow)
     border: ink[200],
     borderStrong: ink[300],
-    borderControl: "#838C9D", // input / checkbox outlines: 3.4:1 on white (WCAG 1.4.11)
+    borderControl: "#717D6B", // input / checkbox outlines: 4.3:1 on white (WCAG 1.4.11)
     text: ink[900],
     textSecondary: ink[600],
     textTertiary: ink[500],
     textDisabled: ink[400],
-    primary: brand[600],
-    primaryPressed: brand[700],
-    primaryStrong: brand[500],
-    primarySubtle: brand[50], // selected backgrounds, info tint
-    primarySubtleStrong: brand[100], // selected hover, tonal icon tiles
-    primaryText: "#1E43D6", // text/icons on primarySubtle (6.7:1)
+    primary: "#2F6112", // links, the chosen one, rings: words on white. Fills are `accent`
+    primaryPressed: "#234A0D",
+    primaryStrong: "#3D7516",
+    primarySubtle: brand[100], // selected backgrounds, info tint
+    primarySubtleStrong: brand[200], // selected hover, tonal icon tiles
+    primaryText: brand[800], // text/icons on primarySubtle
     onPrimary: "#FFFFFF",
     success: color.light.success,
     successBg: color.light.successBg,
     warning: color.light.warning,
     warningBg: color.light.warningBg,
     danger: color.light.danger,
-    dangerBg: color.light.dangerBg,
-    focus: brand[500],
-    overlay: "rgba(16,24,40,0.45)", // modal scrim
+    dangerBg: color.light.dangerBg, // the light salmon that goes with the orange
+    focus: "#3D7516",
+    overlay: "rgba(12,18,10,0.55)", // modal scrim
     paper: "#FFFFFF", // document paper (never inverted)
-    inverse: ink[900], // toasts, tooltips
+    inverse: "#16260F", // toasts, tooltips, the block with the number that counts
     onInverse: "#FFFFFF",
+    ...both,
   },
   dark: {
     bg: color.dark.bg,
-    bgSecondary: "#23262F",
+    bgSecondary: "#304230",
     surface: color.dark.surface,
     elevated: color.dark.elevated,
     border: color.dark.border,
-    borderStrong: "#343944",
-    borderControl: "#6B7381",
+    borderStrong: "#43553F",
+    borderControl: "#7C9274",
     text: color.dark.text,
     textSecondary: color.dark.textSecondary,
-    textTertiary: "#929CAC",
-    textDisabled: "#5D6573",
+    textTertiary: "#B4C4AD",
+    textDisabled: "#66775F",
     primary: color.dark.primary,
-    primaryPressed: "#9DB3FF",
+    primaryPressed: "#CFF791",
     primaryStrong: color.dark.primary,
-    primarySubtle: "#1A2547",
-    primarySubtleStrong: "#22305C",
-    primaryText: "#A9BCFF",
+    primarySubtle: "#2A3D19",
+    primarySubtleStrong: "#37501F",
+    primaryText: "#CFF791",
     onPrimary: color.dark.onPrimary,
     success: color.dark.success,
-    successBg: "#0F2A1D",
+    successBg: "#18351D",
     warning: color.dark.warning,
-    warningBg: "#2E2311",
+    warningBg: "#3A2C12",
     danger: color.dark.danger,
-    dangerBg: "#34171A",
+    dangerBg: "#43200F",
     focus: color.dark.primary,
-    overlay: "rgba(0,0,0,0.6)",
+    overlay: "rgba(0,0,0,0.62)",
     paper: "#FFFFFF",
-    inverse: "#F2F4F7",
+    inverse: "#F2F8EE",
     onInverse: ink[900],
+    ...both,
   },
 } as const;
 export type ColorScheme = keyof typeof semantic;
 export type SemanticColor = keyof (typeof semantic)["light"];
 
-/** Brand gradient for hero moments only: scan button, brand mark, onboarding art. */
-export const gradient = {
-  brand: { from: "#5B7CFF", via: brand[600], to: brand[700], angle: 135 },
-  brandCss: `linear-gradient(135deg, #5B7CFF 0%, ${brand[600]} 55%, ${brand[700]} 100%)`,
+/**
+ * The green ground of the phone apps: a gradient from `from` (top) to `to` (from 70% of the height on, so that bars at
+ * the bottom can stand on one flat colour), and the inks for what stands on it. A pale sage in light mode, a deep forest
+ * in dark mode. Every ink reaches 4.5:1 on all of it, on `quiet` and on `well`, and a colour never means two roles: the
+ * app tells from it which role it was (`inkOn`).
+ */
+export const canvas = {
+  light: {
+    from: "#DFEFCB",
+    to: "#C3D9B3",
+    /** Second-rank cards, chips and the squares of glyph buttons: a lighter step between the ground and a white card. */
+    quiet: "rgba(255,255,255,0.46)",
+    /** Fields, tracks and wells. Made for every ground: a darker green on the canvas, a pale one on white, a lighter one on the bar. */
+    well: "rgba(112,156,84,0.20)",
+    hairline: "rgba(112,146,92,0.28)",
+    hairlineStrong: "rgba(104,138,84,0.55)",
+    text: "#14200F",
+    textSecondary: "#33422D",
+    textTertiary: "#3F4F38",
+    textDisabled: "#7F9174",
+    primary: "#28560E", // links and glyphs in use: never the lime, it would be gone
+    primaryText: "#244D0C",
+    borderControl: "#586951",
+    success: "#14551E",
+    warning: "#693702",
+    danger: "#8F2608",
+    focus: "#2F6510",
+  },
+  dark: {
+    from: "#0E160D",
+    to: "#1A2818",
+    quiet: "rgba(255,255,255,0.06)",
+    well: "rgba(160,196,142,0.14)",
+    hairline: "rgba(160,190,146,0.16)",
+    hairlineStrong: "rgba(160,190,146,0.30)",
+    text: color.dark.text,
+    textSecondary: color.dark.textSecondary,
+    textTertiary: "#B4C4AD",
+    textDisabled: "#66775F",
+    primary: color.dark.primary,
+    primaryText: "#CFF791",
+    borderControl: "#7C9274",
+    success: color.dark.success,
+    warning: color.dark.warning,
+    danger: color.dark.danger,
+    focus: color.dark.primary,
+  },
 } as const;
 
 /**
+ * The deep forest green, in both modes: the bars at the bottom of a screen, and in light mode the few things that count
+ * (the chosen one, the block with the number). It has light inks of its own.
+ */
+export const forest = {
+  light: {
+    ground: "#1E3318",
+    text: "#FBFEF8",
+    textSecondary: "#DCE8D5",
+    textTertiary: "#CBDAC2",
+    textDisabled: "#7E9473",
+    primary: "#C3F56E",
+    primaryText: "#D8FCA2",
+    borderControl: "#9FB694",
+    success: "#A9EDA6",
+    warning: "#FFD596",
+    danger: "#FFC0AB",
+    focus: "#D3FA98",
+  },
+  dark: {
+    ground: "#0D140C",
+    text: color.dark.text,
+    textSecondary: color.dark.textSecondary,
+    textTertiary: "#B4C4AD",
+    textDisabled: "#66775F",
+    primary: color.dark.primary,
+    primaryText: "#CFF791",
+    borderControl: "#7C9274",
+    success: color.dark.success,
+    warning: color.dark.warning,
+    danger: color.dark.danger,
+    focus: color.dark.primary,
+  },
+} as const;
+
+/** The chosen chip, tab, day or row mark. In light mode a pale lime would be lost on the pale ground, so it is the forest green there. */
+export const chosen = {
+  light: { fill: "#24401A", ink: "#EAFAD0" },
+  dark: { fill: both.accent, ink: both.onAccent },
+} as const;
+
+/** Brand gradient for hero moments only: scan button, brand mark, the one hero button. Black on it, never white. */
+export const gradient = {
+  brand: { from: "#DDFCAA", via: brand[400], to: brand[500], angle: 150 },
+  brandCss: `linear-gradient(150deg, #DDFCAA 0%, ${brand[400]} 48%, ${brand[500]} 100%)`,
+} as const;
+
+/** The slanted lines in the empty part of a progress bar: `gap` of the track, then `width` of `line`. */
+export const hatch = { gap: 5, width: 1.25, light: "rgba(61,117,22,0.42)", dark: "rgba(185,242,90,0.38)" } as const;
+
+/**
  * Elevation. CSS box-shadow strings work on web and in React Native's `boxShadow` style
- * (new architecture). Dark mode relies on tonal surfaces; only overlays keep a shadow.
+ * (new architecture). Cards have next to none: their colour lifts them. Only overlays keep a real shadow.
  */
 export const shadow = {
   light: {
-    xs: "0 1px 2px rgba(16,24,40,0.05)",
-    sm: "0 1px 2px rgba(31,45,92,0.05), 0 4px 16px -6px rgba(31,45,92,0.10)",
-    md: "0 6px 16px -4px rgba(16,24,40,0.10), 0 2px 4px -2px rgba(16,24,40,0.05)",
-    lg: "0 16px 40px -8px rgba(16,24,40,0.16), 0 4px 12px -4px rgba(16,24,40,0.06)",
-    paper: "0 0 0 1px rgba(16,24,40,0.06), 0 1px 2px rgba(16,24,40,0.06), 0 6px 14px -6px rgba(16,24,40,0.16)",
-    brand: "0 8px 20px -6px rgba(46,91,255,0.45)",
+    xs: "0 1px 1px rgba(18,26,16,0.04)",
+    sm: "0 1px 2px rgba(18,26,16,0.05)",
+    md: "0 6px 16px -6px rgba(12,18,10,0.22)",
+    lg: "0 16px 40px -8px rgba(12,18,10,0.34), 0 4px 12px -4px rgba(12,18,10,0.14)",
+    paper: "0 0 0 1px rgba(18,26,16,0.06), 0 1px 2px rgba(18,26,16,0.08), 0 6px 14px -6px rgba(18,26,16,0.22)",
+    brand: "0 6px 18px -8px rgba(12,18,10,0.55)",
   },
   dark: {
-    xs: "0 0 0 1px rgba(255,255,255,0.05)",
-    sm: "0 0 0 1px rgba(255,255,255,0.06)",
-    md: "0 0 0 1px rgba(255,255,255,0.08), 0 8px 20px rgba(0,0,0,0.35)",
-    lg: "0 0 0 1px rgba(255,255,255,0.08), 0 16px 40px rgba(0,0,0,0.5)",
+    xs: "0 0 0 1px rgba(222,250,205,0.04)",
+    sm: "0 0 0 1px rgba(222,250,205,0.05)",
+    md: "0 0 0 1px rgba(222,250,205,0.08), 0 8px 20px rgba(0,0,0,0.35)",
+    lg: "0 0 0 1px rgba(222,250,205,0.08), 0 16px 40px rgba(0,0,0,0.5)",
     paper: "0 0 0 1px rgba(255,255,255,0.08), 0 6px 16px rgba(0,0,0,0.45)",
-    brand: "0 8px 24px -6px rgba(125,155,255,0.35)",
+    brand: "0 6px 20px -8px rgba(185,242,90,0.35)",
   },
   /** v1 name, kept for older imports. */
-  floating: "0 16px 40px -8px rgba(16,24,40,0.16), 0 4px 12px -4px rgba(16,24,40,0.06)",
+  floating: "0 16px 40px -8px rgba(12,18,10,0.34), 0 4px 12px -4px rgba(12,18,10,0.14)",
 } as const;
 
 /** The camera UI is always dark (§12.2). Document thumbnails keep paper color. */
 export const camera = {
   background: "#000000",
+  /** Behind a picture that does not fill its frame. */
+  well: "#0A0E09",
+  /** Panels of tools that rise from the bottom, and the small things that float over the picture. */
+  panel: "#161E14",
+  chip: "#243022",
   hintPillBg: "rgba(0,0,0,0.6)",
   hintPillText: "#FFFFFF",
   frameIdle: "#FFFFFF",
@@ -208,10 +324,10 @@ export const camera = {
  * `tracking` is for Latin text only (em) — CJK keeps 0. `lineHeightCjk` ≥ 1.5×.
  */
 export const typography = {
-  display: { size: 34, lineHeight: 41, lineHeightCjk: 44, weight: "700", tracking: -0.022 },
-  largeTitle: { size: 28, lineHeight: 34, lineHeightCjk: 38, weight: "700", tracking: -0.02 },
-  title: { size: 22, lineHeight: 28, lineHeightCjk: 32, weight: "600", tracking: -0.014 },
-  headline: { size: 17, lineHeight: 24, lineHeightCjk: 26, weight: "600", tracking: -0.01 },
+  display: { size: 34, lineHeight: 41, lineHeightCjk: 44, weight: "400", tracking: -0.022 },
+  largeTitle: { size: 28, lineHeight: 34, lineHeightCjk: 38, weight: "400", tracking: -0.02 },
+  title: { size: 22, lineHeight: 28, lineHeightCjk: 32, weight: "500", tracking: -0.014 },
+  headline: { size: 17, lineHeight: 24, lineHeightCjk: 26, weight: "500", tracking: -0.01 },
   body: { size: 17, lineHeight: 24, lineHeightCjk: 27, weight: "400", tracking: -0.004 },
   bodyWeb: { size: 16, lineHeight: 24, lineHeightCjk: 26, weight: "400", tracking: -0.003 },
   callout: { size: 16, lineHeight: 22, lineHeightCjk: 24, weight: "400", tracking: -0.003 },
@@ -244,11 +360,12 @@ export const space = [0, 2, 4, 8, 12, 16, 20, 24, 32, 40, 48, 64] as const;
 export const pageMargin = { phone: 16, phoneLarge: 20, tablet: 24, web: 32 } as const;
 
 /**
- * Radii: paper 4 (document thumbnails), xs 6 (badges, kbd), sm 8 (nav items, menu items),
- * control 10 (web buttons / inputs / segmented), md 12 (mobile buttons, cards, menus),
- * lg 16 (web cards, content panel, dialogs), card 20 (mobile cards, toolbox), xl 24 (mobile sheets, hero art).
+ * Radii: paper 4 (document thumbnails), xs 7 (counters, kbd), sm 10 (nav items, menu items),
+ * control 13 (web buttons / inputs, glyph buttons, segmented), md 16 (tiles and fields inside a card, menus),
+ * lg 20 (web cards, content panel, dialogs), card 24 (mobile cards, toolbox), xl 28 (mobile sheets, docks, hero art),
+ * full for buttons with words, chips and labels.
  */
-export const radius = { paper: 4, xs: 6, sm: 8, control: 10, md: 12, lg: 16, card: 20, xl: 24, full: 9999 } as const;
+export const radius = { paper: 4, xs: 7, sm: 10, control: 13, md: 16, lg: 20, card: 24, xl: 28, full: 9999 } as const;
 
 export const layout = {
   webColumns: 12,
@@ -282,5 +399,5 @@ export const motion = {
   toastMs: 4000,
 } as const;
 
-export const tokens = { brand, ink, hue, color, semantic, gradient, shadow, camera, typography, fontFamily, space, pageMargin, radius, layout, motion };
+export const tokens = { brand, ink, hue, color, semantic, canvas, gradient, hatch, shadow, camera, typography, fontFamily, space, pageMargin, radius, layout, motion };
 export default tokens;

@@ -8,6 +8,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { hue } from "../src/tokens.ts";
 import { icons } from "./src/icons.mjs";
 import { Defs } from "./src/kit.mjs";
 import { scenes } from "./src/scenes.mjs";
@@ -124,15 +125,16 @@ if (sheet) {
   const cell = (id, svg) => `<div class="c"><div class="i">${svg}</div><div class="s">${svg}</div><span>${id}</span></div>`;
   const html = (bg, fg) => `<div class="g" style="background:${bg};color:${fg}">${done.map(([id, s]) => cell(id, s)).join("")}</div>`;
   await page.setViewportSize({ width: 1500, height: 900 });
-  await page.setContent(`<style>body{margin:0;font:11px -apple-system}.g{display:grid;grid-template-columns:repeat(12,1fr);gap:8px;padding:18px}.c{display:flex;flex-direction:column;align-items:center;gap:4px}.i{width:88px;height:88px}.s{width:32px;height:32px}</style>${html("#FFFFFF", "#475467")}${html("#1A1C22", "#B4BCC8")}`);
+  await page.setContent(`<style>body{margin:0;font:11px -apple-system}.g{display:grid;grid-template-columns:repeat(12,1fr);gap:8px;padding:18px}.c{display:flex;flex-direction:column;align-items:center;gap:4px}.i{width:88px;height:88px}.s{width:32px;height:32px}</style>${html("#FFFFFF", "#3E4B39")}${html("#1F2C1D", "#C0CEB9")}`);
   await page.screenshot({ path: sheet, fullPage: true });
   // Scenes on the card tints they are used with.
-  const tint = { light: ["#E8F0FF", "#EDE9FE", "#DDF6F2", "#E1F3FF", "#FFF1E0", "#FFE9F3"], dark: ["#1C2747", "#2A2350", "#12322F", "#122F45", "#3A2A14", "#3B1B30"] };
+  const HUES = Object.values(hue);
+  const tint = { light: HUES.map((h) => h.light.tint), dark: HUES.map((h) => h.dark.tint) };
   const card = ([id, kind, svg], i, mode) => {
     const [w, h] = SCENE[kind].map((v) => v / 2);
-    return `<div style="border-radius:18px;background:${tint[mode][i % 6]};color:${mode === "light" ? "#101828" : "#F2F4F7"};position:relative;overflow:hidden;width:${kind === "third" ? 117 : kind === "hero" ? 372 : 185}px;height:${kind === "tall" || kind === "ai" ? 160 : kind === "wide" ? 80 : kind === "hero" ? 230 : 132}px"><b style="position:absolute;left:14px;top:12px;font-size:15px">${id}</b><div style="position:absolute;right:${kind === "wide" ? 0 : `calc(50% - ${w / 2}px)`}${kind === "wide" ? "px" : ""};bottom:0;width:${w}px;height:${h}px">${svg}</div></div>`;
+    return `<div style="border-radius:18px;background:${tint[mode][i % HUES.length]};color:${mode === "light" ? "#121A10" : "#F2F8EE"};position:relative;overflow:hidden;width:${kind === "third" ? 117 : kind === "hero" ? 372 : 185}px;height:${kind === "tall" || kind === "ai" ? 160 : kind === "wide" ? 80 : kind === "hero" ? 230 : 132}px"><b style="position:absolute;left:14px;top:12px;font-size:15px">${id}</b><div style="position:absolute;right:${kind === "wide" ? 0 : `calc(50% - ${w / 2}px)`}${kind === "wide" ? "px" : ""};bottom:0;width:${w}px;height:${h}px">${svg}</div></div>`;
   };
-  const block = (mode) => `<div style="display:flex;flex-wrap:wrap;gap:10px;padding:18px;background:${mode === "light" ? "#F4F6FB" : "#0F1014"}">${doneScenes.map((s, i) => card(s, i, mode)).join("")}</div>`;
+  const block = (mode) => `<div style="display:flex;flex-wrap:wrap;gap:10px;padding:18px;background:${mode === "light" ? "#435A40" : "#11190F"}">${doneScenes.map((s, i) => card(s, i, mode)).join("")}</div>`;
   await page.setViewportSize({ width: 1210, height: 900 });
   await page.setContent(`<style>body{margin:0;font-family:-apple-system,'PingFang TC'}</style>${block("light")}${block("dark")}`);
   await page.screenshot({ path: sheet.replace(/\.png$/, "-scenes.png"), fullPage: true });

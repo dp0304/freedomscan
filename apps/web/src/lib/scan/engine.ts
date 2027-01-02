@@ -453,7 +453,7 @@ export function createEngine(host: EngineHost) {
   async function writingOn(id: string | null, page: RgbaImage, timings: Timings): Promise<HandwritingSegmentation | null> {
     const known = id ? memo.peek<HandwritingSegmentation>(id) : undefined;
     if (known || !host.findWriting) return known ?? null;
-    const ink = timed(timings, "inkPlane", () => im.inkPlane(page, im.HANDWRITING_SIDE));
+    const ink = timed(timings, "inkPlane", () => im.withReadableLetters(im.inkPlane(page, im.HANDWRITING_SIDE)));
     const found = await timedAsync(timings, "findWriting", () => host.findWriting!(ink));
     if (found && id) memo.get(id, () => found);
     return found;

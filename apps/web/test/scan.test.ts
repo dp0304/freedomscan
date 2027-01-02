@@ -344,7 +344,8 @@ describe("scan engine", () => {
     expect(dark(760, 1090)).toBeGreaterThan(print * 0.98);
     await engine.run("examClean", { ...job, ...all, keepRed: true });
     expect(asked).toHaveLength(1);
-    expect(Math.max(asked[0]!.width, asked[0]!.height)).toBeLessThanOrEqual(imaging.HANDWRITING_SIDE);
+    // (close print is enlarged for it)
+    expect(Math.max(asked[0]!.width, asked[0]!.height)).toBeLessThanOrEqual(1.4 * imaging.HANDWRITING_SIDE);
     // Cut out anew: another page.
     await engine.run("examClean", { ...job, ...all, quad: insetQuad(0.01) });
     expect(asked).toHaveLength(2);

@@ -99,7 +99,7 @@ async function writingNetwork(lib: Lib): Promise<Ctx["writing"]> {
     const { nodeRuntime } = await import(pathToFileURL(path.join(vision, "node.ts")).href);
     const { findHandwriting, HANDWRITING_SIDE } = await import(pathToFileURL(path.join(vision, "handwriting.ts")).href);
     const runtime = nodeRuntime({ models: vision, out: path.join(OUT, "net") });
-    return (page) => findHandwriting(runtime, lib.inkPlane(page, HANDWRITING_SIDE));
+    return (page) => findHandwriting(runtime, lib.withReadableLetters(lib.inkPlane(page, HANDWRITING_SIDE)));
   } catch {
     return null;
   }

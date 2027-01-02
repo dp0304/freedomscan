@@ -45,10 +45,10 @@ Apps import the narrow paths (`@freedomscan/vision/faces`, `/portrait`, `/upscal
 
 ```ts
 import { findHandwriting, HANDWRITING_SIDE } from "@freedomscan/vision/handwriting";
-import { cleanExamPaper, inkPlane, removeHandwriting } from "@freedomscan/imaging";
+import { cleanExamPaper, inkPlane, removeHandwriting, withReadableLetters } from "@freedomscan/imaging";
 
 // `page`: a flat, straightened page. What is ink on it, one byte per pixel, without shadows and colour:
-const ink = inkPlane(page, HANDWRITING_SIDE);
+const ink = withReadableLetters(inkPlane(page, HANDWRITING_SIDE));
 // Per pixel, how likely it is writing and how likely it is print (both, where a pen crosses print).
 const segmentation = await findHandwriting(runtime, ink, { signal });
 

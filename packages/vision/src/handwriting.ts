@@ -10,7 +10,7 @@
 import type { HandwritingSegmentation, InkPlane } from "@freedomscan/imaging";
 import type { VisionRuntime } from "./types.ts";
 
-/** Longest side of the `inkPlane` that the network looks at. */
+/** Longest side of the `inkPlane` that the network looks at; small print is enlarged from there (`withReadableLetters`). */
 export const HANDWRITING_SIDE = 1600;
 
 /** The network halves its picture five times. */
@@ -51,7 +51,7 @@ export function handwritingResult({ width, height }: { width: number; height: nu
   return { width, height, handwriting: part(planes.subarray(0, w * h)), print: part(planes.subarray(w * h)), ink: part(ink) };
 }
 
-/** Both steps and the network between them. `ink`: `inkPlane(page, HANDWRITING_SIDE)`. */
+/** Both steps and the network between them. `ink`: `withReadableLetters(inkPlane(page, HANDWRITING_SIDE))`. */
 export async function findHandwriting(rt: VisionRuntime, ink: InkPlane, { signal }: { signal?: AbortSignal } = {}): Promise<HandwritingSegmentation> {
   const { dims, data } = handwritingInput(ink);
   const { outputs } = await rt.run({

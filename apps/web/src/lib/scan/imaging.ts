@@ -36,5 +36,6 @@ export {
   rotate,
   sharpen,
   warpPerspective,
+  withReadableLetters,
 } from "@freedomscan/imaging";
 export { HANDWRITING_SIDE } from "@freedomscan/vision/handwriting";

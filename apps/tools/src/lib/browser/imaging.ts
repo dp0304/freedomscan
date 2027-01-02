@@ -29,4 +29,5 @@ export {
   resizeToFit,
   rotate,
   warpPerspective,
+  withReadableLetters,
 } from "@freedomscan/imaging";

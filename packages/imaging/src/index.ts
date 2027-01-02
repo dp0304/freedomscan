@@ -179,7 +179,7 @@ export { countObjects, type CountedObject, type CountOptions, type CountResult }
 export { inspectTampering, type TamperNote, type TamperOptions, type TamperReason, type TamperRegion, type TamperReport } from "./tamper.ts";
 export { removeGutterShadow } from "./book.ts";
 export { cleanExamPaper, cleanExamPaperWith, type ExamCleanOptions, type ExamCleanResult, type ExamCleanStats } from "./exam.ts";
-export { inkPlane, type InkPlane } from "./ink-plane.ts";
+export { inkPlane, type InkPlane, withReadableLetters } from "./ink-plane.ts";
 export {
   type CardSideResult,
   classifyCardSide,

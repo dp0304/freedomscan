@@ -60,12 +60,12 @@ await removeScripts();
 `@freedomscan/ocr/README.md` ("Other scripts") tells when a line goes to which reader, and how well each of them reads.
 
 ```ts
-import { inkPlane } from "@freedomscan/imaging";
+import { inkPlane, withReadableLetters } from "@freedomscan/imaging";
 import { canRunNets, createWritingFinder, HANDWRITING_SIDE } from "@freedomscan/ocr-web/writing";
 import files from "virtual:freedomscan-writing";
 
 const finder = createWritingFinder({ files });
-const segmentation = await finder.find(inkPlane(page, HANDWRITING_SIDE), { signal });
+const segmentation = await finder.find(withReadableLetters(inkPlane(page, HANDWRITING_SIDE)), { signal });
 cleanExamPaper(page, { segmentation });         // @freedomscan/imaging: a blank exam paper
 ```
 

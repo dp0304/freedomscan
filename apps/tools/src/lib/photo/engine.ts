@@ -128,7 +128,7 @@ export function createEngine(host: Host) {
 
   /** Writing on `page`, which has to be flat and in its own colours. Asked once; not kept when the network was not there. */
   async function written(key: string, page: () => Promise<RgbaImage>): Promise<HandwritingSegmentation | null> {
-    const found = await keep<{ seg: HandwritingSegmentation | null }>(`written|${key}`, async () => ({ seg: await host.findWriting(im.inkPlane(await page(), host.writingSide)) }));
+    const found = await keep<{ seg: HandwritingSegmentation | null }>(`written|${key}`, async () => ({ seg: await host.findWriting(im.withReadableLetters(im.inkPlane(await page(), host.writingSide))) }));
     if (!found.seg) small.forget(`written|${key}`);
     return found.seg;
   }

@@ -25,7 +25,7 @@ const cleanExamPaper = vi.fn((image: RgbaImage, opts: ExamCleanOptions) => ({
 /** The real jobs, on a photo that is the page already, with a library that only takes notes. */
 const same = (x: RgbaImage) => x;
 const engine = createEngine({
-  imaging: { cleanExamPaper, detectDocument: () => ({ quad: [], whole: true }), assessQuality: () => ({ hints: [] }), inkPlane: same, resizeToFit: same, rotate: same, applyBrush: same },
+  imaging: { cleanExamPaper, detectDocument: () => ({ quad: [], whole: true }), assessQuality: () => ({ hints: [] }), inkPlane: same, withReadableLetters: same, resizeToFit: same, rotate: same, applyBrush: same },
   canvas: { scaleRgba: same, encodeRgba: async () => new Uint8Array(3), toPicture: async ({ width, height }: RgbaImage) => ({ width, height }) },
   decode: async () => page,
   findWriting: async () => found,

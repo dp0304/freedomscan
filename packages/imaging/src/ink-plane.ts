@@ -1,8 +1,9 @@
 import type { RgbaImage } from "./types.ts";
 import { cellsOf, fillsOf, onPaper } from "./internal/fills.ts";
+import { labelComponents } from "./internal/components.ts";
 import { native } from "./internal/native.ts";
 import { normalizeToPaper, paperOf } from "./internal/paper.ts";
-import { resamplePlane } from "./internal/resample.ts";
+import { resamplePlane, upsamplePlane } from "./internal/resample.ts";
 import { assertImage } from "./internal/util.ts";
 
 /** One byte per pixel: how much darker than the ground around it, 0 (paper, or a printed area) … 255. */
@@ -49,4 +50,36 @@ export function inkPlane(img: RgbaImage, side = Infinity): InkPlane {
   const width = Math.max(1, Math.round(W * k));
   const height = Math.max(1, Math.round(H * k));
   return { width, height, data: Uint8Array.from(resamplePlane(data, W, H, width, height)) };
+}
+
+/** Letters lower than this (px) are too small for the network … */
+const LOW = 17;
+/** … which then gets the plane this much larger. */
+const ENLARGED = 1.4;
+
+/** How high the letters of a page stand in its ink (px): most of the signs are not higher. 0 when there are too few to tell. */
+function letterHeight({ width, height, data }: InkPlane): number {
+  const { count, area, minX, maxX, minY, maxY } = labelComponents(data.map((v) => (v >= 70 ? 1 : 0)), width, height);
+  const signs: number[] = [];
+  for (let k = 1; k <= count; k++) {
+    const h = maxY[k] - minY[k] + 1;
+    if (area[k] >= 12 && h >= 5 && h <= 90 && maxX[k] - minX[k] < 90) signs.push(h);
+  }
+  return signs.length > 60 ? signs.sort((a, b) => a - b)[Math.floor(0.85 * signs.length)] : 0;
+}
+
+/**
+ * The plane, larger when its letters are small: two pages side by side in one picture, close print. At 1600 pixels
+ * for both a printed formula is ten pixels high and looks written. Most pages come back as they are; the network takes
+ * twice as long for the others.
+ */
+export function withReadableLetters(ink: InkPlane): InkPlane {
+  const high = letterHeight(ink);
+  if (high === 0 || high >= LOW) return ink;
+  const width = Math.round(ink.width * ENLARGED);
+  const height = Math.round(ink.height * ENLARGED);
+  const larger = upsamplePlane(Float32Array.from(ink.data), ink.width, ink.height, width, height);
+  const data = new Uint8Array(larger.length);
+  for (let i = 0; i < data.length; i++) data[i] = larger[i] + 0.5;
+  return { width, height, data };
 }

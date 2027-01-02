@@ -78,7 +78,7 @@ const FULL: f64 = 75.0;
 /// Print this sure stays, whoever stands next to it.
 const SURE: f64 = -1.8;
 /// The same for ink in a colour, unless most ink of its hue is writing.
-const SURE_COLOUR: f64 = -4.0;
+const SURE_COLOUR: f64 = -3.0;
 /// How much of its neighbours' evidence a region takes over.
 const SHARE: f64 = 0.24;
 const TOUCHING: f64 = 4.9;
@@ -94,7 +94,7 @@ const COST: f64 = 1.84;
 /// … and how much more where there is less of it: a page that is all print gives nothing away.
 const RARE: f64 = 0.13;
 /// The same for ink in a colour, which is a pen more often than not (`ink_leans` has its say in the evidence).
-const COLOURED: f64 = -2.0;
+const COLOURED: f64 = -1.5;
 /// How far print reaches into a pen that crosses it.
 const SEAM: f64 = 5.0;
 /// Print from which a patch inside a stroke stays: under the stroke, and where the network sees no writing at all.

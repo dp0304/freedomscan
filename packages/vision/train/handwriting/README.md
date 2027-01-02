@@ -112,7 +112,7 @@ pixels), none of them looked at before the network and the vote were settled (`p
 
 | | Writing gone, before | now | Print lost, before | now |
 |---|---|---|---|---|
-| 120 photos | 96.9 % | 99.0 % | 0.78 % | 0.51 % |
+| 120 photos | 96.9 % | 99.0 % | 0.78 % | 0.49 % |
 | … black pen (56) | 94.9 % | 98.9 % | | |
 | … blue pen (32) | 99.5 % | 99.5 % | | |
 | … pencil (32) | 97.9 % | 98.9 % | | |

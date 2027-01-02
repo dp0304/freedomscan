@@ -96,8 +96,8 @@ hashes. Addresses with pinned revisions and a second host for mainland China are
 | vitmatte.onnx | 27 499 369 | Apache-2.0 | [ViTMatte small](https://huggingface.co/hustvl/vitmatte-small-composition-1k), hair; [8-bit copy](https://huggingface.co/Xenova/vitmatte-small-composition-1k) | `8216103d998864e122333e17d7d346feb1d6558d96bf08695a9838dba4f114e0` |
 | nerve2x.onnx | 7 145 533 | Apache-2.0 | [NERVE 2× OTF GAN](https://huggingface.co/Phips/NERVE) by Philip Hofmann, trained on CC0 pictures | `85a6f5d8afc1b8cd1d2513ab6f87dafc083c921e9d5a7fb948ccaa98f3c7cb38` |
 
-One more is a part of the package, because it is ours: `nets/handwriting.onnx`, 2 316 846 bytes, the licence of
-this repository, SHA-256 `cdaf05d0ba8b859d52690518ba8aacbf154295c41f927873f2a9bee69975a2b6`.
+One more is a part of the package, because it is ours: `nets/handwriting.onnx`, 2 316 847 bytes, the licence of
+this repository, SHA-256 `a2043ac6b989ab03c09080bda31fec5e9bdc01cf94ab51e01651820c24a9ef21`.
 It was trained from nothing on pages that [`train/handwriting`](train/handwriting) draws with free fonts; the
 README there lists every source and how to make it again.
 
@@ -116,8 +116,9 @@ phone was not measured.
 | Clear photo, 1200 × 1604 → 2400 × 3208 | 27 s: 14 s per megapixel | peak 1.04 GB |
 
 **Handwriting.** On the emulator the network takes 0.10 to 0.14 s for a page of an exam (1600 × 1152), 0.2 to 0.4 s
-with the files that carry the page there and the answer back, also the first time. How much of the ink goes and how
-much print is lost with it, with `cleanExamPaper` on the rendered photographs of `packages/imaging/bench` (1600 /
+with the files that carry the page there and the answer back, also the first time; twice that for the few pages whose
+letters are so small that they are enlarged for it (`withReadableLetters`). How much of the ink goes and how
+much print is lost with it, with `cleanExamPaper` on the rendered photographs of `packages/imaging/bench`, measured with the first network (1600 /
 2400 px on the long side; the fonts of the writing were never trained on), without and with the network:
 
 | | gone before | gone now | print lost before | print lost now |
@@ -140,8 +141,9 @@ much print is lost with it, with `cleanExamPaper` on the rendered photographs of
 | Gray letter | – | – | 0.00 / 0.00 % | 0.00 / 0.00 % |
 | the same, hard light | – | – | 5.05 / 5.63 % | 5.05 / 5.63 % |
 
-On 48 forms filled in by real people (NIST Special Database 19) 99 % of the writing is found and 0.05 % of the print
-taken for writing; on 150 drawn pages in held-out fonts and hands 93 % and 0.29 %. More in [`train/handwriting`](train/handwriting).
+On 48 forms filled in by real people (NIST Special Database 19) 99 % of the writing is found and 0.04 % of the print
+taken for writing; on 150 drawn pages in held-out fonts and hands 94 % and 0.33 %; on 120 photographed papers of Chinese
+schools, through the whole app, 99 % and 0.5 %. More in [`train/handwriting`](train/handwriting).
 
 **8 bits for NERVE.** `clearGraph` rounds the weights when the network is opened and works with
 bytes in between. On a processor like that of a phone (no matrix unit) this takes 3.5 s per

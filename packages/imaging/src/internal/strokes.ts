@@ -74,7 +74,7 @@ export const VOTE = {
   /** Print this sure stays, whoever stands next to it. */
   sure: -1.8,
   /** The same for ink in a colour, unless most ink of its hue is writing. */
-  sureColour: -4,
+  sureColour: -3,
   /** How much of its neighbours' evidence a region takes over. */
   share: 0.24,
   touching: 4.9,
@@ -90,7 +90,7 @@ export const VOTE = {
   /** … and how much more where there is less of it: a page that is all print gives nothing away. */
   rare: 0.13,
   /** The same for ink in a colour, which is a pen more often than not (`inkLeans` has its say in the evidence). */
-  coloured: -2,
+  coloured: -1.5,
   /** How far print reaches into a pen that crosses it. */
   seam: 5,
   /** Print from which a patch inside a stroke stays: under the stroke, and where the network sees no writing at all. */

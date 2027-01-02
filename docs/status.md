@@ -51,8 +51,8 @@ submodule `freedomscan/`.
 
 | | Tests | State |
 |---|---:|---|
-| Android | 1,011 | Every tool works on the emulator, light and dark, in Traditional Chinese; English and Simplified Chinese were looked at on some screens. Phones, tablets in both directions, a widget, the library in the file picker of other apps. Signs in to a server of one's own: documents, filing rules, news and the requests of an AI go both ways. No sync while the app is closed |
-| iOS | 1,011 | Same screens and logic. Swift versions of the camera, the offline networks, file sharing and the quick actions compile and run on the Mac (Mac Catalyst); the app itself was never compiled, and nothing has run on an iPhone. No widget. A build on GitHub's machines is prepared (`.github/workflows/ios.yml`), not run |
+| Android | 1,090 | Every tool works on the emulator, light and dark, in Traditional Chinese; English and Simplified Chinese were looked at on some screens. Phones, tablets in both directions, a widget, the library in the file picker of other apps. Signs in to a server of one's own: documents, filing rules, news and the requests of an AI go both ways. No sync while the app is closed |
+| iOS | 1,090 | Same screens and logic. Swift versions of the camera, the offline networks, file sharing and the quick actions compile and run on the Mac (Mac Catalyst); the app itself was never compiled, and nothing has run on an iPhone. No widget. A build on GitHub's machines is prepared (`.github/workflows/ios.yml`), not run |
 
 Measured on the emulator (Apple M4 behind it, so a phone will differ):
 

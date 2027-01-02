@@ -85,7 +85,7 @@ The phone apps have three grounds, and each has its own set of inks: `canvas`, `
 | Search fields (`field`) | White | `well` |
 | Tracks and wells (`well`) | A darker green | A lighter green |
 | **Surface** (`Surface`), cards, sheets, fields | White or a pale tint, the inks of the table above | A lighter green, light inks |
-| **Forest** (`Surface on="forest"`), tab bar, docks, action bars, the storage block | #1E3318 with light inks: `text` #FBFEF8, `textSecondary` #DCE8D5, `primary` #C3F56E, `danger` #FFC0AB | #0D140C |
+| **Forest** (`Surface on="forest"`), docks, action bars, the storage block | #1E3318 with light inks: `text` #FBFEF8, `textSecondary` #DCE8D5, `primary` #C3F56E, `danger` #FFC0AB | #0D140C |
 
 It has to be seen that the light ground is green. Do not let it fade to an off-white: the white cards have no shadow and would be gone.
 
@@ -143,7 +143,7 @@ The full list is `hue` in the app's `src/lib/tools.ts`: one tool has the same hu
 The brand scale (`brand.50…900`) and neutral scale (`ink.0…900`) exist for illustrations and charts. Components use roles and hues.
 
 **Gradient:** `linear-gradient(150deg, #DDFCAA 0%, #B2EE57 48%, #8FD63C 100%)` (`--fs-gradient-brand`, `gradient.brand`), with a top sheen (`--fs-highlight`) on filled hero buttons.
-Words and glyphs on it are black at every size. For the scan button, the brand mark, the one hero button of a screen, and the two banners (storage on 我, AI in the toolbox).
+Words and glyphs on it are black at every size. For the scan button, the brand mark, the one hero button of a screen, and the storage block on 我. The scan button of the phone is flat lime (`accent`): it stands beside a white field, and a gradient would make it the loudest thing on a screen that belongs to the papers.
 
 ### Hatch and bars
 
@@ -159,7 +159,7 @@ Everything is drawn in code: SVG in `packages/ui/art/src/{icons,scenes}.mjs`, re
 - **Icons** (68, `icons/<id>.webp`, 48 dp): one per tool. A rounded coloured body with a gradient, one white or paper-coloured detail,
   light from the top left, a soft shadow below. They are green, sand and black. They stand on `surface` without a tile. Use them from 26 to 48 dp.
 - **Scenes** (59, `scenes/<id>.webp`): the result of a tool, on the hue's tint. Paper is white with grey text lines, one element carries the hue,
-  one small badge tells the action (check, arrow, sparkle). Kinds: `wide` and `third` for toolbox cards, `tall` for guide cards,
+  one small badge tells the action (check, arrow, sparkle). Kinds: `wide` and `third` for the cards of the web app's tools, `tall` for guide cards,
   `hero` and `ai` for banners, `desk` and the two states of a page for the welcome demo and the web app's home, and four **messages**: `delivered` (sent), `link_expired`, `link_missing` and `offline`.
 
 Rules for drawing:
@@ -205,7 +205,7 @@ Microsoft JhengHei before SC / YaHei.
 | `subhead` | 14 / 20 (21) | 500 | Nav items, buttons on web, grid card titles |
 | `footnote` | 13 / 18 (20) | 400 | Metadata, helper text |
 | `label` | 12 / 16 (18) | 500 | Pills, section labels, kbd |
-| `caption` | 11 / 14 (16) | 500 | Tab bar labels (iOS), tiny counters |
+| `caption` | 11 / 14 (16) | 500 | Labels in docks, tiny counters |
 
 Type rules:
 
@@ -219,7 +219,7 @@ Type rules:
 
 - **Radii.** `paper` 4 for document thumbnails and pages; `xs` 7 for counters and kbd; `sm` 10 for nav and menu items;
   `control` 13 for web buttons and inputs and for the glyph buttons of the app; `md` 16 for tiles and fields inside a card, menus and toasts;
-  `lg` 20 for web cards, the content panel and dialogs; `card` 24 for mobile cards and the toolbox;
+  `lg` 20 for web cards, the content panel and dialogs; `card` 24 for mobile cards;
   `xl` 28 for mobile sheets, docks and hero art; `full` for buttons with words, chips and labels. A picture inside a card uses the card's radius minus the gap.
 - **Spacing.** Spacing is 4-based (`space` / `--fs-space-*`). Gaps inside a card are 12–16; between cards 16–24;
   between page sections 32–48. Page margins are 16 (phone), 20 (large phone), 24 (tablet), and 32 (web content panel).
@@ -339,13 +339,16 @@ The app draws its own bars and overlays (`src/ui` in the mobile repositories), s
 - **Dock (`Dock`).** The bottom bar of document screens: forest green with light glyphs, top corners `xl`, 64 high plus the safe area,
   3–5 actions as glyph over `caption`. At most one is the **hero**: a 48 gradient circle with a black glyph for what people come for (share).
   A row of suggestion pills may stand above the actions, chosen by the document's type.
-- **Tab bar.** Forest green in both modes. Four tabs plus the scan button (see Mobile screens). The tab in use is a filled glyph in `primary` on a pill, its name in `text`: shape says it, too. A `badge` dot on 我 when the backup failed or two versions wait for a decision, not when the phone is merely offline.
-  A screen reader hears the reason with the name of the tab.
+- **Home bar (`HomeBar`).** What floats at the bottom of home, 全部文件, 想做什麼？ and 全部功能: a white field, 64 high and fully round, and a lime scan button, 84 × 64, 12 apart.
+  There is no tab bar. Behind the bar the canvas fades in (`bg`, 0 → 94 %), so that papers don't show between the two. It grows with the type of the phone up to 1.25 times, is at most 520 wide,
+  and rides 10 above the keyboard. The field is a button everywhere but on 想做什麼？, where it is a real field in the same place. A long press on the scan button opens the capture modes; the camera has them, too.
+- **Large title (`BigTitle`).** 40 / 52, weight 300: 想做什麼？, 全部功能, 全部文件, 我 and the empty home screen. Everything deeper has a `NavBar`. Once the title has scrolled away, its name stands in the bar.
+- **Paper on the table (`ShelfPaper`).** The page itself without a card, its name (`secondary`, 500), one line below it: what is due in `warning`, a sum, or the day. In a row the papers stand on one line; a long one shows its top.
 - **Sheet (`Sheet`).** `elevated`, top corners `xl`; one that holds cards of its own stands on the canvas green instead. A grabber, title left and close right; drag down, tap outside or back closes it.
   Choices, menus and small forms open here. A sheet never opens on top of another one: the first closes.
 - **Question (`ask`).** iOS shows its own alert. Android shows a card (radius 26, title 20, `callout` text) with the answers side by side when they are short,
   the safe answer on the left. The button names the action ("放棄", "移到回收桶"), never "OK".
-- **Toast.** `inverse` block above the dock or tab bar: forest green in light mode, nearly white in dark mode. It stays as long as it takes to read, 4 to 10 s: a second to notice it, 0.2 s for a Chinese character, 0.055 s for a letter,
+- **Toast.** `inverse` block above the dock or the home bar: forest green in light mode, nearly white in dark mode. It stays as long as it takes to read, 4 to 10 s: a second to notice it, 0.2 s for a Chinese character, 0.055 s for a letter,
   two more with a button (`toast-time.ts`). A touch removes it. At most one action (`復原`). A proposal ("以後…都自動放這裡？") has two answers and stays 16 s.
 - **Work that takes time.** Under 300 ms: nothing. Up to 2 s: the button shows a spinner. Longer: `BusyOverlay` with the tool's scene, what is happening in words,
   a real progress bar and a cancel button.
@@ -377,7 +380,7 @@ filter 372, the controls of the camera 320, the list of a comparison 408.
   Mobile uses native sheets (`xl` radius top corners) with a grabber.
 - **Command palette.** `elevated`, `lg` radius, `lg` shadow, a 52-tall input with no border, grouped results with icons, and kbd hints on the right.
   What is called like the words typed comes before what only has to do with them, and the last line looks for them inside the documents.
-- **Toast.** `inverse` background, `onInverse` text, `md` radius, `lg` shadow, a leading status icon and an optional action in `brand.300`. Place it bottom-centre (web) or above the tab bar (mobile).
+- **Toast.** `inverse` background, `onInverse` text, `md` radius, `lg` shadow, a leading status icon and an optional action in `brand.300`. Place it bottom-centre (web) or above what floats at the bottom (mobile).
   Web: 4 s, 8 to 10 when there is something to decide; the pointer or the focus on it stops the clock, an × closes it. Phone: see the mobile frame. Use `aria-live="polite"`, and never steal focus.
 
 ### Showing a change
@@ -477,14 +480,17 @@ The person may be in a hurry, on an old phone, inside WeChat. Each page says who
 ## Mobile screens
 
 - **Background.** The canvas (see Grounds). Groups are `surface` cards with `card` radius (24).
-- **Tab bar.** Four tabs (首頁, 文件, 工具箱, 我) on the dark bar plus the raised **scan button**: a 64 gradient circle with the black scan glyph
-  and a ring in the colour of the bar. A long press on it opens the capture modes.
-- **Home.** Brand row with the AI entry; the search field with the code scanner at its end; one card with eight tools (the person can choose which);
-  one row of slim notices, only when there is something: a scan or an edit that is not finished, papers to look at, what runs out within a month, news of the person's own server;
-  then recent documents as rows. Nothing asks for an account, a rating or money.
+- **Home.** The file comes first. The paper that came in last is large, at the left; beside it its name, "剛剛掃的", and up to three things to do next, as pills (`quiet`, 44 high).
+  A scan or an edit that is not saved stands there instead when it is the last thing somebody did: "繼續" on white, "丟掉" without a ground. Others that wait have a line each.
+  Below: one line of what the app has to say, never two; then the other papers, three in a row (more on wide windows), and "全部 N 份文件".
+  Import, folders and 我 are three plain glyphs at the top right; they scroll away with the page. A dot on 我 when the backup failed or two versions wait for a decision, not when the phone is merely offline; a screen reader hears the reason.
+  No greeting, no grid of icons, no banner, no section heads. Nothing asks for an account, a rating or money.
+- **Home without files.** One sentence in large light type, the lime button "掃一張", a white one for the photos, and a quiet line for PDFs. The home bar leaves its scan button out: one is enough.
+- **想做什麼？** Lines of large light type (23, weight 300; results 24) with hairlines between them, in the words people use: "去掉考卷上的手寫", not "去手寫". No icons: seven sentences read faster than seven pictures.
+  Typing finds functions above and papers below, two in a row; what was found is marked (`primarySubtleStrong`). The keyboard waits for a tap on the field, so that the list is seen first.
+- **全部功能.** Six groups of words as pills. This is the only place where all of them stand, and no picture makes it longer.
 - **Documents.** Filter chips by kind, folders as **coloured folders with real pages sticking out**, then all documents as a paper grid or rows (remembered), sort in the section head.
-- **Toolbox.** A bento: the AI banner, then sections by what people want to do (掃描, 格式轉換, 智慧識別, 編輯與保護, 學習與求職, 實用工具, 其他). Each section leads with one to three
-  **picture cards** on hue tints and continues with a four-column grid of icons. The search field filters all tools, including by synonyms.
+  Select, add and the trash stand in the bar at the top; while documents are selected the action bar takes the place of the home bar.
 - **AI.** Four tabs (通用, 學習, 編輯, 美化); each row is icon, name, one line that says what comes back. A tool that works without a network carries the pill 離線可用.
 - **Me.** The storage card on the brand gradient says first *where the files are* and how much room they take. Then four shortcuts (證件夾, 錯題本, 提醒, 回收桶) and grouped settings
   with coloured glyph tiles and a second line that tells what is inside.

@@ -69,23 +69,23 @@ const FLOOR: u8 = 16;
 /// Share of writing from which a spot starts a region of its own.
 const CUT: f64 = 0.45;
 /// log(writing ÷ print) at which both are equally likely: the network has been taught to spare print.
-const ZERO: f64 = -1.7;
+const ZERO: f64 = -1.8;
 const SLOPE: f64 = 0.94;
 /// Most that one region says for itself, and to its neighbours.
 const MOST: f64 = 4.4;
 /// Regions smaller than this say less.
-const FULL: f64 = 90.0;
+const FULL: f64 = 75.0;
 /// Print this sure stays, whoever stands next to it.
-const SURE: f64 = -2.2;
+const SURE: f64 = -1.8;
 /// The same for ink in a colour, unless most ink of its hue is writing.
 const SURE_COLOUR: f64 = -4.0;
 /// How much of its neighbours' evidence a region takes over.
-const SHARE: f64 = 0.3;
+const SHARE: f64 = 0.24;
 const TOUCHING: f64 = 4.9;
 /// Distance at which two letters have a third of the say in each other, in letter heights.
 const GAP: f64 = 0.65;
 /// Weight of how dark sure writing and sure print are on this page (pencil is paler), and the most it says.
-const TONE: f64 = 1.5;
+const TONE: f64 = 1.0;
 const TONE_MOST: f64 = 4.9;
 /// Steps of darkness (of 32) by which two strokes in one place have a third of the say in each other.
 const UNLIKE: f64 = 14.0;
@@ -96,9 +96,9 @@ const RARE: f64 = 0.13;
 /// The same for ink in a colour, which is a pen more often than not (`ink_leans` has its say in the evidence).
 const COLOURED: f64 = -2.0;
 /// How far print reaches into a pen that crosses it.
-const SEAM: f64 = 3.0;
+const SEAM: f64 = 5.0;
 /// Print from which a patch inside a stroke stays: under the stroke, and where the network sees no writing at all.
-const UNDER: u8 = 160;
+const UNDER: u8 = 130;
 const ALONE: u8 = 190;
 /// The least of such a patch: a few pixels are the network's doubt, a minus sign is ten.
 const PATCH: f64 = 10.0;

@@ -65,23 +65,23 @@ export const VOTE = {
   /** Share of writing from which a spot starts a region of its own. */
   cut: 0.45,
   /** log(writing ÷ print) at which both are equally likely: the network has been taught to spare print. */
-  zero: -1.7,
+  zero: -1.8,
   slope: 0.94,
   /** Most that one region says for itself, and to its neighbours. */
   most: 4.4,
   /** Regions smaller than this say less. */
-  full: 90,
+  full: 75,
   /** Print this sure stays, whoever stands next to it. */
-  sure: -2.2,
+  sure: -1.8,
   /** The same for ink in a colour, unless most ink of its hue is writing. */
   sureColour: -4,
   /** How much of its neighbours' evidence a region takes over. */
-  share: 0.3,
+  share: 0.24,
   touching: 4.9,
   /** Distance at which two letters have a third of the say in each other, in letter heights. */
   gap: 0.65,
   /** Weight of how dark sure writing and sure print are on this page (pencil is paler), and the most it says. */
-  tone: 1.5,
+  tone: 1,
   toneMost: 4.9,
   /** Steps of darkness (of 32) by which two strokes in one place have a third of the say in each other. */
   unlike: 14,
@@ -92,9 +92,9 @@ export const VOTE = {
   /** The same for ink in a colour, which is a pen more often than not (`inkLeans` has its say in the evidence). */
   coloured: -2,
   /** How far print reaches into a pen that crosses it. */
-  seam: 3,
+  seam: 5,
   /** Print from which a patch inside a stroke stays: under the stroke, and where the network sees no writing at all. */
-  under: 160,
+  under: 130,
   alone: 190,
   /** The least of such a patch: a few pixels are the network's doubt, a minus sign is ten. */
   patch: 10,

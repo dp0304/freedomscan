@@ -60,6 +60,8 @@ class Tiles(IterableDataset):
             mm = max(h, w) / DPI * 25.4
             # the app shrinks pages to a fixed long side, so the scale follows from the size of the paper
             side = float(g.choice([1600, 1920, g.uniform(1200, 2300)], p=[0.35, 0.25, 0.4]))
+            if mm > 350:  # two pages side by side: the app enlarges them, their letters are small even so
+                side = float(g.choice([2240, 1600, g.uniform(1500, 2900)], p=[0.45, 0.15, 0.4]))
             dpi = float(np.clip(side / mm * 25.4, 92, 215))
             dark, hand, prt = photo.shoot(g, page, DPI, dpi)
             shelf.extend(self.cut(g, dark, hand, prt))
@@ -91,11 +93,12 @@ def loss_of(logits: torch.Tensor, batch: torch.Tensor, print_cost: float) -> tup
     near = F.max_pool2d(ink, 7, 1, 3)
     # ink that the light has washed away cannot be found, and need not be
     seen = (F.max_pool2d(x, 3, 1, 1) > 0.04).float()
-    # where a pen crosses print both answers matter: the letter below has to survive
+    # where a pen crosses print both answers matter, the print most: the letter below has to survive
     both = (t.amin(1, keepdim=True) > 0.5).float()
-    base = 0.06 + 0.34 * near + ink * (0.1 + 0.9 * seen) * (1 + 2.5 * both)
+    plain = ink * (0.1 + 0.9 * seen)
+    base = 0.06 + 0.34 * near + plain * (1 + 2.5 * both)
     only_print = ((t[:, 1:] > 0.4) & (t[:, :1] < 0.1)).float()
-    w = torch.cat([base * (1 + (print_cost - 1) * only_print), base * 0.8], 1)
+    w = torch.cat([base * (1 + (print_cost - 1) * only_print), (base + 6 * plain * both) * 0.8], 1)
     bce = F.binary_cross_entropy_with_logits(logits, t, reduction="none")
     # hard pixels count more (focal, mild)
     p = torch.sigmoid(logits)
@@ -144,7 +147,7 @@ def check_squares(folder: str, pages: int = 90) -> torch.Tensor:
     for f in sorted(Path(folder).glob("*.pg"))[:pages]:
         page = make.load(f)
         mm = max(page["print"].shape) / DPI * 25.4
-        rows += src.cut(g, *photo.shoot(g, page, DPI, float(np.clip(1600 / mm * 25.4, 92, 215))))[:2]
+        rows += src.cut(g, *photo.shoot(g, page, DPI, float(np.clip((2240 if mm > 350 else 1600) / mm * 25.4, 92, 215))))[:2]
     return torch.from_numpy(np.stack(rows))
 
 

@@ -86,12 +86,38 @@ def _light(g: np.random.Generator, h: int, w: int, hard: float) -> tuple[np.ndar
     return np.clip(up(lit), 0.05, 1), np.minimum(1, up(glare))
 
 
-def shoot(g: np.random.Generator, page: dict[str, np.ndarray], dpi: float, out_dpi: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+# How often a page comes as what. The pages that measure a network keep the mix they have always had, so that its numbers
+# can be compared with those of the networks before it.
+TRAINING = {"photo": 0.6, "scan": 0.1, "digital": 0.05, "binary": 0.05, "cleaned": 0.2}
+MEASURING = {"photo": 0.78, "scan": 0.12, "digital": 0.05, "binary": 0.05}
+
+
+def _cleaned(g: np.random.Generator, img: np.ndarray, dpi: float) -> np.ndarray:
+    """A page that an app or a copier has been at before: paper white, ink black, little in between, no colour; stored
+    small, compressed, sent on and enlarged again. Print and pen are equally black in it, and their edges equally soft."""
+    h, w = img.shape
+    k = min(1.0, g.uniform(85, 170) / dpi)
+    img = cv2.GaussianBlur(img, (0, 0), g.uniform(0.3, 0.8) / k ** 0.5)
+    if k < 0.98:
+        img = cv2.resize(img, (max(8, round(w * k)), max(8, round(h * k))), interpolation=cv2.INTER_AREA)
+    img = img + cv2.GaussianBlur(g.normal(size=img.shape).astype(np.float32), (0, 0), 0.7) * g.uniform(0, 0.03)
+    low, high = g.uniform(0.05, 0.45), g.uniform(0.62, 0.95)
+    img = np.clip((img - low) / (high - low), 0, 1)
+    if g.random() < 0.7:
+        img = np.clip(img + g.uniform(0.2, 1.2) * (img - cv2.GaussianBlur(img, (0, 0), g.uniform(0.7, 1.4))), 0, 1)
+    ok, data = cv2.imencode(".jpg", (img * 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, int(g.uniform(45, 92))])
+    img = cv2.imdecode(data, cv2.IMREAD_GRAYSCALE).astype(np.float32) / 255
+    return cv2.resize(img, (w, h), interpolation=cv2.INTER_CUBIC if g.random() < 0.5 else cv2.INTER_LINEAR) if k < 0.98 else img
+
+
+def shoot(
+    g: np.random.Generator, page: dict[str, np.ndarray], dpi: float, out_dpi: float, looks: dict[str, float] = TRAINING
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """One photograph of a page: darkness, cover of the writing, cover of the print (uint8, same size)."""
     h0, w0 = page["print"].shape
     s = out_dpi / dpi
     h, w = int(h0 * s), int(w0 * s)
-    look = g.choice(["photo", "scan", "digital", "binary"], p=[0.78, 0.12, 0.05, 0.05])
+    look = g.choice(list(looks), p=list(looks.values()))
     hard = float(g.beta(1.2, 2.2)) if look == "photo" else 0.0
 
     # geometry: a little turned, a little curved, cut a little wide or tight
@@ -173,6 +199,8 @@ def shoot(g: np.random.Generator, page: dict[str, np.ndarray], dpi: float, out_d
         img = (img + n * g.uniform(0, 0.12) > g.uniform(0.4, 0.75)).astype(np.float32)
         if g.random() < 0.5:
             img = cv2.GaussianBlur(img, (0, 0), g.uniform(0.3, 0.7))
+    if look == "cleaned":
+        img = _cleaned(g, img, out_dpi)
     u8 = np.clip(img * 255 + 0.5, 0, 255).astype(np.uint8)
     if look == "photo" or g.random() < 0.3:
         ok, data = cv2.imencode(".jpg", u8, [cv2.IMWRITE_JPEG_QUALITY, int(g.uniform(40 if hard > 0.4 else 60, 97))])

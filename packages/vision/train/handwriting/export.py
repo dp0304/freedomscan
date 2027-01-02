@@ -1,6 +1,6 @@
 """Checkpoint → 8-bit ONNX.
 
-    python export.py <last.pt>[,<other.pt>…] <out.onnx> <pages folder>
+    python export.py <last.pt>[=weight][,<other.pt>…] <out.onnx> <pages folder>
 
 Several checkpoints (of runs that went on from each other): the mean of their weights, which is steadier than the
 last of them.
@@ -105,10 +105,11 @@ if __name__ == "__main__":
         raise SystemExit(__doc__)
     from net import InkNet
 
-    cks = [torch.load(p, map_location="cpu", weights_only=True) for p in sys.argv[1].split(",")]
+    names, shares = zip(*((p, float(w or 1)) for p, _, w in (a.partition("=") for a in sys.argv[1].split(","))))
+    cks = [torch.load(p, map_location="cpu", weights_only=True) for p in names]
     last = cks[-1]["net"]
     net = InkNet(**cks[-1]["args"])
-    net.load_state_dict({k: sum(c["net"][k] * (1 / len(cks)) for c in cks) if v.is_floating_point() else v for k, v in last.items()})
+    net.load_state_dict({k: sum(c["net"][k] * (w / sum(shares)) for c, w in zip(cks, shares)) if v.is_floating_point() else v for k, v in last.items()})
     out = Path(sys.argv[2])
     full = out.with_suffix(".fp32.onnx")
     to_onnx(net, full)

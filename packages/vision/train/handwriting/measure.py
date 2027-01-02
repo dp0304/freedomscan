@@ -1,6 +1,6 @@
 """What the finished network says about pages it has never seen.
 
-    python measure.py pages <network.onnx> <folder of pages> <out folder>       pages of `make.py --held-out`
+    python measure.py pages <network.onnx> <folder of pages> <out folder> [--side 2240]   pages of `make.py --held-out`
     python measure.py forms <network.onnx> <hsf_page.zip> <out folder> [--writers 12]
 
 `forms` takes real handwriting: the scanned forms of NIST Special Database 19 (hsf_page.zip, 348 MB, from
@@ -52,7 +52,7 @@ def drawn(folder: Path) -> Iterator[Page]:
         page = make.load(f)
         mm = max(page["print"].shape) / DPI * 25.4
         side = SIDE if n % 4 == 3 else 1.5 * SIDE
-        dark, hand, prt = shrink(list(photo.shoot(g, page, DPI, float(np.clip(side / mm * 25.4, 92, 300)))))
+        dark, hand, prt = shrink(list(photo.shoot(g, page, DPI, float(np.clip(side / mm * 25.4, 92, 300)), photo.MEASURING)))
         yield f.stem, dark, hand, prt
 
 
@@ -105,7 +105,9 @@ def main() -> None:
     a.add_argument("source")
     a.add_argument("out")
     a.add_argument("--writers", type=int, default=12, help="per template")
+    a.add_argument("--side", type=int, default=SIDE, help="2240 for two pages side by side, which the app enlarges")
     o = a.parse_args()
+    globals()["SIDE"] = o.side
     import onnxruntime as ort
 
     options = ort.SessionOptions()

@@ -16,6 +16,7 @@ import numpy as np
 import skia
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import quiz  # noqa: E402
 import texts as T  # noqa: E402
 from formula import Box, Formulas, Pencil, Press, Setter  # noqa: E402
 from glyphs import Library, open_face, weight_range  # noqa: E402
@@ -59,7 +60,13 @@ class Maker:
         )[0]
         if kinds:
             self.kind = r.choice(kinds)
+        if self.kind == "squares" and self.lang not in ("hans", "hant", "ja") or self.kind == "over" and self.lang in LATIN_LANGS and r.random() < 0.7:
+            self.lang = r.choice(["hans", "hans", "hant"])
         w, h = r.choices([(210, 297), (182, 257), (216, 279), (148, 210), (210, 148), (297, 210), (370, 260), (195, 270)], [44, 8, 10, 6, 3, 5, 9, 15])[0]
+        if self.kind == "quiz":
+            if self.lang not in ("hans", "hant"):
+                self.lang = "hans"
+            w, h = r.choice([(420, 297), (420, 297), (210, 297), (210, 297), (370, 260), (195, 270)])
         if self.kind == "receipt":
             w = r.choice([58, 80, 110])
             h = r.uniform(1.4, 3.2) * w
@@ -71,6 +78,8 @@ class Maker:
         if self.kind in ("contract", "receipt", "book", "letter") and r.random() < 0.6:
             self.fill = 0.0
         size = {"receipt": r.uniform(7, 10)}.get(self.kind, r.choice([r.uniform(8, 10), r.uniform(9.5, 12), r.uniform(9.5, 12), r.uniform(12, 17)]))
+        if self.kind == "quiz":
+            size = r.uniform(9.5, 12)
         self.st = s.style(self.lang, size)
         self.st_b = s.style(self.lang, size * r.uniform(1.0, 1.25), self.st.dark) if r.random() < 0.7 else self.st.but(bold=0.03)
         self.st_m = s.style("en", size, self.st.dark, latin=True)
@@ -81,7 +90,11 @@ class Maker:
         self.sums = Formulas(r)
         self._press: Press | None = None  # one face for all formulas of a page
         self.hands: list[Hand] = []
-        if self.fill:
+        if self.fill and self.kind == "quiz":  # gel pens, as black and as thick as the print
+            self.hands.append(Hand(self, r.choices([None, "gel", "ball", "pencil"], [20, 60, 10, 10])[0]))
+            if self.hands[0].pen.kind == "gel" and r.random() < 0.8:
+                self.hands[0].pen.dark = r.uniform(0.88, 1.0)
+        elif self.fill:
             self.hands.append(Hand(self))
             if r.random() < 0.25:
                 self.hands.append(Hand(self))
@@ -961,14 +974,7 @@ class Maker:
                 break
             for c in range(cols):
                 x = x0 + c * (size + (gap if k < 0.5 else 0))
-                s.rect(x, y, x + size, y + size, self.line_mm, d)
-                if inner != "none":
-                    e = d * 0.7
-                    s.rule(x, y + size / 2, x + size, y + size / 2, 0.12, e, "short")
-                    s.rule(x + size / 2, y, x + size / 2, y + size, 0.12, e, "short")
-                    if inner == "star":
-                        s.rule(x, y, x + size, y + size, 0.12, e, "short")
-                        s.rule(x + size, y, x, y + size, 0.12, e, "short")
+                self.frame(x, y, size, self.line_mm, d, inner)
                 if above and r.random() < 0.8:
                     s.text(x + size * 0.1, y - size * 0.1, "".join(r.choice("abcdefghāáǎàēéīíōóūúnghzhsh") for _ in range(r.randint(2, 5))), self.st_m.but(size=size * 0.33, skew=0))
                 ch = T.answer(r, self.lang)[0] if self.lang in LATIN_LANGS else T.han(r, 1, self.lang == "hant")
@@ -981,6 +987,112 @@ class Maker:
                     self.write_in(x, x + size, y + size * 0.86, size * 0.95, ch, True, fit=True)
             y += size + gap
         return y + self.mm(3)
+
+    def frame(self, x: float, y: float, size: float, mm: float, dark: float, inner: str) -> None:
+        """One square for a character, with a cross or a star to aim at."""
+        s = self.s
+        s.rect(x, y, x + size, y + size, mm, dark)
+        if inner != "none":
+            e = dark * 0.7
+            s.rule(x, y + size / 2, x + size, y + size / 2, 0.12, e, "short")
+            s.rule(x + size / 2, y, x + size / 2, y + size, 0.12, e, "short")
+            if inner == "star":
+                s.rule(x, y, x + size, y + size, 0.12, e, "short")
+                s.rule(x + size, y, x, y + size, 0.12, e, "short")
+
+    def squares(self, x0: float, x1: float, y: float) -> float:
+        """Manuscript paper: an essay, one character to a square. Now and then it is the printed example."""
+        r, s = self.r, self.s
+        size = self.mm(r.uniform(5.5, 11.5))
+        gap = 0.0 if r.random() < 0.35 else size * r.uniform(0.08, 0.5)
+        cols = max(1, int((x1 - x0) / size))
+        rows = r.randint(3, 14)
+        dark, mm = r.uniform(0.15, 0.9), self.line_mm * r.uniform(0.7, 1.6)
+        inner = r.choice(["none"] * 6 + ["cross", "star"])
+        blank = not self.writes(1.6)
+        printed = blank and r.random() < 0.25
+        h = self.hand if self.hands else None
+        part = r.uniform(0.3, 1.0) if r.random() < 0.3 else 1.0  # … of the squares are used
+        share = r.uniform(0.62, 0.98)
+        text = ""
+        col = 2
+        for row in range(rows):
+            if y + size > s.h - self.mm(8):
+                break
+            for c in range(cols):
+                x = x0 + c * size
+                self.frame(x, y, size, mm, dark, inner)
+                if row == 0 and c < col or row > part * rows or r.random() < 0.015:
+                    continue
+                if not text:
+                    text = T.running(r, self.lang, r.randint(20, 90)).replace(" ", "")
+                    if r.random() < 0.3:  # a new paragraph
+                        col = c + r.randint(2, 6)
+                ch, text = text[0], text[1:]
+                if printed:
+                    st = self.st.but(size=size * share * 0.95)
+                    s.text(x + (size - st.width(ch)) / 2, y + size * 0.8, ch, st)
+                elif not blank:
+                    self.write_in(x, x + size, y + size * r.uniform(0.84, 0.94), size * share, ch, True, hand=h, fit=True)
+            y += size + gap
+        return y + self.mm(3)
+
+    def models(self, x0: float, x1: float, y: float) -> float:
+        """A printed character at the start of a row of squares (or above it), and the same by hand in all the others."""
+        r, s = self.r, self.s
+        size = self.mm(r.uniform(8, 16))
+        gap = size * r.choice([0.0, r.uniform(0.1, 0.6)])
+        cols = max(2, int((x1 - x0) / size))
+        dark, mm = r.uniform(0.2, 0.9), self.line_mm * r.uniform(0.8, 1.8)
+        inner = r.choice(["cross", "cross", "star", "none"])
+        st = s.style(self.lang, 12, self.st.dark) if r.random() < 0.5 else self.st
+        h = self.hand if self.hands else None
+        for _ in range(r.randint(1, 6)):
+            if y + size > s.h - self.mm(8):
+                break
+            word = T.han(r, r.choice([1, 1, 1, 2, 4]), self.lang == "hant")
+            shown = r.choice([1, 1, 1, 2]) * len(word)
+            big = st.but(size=size * r.uniform(0.6, 0.86))
+            written = self.writes(1.4)
+            for c in range(cols):
+                x, ch = x0 + c * size, word[c % len(word)]
+                self.frame(x, y, size, mm, dark, inner)
+                if c < shown:
+                    s.text(x + (size - big.width(ch)) / 2, y + size * 0.5 + big.size * 0.37, ch, big)
+                elif c < 2 * shown and r.random() < 0.15:  # to be traced
+                    s.text(x + (size - big.width(ch)) / 2, y + size * 0.5 + big.size * 0.37, ch, big.but(dark=r.uniform(0.12, 0.45)))
+                elif written and r.random() < 0.95:
+                    self.write_in(x, x + size, y + size * 0.9, size * r.uniform(0.8, 1.0), ch, True, hand=h, fit=True)
+            y += size + gap
+        return y + self.mm(3)
+
+    def over(self, x0: float, x1: float, y: float) -> float:
+        """Close printed lines, and answers, notes and corrections written between, onto and across them."""
+        r, s = self.r, self.s
+        lead = self.st.size * r.uniform(1.15, 2.0)
+        top = y
+        y, placed = s.flow([("t", T.running(r, self.lang, r.randint(40, 320)))], x0, x1, y + lead, self.st, lead, indent=r.choice([0, 2]) * self.st.size)
+        for _ in range(r.choice([1, 2, 2, 3])):
+            self.marks_on(placed, 1.2)
+        em = self.st.size
+        for _ in range(r.choice([1, 2, 2, 3, 4, 6])):
+            if not self.writes(1.2):
+                continue
+            h = self.hand
+            size = min(em * r.uniform(0.85, 2.4), 1.25 * h.size)
+            t = T.answer(r, self.lang) if r.random() < 0.45 else T.sentence(r, self.lang)
+            x = r.uniform(x0, x0 + 0.75 * (x1 - x0))
+            while len(t) > 1 and x + h.writer.measure(t, size) > x1 + self.mm(6):
+                t = t[:-1]
+            at = r.uniform(top + 0.6 * lead, y - 0.3 * lead)
+            h.writer.write(x, at, t, size, r.gauss(0, 0.02))
+            if r.random() < 0.2:
+                w = h.writer.measure(t, size)
+                h.pen.line(x, at + 0.2 * size, x + w, at + 0.2 * size + r.gauss(0, 0.06) * size)
+            elif r.random() < 0.08:
+                w = h.writer.measure(t, size)
+                h.pen.ring(x + w / 2, at - 0.35 * size, 0.55 * w + 0.3 * size, 0.85 * size)
+        return y - lead + self.lead * r.uniform(0.9, 1.6)
 
     def passage(self, x0: float, x1: float, y: float) -> float:
         r, s = self.r, self.s
@@ -1167,6 +1279,8 @@ class Maker:
             "figures": {"figure": 6, "gaps": 1, "open": 1.5, "choice": 1},
             "drill": {"drill": 5, "column_sums": 2, "copies": 2, "section": 0.7},
             "grids": {"cells": 5, "copies": 2, "gaps": 1, "section": 0.7},
+            "squares": {"squares": 5, "models": 2, "section": 1, "gaps": 0.7, "passage": 0.4},
+            "over": {"over": 6, "passage": 1, "gaps": 1.5, "choice": 1.5, "section": 1, "open": 0.5},
         }.get(self.kind)
         if self.kind == "exam" and self.lang in ("hans", "hant") and r.random() < 0.25:
             self.seal_line()
@@ -1175,6 +1289,9 @@ class Maker:
             y = m * r.uniform(0.6, 1)
             if self.kind == "receipt":
                 self.receipt(x0, x1, y)
+                continue
+            if self.kind == "quiz":
+                quiz.page(self, x0, x1)
                 continue
             if c == 0 and r.random() < 0.8:
                 y = self.head(x0, x1, y)
@@ -1189,6 +1306,8 @@ class Maker:
                     continue
                 last = name
                 y = getattr(self, name)(x0, x1, y) + self.mm(r.uniform(0, 3))
+        if self.kind == "quiz" and r.random() < 0.7:
+            return
         self.trimmings(m)
         self.loose_marks()
 

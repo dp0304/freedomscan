@@ -9,7 +9,9 @@
 //!
 //! It runs on every photographed page, before anybody knows which way is up, and most pages are flat. So the page may lie on its side, and
 //! what both directions need (even light, text lines) is found once, on a small copy.
-use crate::dewarp::{Bend, Curl, Frame, Line, Mark, Text, by_place, edges_in, lines_in, place, plan, trim_to_page};
+use std::array::from_fn;
+
+use crate::dewarp::{Bend, Curl, Frame, Line, Mark, Text, by_place, edges_in, lines_in, place, plan, trimmed};
 use crate::divide::{Divider, paper_gain};
 use crate::image::Image;
 use crate::num::{byte, clamp, round};
@@ -34,7 +36,38 @@ pub struct Flat {
     /// How far lines were bent at most (pixels): lines of text, and margins and sides of the page.
     pub bow: f64,
     pub side_bow: f64,
+    pub bend: PageBend,
 }
+
+/// What made a bent page flat, free of its size. The page can be laid flat in the same way at another one; measured twice, a bend comes out a
+/// little different each time, and what was found on one flat page does not lie in the same place on the other.
+pub struct PageBend {
+    /// The lines ran from top to bottom: x and y change places in all that follows.
+    pub lying: bool,
+    /// What was left of the flat page (`trimmed`).
+    pub part: Option<[f64; 4]>,
+    /// Bent from left to right, and (after that is put right) from top to bottom.
+    pub across: Option<BendWay>,
+    pub sides: Option<BendWay>,
+}
+
+/// One way in which a page was bent. What lies at p along the flat page comes from `at`, and what lies at q across it from a + b · q; all are
+/// shares of the page, told for `NODES` places p from one end to the other.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct BendWay {
+    /// How far lines were bent at most, as a share of the longer side.
+    pub bow: f64,
+    /// The flat page, along and across, as shares of the bent one.
+    pub long: f64,
+    pub wide: f64,
+    pub at: [f64; NODES],
+    pub a: [f64; NODES],
+    pub b: [f64; NODES],
+}
+
+/// Places at which a bend is told. Paper bends softly: a line from one to the next is off by less than a tenth of a pixel.
+pub const NODES: usize = 65;
 
 /// Size of the copy that is looked at.
 const VIEW: usize = 1000;
@@ -87,9 +120,106 @@ pub fn flatten_page(img: &Image, drawn: &Image, o: &Options) -> Option<Flat> {
     if across.is_none() && sides.is_none() {
         return None;
     }
-    let image = resampled(drawn, across.as_ref(), sides.as_ref(), lying);
+    let mut image = resampled(drawn, across.as_ref().map(FlatMap::from), sides.as_ref().map(FlatMap::from), lying);
+    let mut part = None;
+    if o.crop {
+        let (left, of) = trimmed(image, None);
+        image = left;
+        part = Some(of.map(short));
+    }
     let bow = |curl: &Option<Curl>| curl.as_ref().map_or(0.0, |c| c.bow);
-    Some(Flat { image: if o.crop { trim_to_page(image) } else { image }, bow: bow(&across), side_bow: bow(&sides) })
+    let (long, wide) = if lying { (height, width) } else { (width, height) };
+    let (rows, columns) = across.as_ref().map_or((wide, long), |c| (c.height, c.width));
+    let bend = PageBend {
+        lying,
+        part,
+        across: across.as_ref().map(|c| BendWay::of(c, long, wide, img.long_side())),
+        sides: sides.as_ref().map(|c| BendWay::of(c, rows, columns, img.long_side())),
+    };
+    Some(Flat { image, bow: bow(&across), side_bow: bow(&sides), bend })
+}
+
+/// A page whose bend is known, laid flat.
+pub fn lay_flat(img: &Image, bend: &PageBend) -> Image {
+    let (long, wide) = if bend.lying { (img.height, img.width) } else { (img.width, img.height) };
+    let across = bend.across.as_ref().map(|way| way.curl(long, wide));
+    let (rows, columns) = across.as_ref().map_or((wide, long), |c| (c.height, c.width));
+    let sides = bend.sides.as_ref().map(|way| way.curl(rows, columns));
+    let image = resampled(img, across.as_ref().map(FlatMap::from), sides.as_ref().map(FlatMap::from), bend.lying);
+    if bend.part.is_some() { trimmed(image, bend.part).0 } else { image }
+}
+
+fn short(v: f64) -> f64 {
+    round(v * 1e5) / 1e5
+}
+
+impl BendWay {
+    /// A curl of a page `long` × `wide` pixels (along and across), as shares of it.
+    fn of(c: &Curl, long: usize, wide: usize, side: usize) -> Self {
+        // (between two columns, and half a column on beyond the first and the last)
+        let there = |v: &[f32], k: usize| {
+            let q = (k as f64 / (NODES - 1) as f64) * c.width as f64 - 0.5;
+            let i = clamp(q.floor(), 0.0, c.width.saturating_sub(2) as f64) as usize;
+            let j = (i + 1).min(c.width - 1);
+            v[i] as f64 + (v[j] as f64 - v[i] as f64) * (q - i as f64)
+        };
+        let (along, across) = (long as f64, wide as f64);
+        Self {
+            bow: short(c.bow / side as f64),
+            long: short(c.width as f64 / along),
+            wide: short(c.height as f64 / across),
+            at: from_fn(|k| short(there(&c.x, k) / along)),
+            a: from_fn(|k| short(there(&c.a, k) / across)),
+            b: from_fn(|k| short((there(&c.b, k) * c.height as f64) / across)),
+        }
+    }
+
+    /// The same bend on a page `long` × `wide` pixels.
+    fn curl(&self, long: usize, wide: usize) -> Known {
+        let (along, across) = (long as f64, wide as f64);
+        let (width, height) = (round(self.long * along).max(1.0) as usize, round(self.wide * across).max(1.0) as usize);
+        let (mut x, mut a, mut b) = (Vec::with_capacity(width), Vec::with_capacity(width), Vec::with_capacity(width));
+        for i in 0..width {
+            let q = ((i as f64 + 0.5) / width as f64) * (NODES - 1) as f64;
+            let k = (q as usize).min(NODES - 2);
+            let there = |v: &[f64; NODES]| v[k] + (v[k + 1] - v[k]) * (q - k as f64);
+            x.push((there(&self.at) * along) as f32);
+            a.push((there(&self.a) * across) as f32);
+            b.push(((there(&self.b) * across) / height as f64) as f32);
+        }
+        Known { width, height, x, a, b }
+    }
+}
+
+/// A bend at the size of a page.
+struct Known {
+    width: usize,
+    height: usize,
+    x: Vec<f32>,
+    a: Vec<f32>,
+    b: Vec<f32>,
+}
+
+/// Where each column of a flat page comes from (see `Curl`), and its size.
+#[derive(Clone, Copy)]
+struct FlatMap<'a> {
+    width: usize,
+    height: usize,
+    x: &'a [f32],
+    a: &'a [f32],
+    b: &'a [f32],
+}
+
+impl<'a> From<&'a Curl> for FlatMap<'a> {
+    fn from(c: &'a Curl) -> Self {
+        Self { width: c.width, height: c.height, x: &c.x, a: &c.a, b: &c.b }
+    }
+}
+
+impl<'a> From<&'a Known> for FlatMap<'a> {
+    fn from(c: &'a Known) -> Self {
+        Self { width: c.width, height: c.height, x: &c.x, a: &c.a, b: &c.b }
+    }
 }
 
 /// Parts of the page in which the direction of the writing is judged: 4 cells of 25 pixels, one every cell.
@@ -411,7 +541,7 @@ fn within(v: f64, last: f64) -> f64 {
 }
 
 /// The page through both maps: rows first (`sides`), then columns (`across`). `lying`: the maps have x and y changed.
-fn resampled(img: &Image, across: Option<&Curl>, sides: Option<&Curl>, lying: bool) -> Image {
+fn resampled(img: &Image, across: Option<FlatMap>, sides: Option<FlatMap>, lying: bool) -> Image {
     let (width, height) = (img.width, img.height);
     let (out_w, out_h) = match (sides, across) {
         (Some(s), _) => (s.height, s.width),
@@ -431,8 +561,8 @@ fn resampled(img: &Image, across: Option<&Curl>, sides: Option<&Curl>, lying: bo
             let j = (i + 1).min(c.width - 1);
             let f = q - i as f64;
             let between = |v: &[f32]| v[i] as f64 + (v[j] as f64 - v[i] as f64) * f;
-            x = between(&c.x);
-            y = between(&c.a) + between(&c.b) * y;
+            x = between(c.x);
+            y = between(c.a) + between(c.b) * y;
         }
         if lying { (y, x) } else { (x, y) }
     };

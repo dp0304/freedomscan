@@ -7,7 +7,7 @@ use super::{address, filled, given, handle, put};
 use crate::book::{find_gutter, without_gutter_shadow};
 use crate::carbon::{self, clean_carbon_form};
 use crate::dewarp::{Bend, dewarp_page};
-use crate::flatten::{self, flatten_page};
+use crate::flatten::{self, BendWay, PageBend, flatten_page, lay_flat};
 use crate::image::Image;
 use crate::page::Page;
 use crate::pageedges::{Outside, POINTS, cover_edges, page_edges, points};
@@ -61,7 +61,8 @@ pub unsafe extern "C" fn scan_page_cover(page: *const Page, counts: *const f64, 
 }
 
 /// The page laid flat (`flatten::Options`, NaN: the usual). `drawn`: the same page with other pixels, which are the ones that come out, or null.
-/// Writes how far lines of text, and the sides, were bent. Null when it is flat.
+/// Writes how far lines of text, and the sides, were bent, and how (`Told`). Null when it is flat. `known`: how it was bent at another size, or
+/// null; then that is what is made flat, and nothing is measured.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn scan_page_flatten(
     page: *const Page,
@@ -69,15 +70,42 @@ pub unsafe extern "C" fn scan_page_flatten(
     least: f64,
     focal: f64,
     crop: u32,
-    out: *mut f64,
+    known: *const Told,
+    out: *mut Told,
 ) -> *mut Image {
     let img = &*unsafe { &*page }.of.img;
     let drawn = if drawn.is_null() { img } else { unsafe { filled(drawn) } };
+    if let Some(known) = unsafe { known.as_ref() } {
+        return handle(lay_flat(drawn, &known.bend()));
+    }
     let Some(flat) = flatten_page(img, drawn, &flatten::Options { crop: crop != 0, least: given(least), focal: given(focal) }) else {
         return null_mut();
     };
-    unsafe { put(out, &[flat.bow, flat.side_bow]) };
+    unsafe { out.write(Told::new([flat.bow, flat.side_bow], &flat.bend)) };
     handle(flat.image)
+}
+
+/// How a page is bent, as numbers; NaN: not there.
+#[repr(C)]
+pub struct Told {
+    /// Pixels: text lines, and sides.
+    bow: [f64; 2],
+    lying: f64,
+    part: [f64; 4],
+    ways: [BendWay; 2],
+}
+
+impl Told {
+    fn new(bow: [f64; 2], bend: &PageBend) -> Self {
+        let ways = [bend.across, bend.sides]
+            .map(|way| way.unwrap_or(BendWay { bow: f64::NAN, long: 0.0, wide: 0.0, at: [0.0; _], a: [0.0; _], b: [0.0; _] }));
+        Self { bow, lying: f64::from(u8::from(bend.lying)), part: bend.part.unwrap_or([f64::NAN; 4]), ways }
+    }
+
+    fn bend(&self) -> PageBend {
+        let [across, sides] = self.ways.map(|way| (!way.bow.is_nan()).then_some(way));
+        PageBend { lying: self.lying != 0.0, part: (!self.part[0].is_nan()).then_some(self.part), across, sides }
+    }
 }
 
 /// `dewarp::dewarp_page`, NaN: the usual

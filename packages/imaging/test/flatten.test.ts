@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { flattenPage, type RgbaImage, rotate, smartHd } from "../src/index.ts";
+import { flattenPage, type PageBend, resize, type RgbaImage, rotate, smartHd } from "../src/index.ts";
 import { drawFinger, rng, solid } from "./helpers.ts";
 import { camera, glyph, scribble } from "./modes-synth.ts";
 
@@ -77,6 +77,13 @@ function marginBend(img: RgbaImage): number {
   return worst;
 }
 
+/** How far two pictures are apart on average. */
+function apart(a: RgbaImage, b: RgbaImage): number {
+  let sum = 0;
+  for (let i = 1; i < a.data.length; i += 4) sum += Math.abs(a.data[i] - b.data[i]);
+  return sum / (a.data.length / 4);
+}
+
 describe("flattenPage", () => {
   it("straightens the margins of a page rolled from top to bottom", () => {
     const bent = camera(rolled(textPage(), 0.08), { ca: 0 });
@@ -100,9 +107,28 @@ describe("flattenPage", () => {
     }
   });
 
+  it("lays a page flat as it was laid flat before, at another size", { timeout: 30_000 }, () => {
+    for (const bent of [camera(rolled(textPage(), 0.08), { ca: 0 }), rotate(camera(bowed(textPage(), 0.05), { ca: 0 }), 90)]) {
+      const first = flattenPage(bent);
+      const bend = JSON.parse(JSON.stringify(first.bend)) as PageBend;
+      expect(bend.across ?? bend.sides).toBeDefined();
+      // at the same size it is the same page
+      const again = flattenPage(bent, { bend });
+      expect([again.image.width, again.image.height, again.bend]).toEqual([first.image.width, first.image.height, bend]);
+      expect(Math.abs(again.bow - first.bow) + Math.abs(again.sideBow - first.sideBow)).toBeLessThan(0.05);
+      expect(apart(again.image, first.image)).toBeLessThan(0.6);
+      // and at twice the size everything lies where it did
+      const large = flattenPage(resize(bent, 2 * bent.width, 2 * bent.height), { bend }).image;
+      expect(Math.abs(large.width - 2 * first.image.width) + Math.abs(large.height - 2 * first.image.height)).toBeLessThan(4);
+      expect(apart(resize(large, first.image.width, first.image.height), first.image)).toBeLessThan(3);
+    }
+    const page = textPage();
+    expect(flattenPage(page, { bend: {} })).toEqual({ image: page, flat: true, bow: 0, sideBow: 0, bend: null });
+  });
+
   it("gives flat pages back untouched, printed or written by hand, however they lie", () => {
     const print = camera(textPage(), { ca: 0 });
-    expect(flattenPage(print)).toEqual({ image: print, flat: true, bow: 0, sideBow: 0 });
+    expect(flattenPage(print)).toEqual({ image: print, flat: true, bow: 0, sideBow: 0, bend: null });
     for (const turn of [90, 180, 270] as const) {
       const turned = rotate(print, turn);
       expect(flattenPage(turned).image).toBe(turned);

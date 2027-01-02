@@ -2,7 +2,7 @@
  * Pure helpers for the scan pipeline (no imaging import, so UI code can use them cheaply).
  * The heavy work lives in ./engine.ts and runs in a Web Worker (./scan.worker.ts).
  */
-import type { AutoFixId, DocumentSizeId, FilterMode, MrzFormat, PageEdges, Quad, QuadDetection } from "@freedomscan/imaging";
+import type { AutoFixId, DocumentSizeId, FilterMode, MrzFormat, PageBend, PageEdges, Quad, QuadDetection } from "@freedomscan/imaging";
 
 export type Rotation = 0 | 90 | 180 | 270;
 
@@ -76,6 +76,8 @@ export interface SheetFound {
   edges?: PageEdges;
   /** Bent paper that was laid flat: how far its lines bowed, as a share of the longer side. Absent: it was flat. */
   bow?: number;
+  /** … and how it was bent: the full page is laid flat in the same way. */
+  bend?: PageBend;
 }
 
 /** The same, to be told: in the order it is done. */

@@ -632,11 +632,17 @@ pub fn dewarp_page(img: &Image, side: usize, o: &Bend) -> Image {
 /// figure in the page is never touched) and has a clear edge towards the page (a shadow has none). Rows and columns that are mostly desk are
 /// cut off; what is left gets the colour of the paper there.
 pub fn trim_to_page(img: Image) -> Image {
+    trimmed(img, None).0
+}
+
+/// `trim_to_page`, and what it left: from (x0, y0) up to (x1, y1), as shares of the page. `known`: what it left of the same page at another
+/// size, where it is cut now too.
+pub fn trimmed(img: Image, known: Option<[f64; 4]>) -> (Image, [f64; 4]) {
     let (width, height) = (img.width, img.height);
     let small = fast_downscale(&img, 512);
     let (w, h) = (small.width, small.height);
     if w < 16 || h < 16 {
-        return img;
+        return (img, known.unwrap_or(WHOLE));
     }
     let (fw, fh) = (w as f64, h as f64);
     let light = lumas(&small);
@@ -704,8 +710,8 @@ pub fn trim_to_page(img: Image) -> Image {
             desk[y * w + from..y * w + to].fill(0);
         }
     }
-    if !any {
-        return img;
+    if !any && known.is_none() {
+        return (img, WHOLE);
     }
     let row = |y: usize| desk[y * w..(y + 1) * w].iter().map(|&v| v as u32).sum::<u32>() as f64 / fw > 0.3;
     let column = |x: usize| desk[x..].iter().step_by(w).map(|&v| v as u32).sum::<u32>() as f64 / fh > 0.3;
@@ -722,10 +728,10 @@ pub fn trim_to_page(img: Image) -> Image {
     while right > w - band_x && column(right - 1) {
         right -= 1;
     }
-    let (kx, ky) = (width as f64 / fw, height as f64 / fh);
-    let (x0, y0) = (round(left as f64 * kx) as usize, round(top as f64 * ky) as usize);
-    let x1 = (x0 + 1).max(round(right as f64 * kx) as usize);
-    let y1 = (y0 + 1).max(round(bottom as f64 * ky) as usize);
+    let part = known.unwrap_or([left as f64 / fw, top as f64 / fh, right as f64 / fw, bottom as f64 / fh]);
+    let (x0, y0) = (round(part[0] * width as f64) as usize, round(part[1] * height as f64) as usize);
+    let x1 = (x0 + 1).max(round(part[2] * width as f64) as usize);
+    let y1 = (y0 + 1).max(round(part[3] * height as f64) as usize);
     let mut page = if x0 > 0 || y0 > 0 || x1 < width || y1 < height { cut(&img, x0, y0, x1, y1) } else { img };
     // the rest is painted over, with a pixel more of the small copy: the dark line at the edge of the page
     let grown = dilate(&desk, w, 1, 1);
@@ -745,8 +751,10 @@ pub fn trim_to_page(img: Image) -> Image {
             *p = pack(*p, r, g, b);
         }
     }
-    page
+    (page, part)
 }
+
+const WHOLE: [f64; 4] = [0.0, 0.0, 1.0, 1.0];
 
 /// The part of a picture from (x0, y0) up to (x1, y1), as far as there is any.
 pub fn cut(img: &Image, x0: usize, y0: usize, x1: usize, y1: usize) -> Image {

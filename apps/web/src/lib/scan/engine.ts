@@ -584,9 +584,10 @@ export function createEngine(host: EngineHost) {
     if (wish.flat !== "never" && (!replay || replay.bow)) {
       const long = Math.max(image.width, image.height);
       const minBow = replay?.bow ? (replay.bow * long) / 2 : wish.flat === "auto" ? VISIBLE_BOW * long : undefined;
-      const r = attempt(timings, "flatten", () => im.flattenPage(image, { pixels, ...(minBow === undefined ? {} : { minBow }) }));
+      const r = attempt(timings, "flatten", () => im.flattenPage(image, { pixels, ...(replay?.bend ? { bend: replay.bend } : minBow === undefined ? {} : { minBow }) }));
       if (r && !r.flat) {
         found.bow = Math.max(r.bow, r.sideBow) / long;
+        if (r.bend) found.bend = r.bend;
         pixels = r.image;
       }
     }

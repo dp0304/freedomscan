@@ -13,7 +13,7 @@
  * So the page may lie on its side, and what both directions need (even light, text lines) is found
  * once, on a small copy.
  */
-import { type CurlFrame, type DewarpOptions, edgesIn, type LineDetection, type LineObs, linesIn, type PageCurl, planCurl, trimToPage } from "./dewarp.ts";
+import { type CurlFrame, type DewarpOptions, edgesIn, type LineDetection, type LineObs, linesIn, type PageCurl, type PagePart, planCurl, trimmed } from "./dewarp.ts";
 import { native } from "./internal/native.ts";
 import { estimatePaper, normalizeToPaper } from "./internal/paper.ts";
 import { fastDownscale, packedPixels } from "./internal/resample.ts";
@@ -32,6 +32,35 @@ export interface FlattenOptions extends Pick<DewarpOptions, "focalLength"> {
    * the paper on over the table, they can't be seen any more.
    */
   pixels?: RgbaImage;
+  /**
+   * How the page is bent, if it was laid flat before, at whatever size: it is laid flat in the same way, and
+   * nothing is measured. Measured twice, a bend comes out a little different each time, and what was found on
+   * one flat page does not lie in the same place on the other.
+   */
+  bend?: PageBend;
+}
+
+/** What made a bent page flat. Free of its size, and plain data: it can be kept with the page. */
+export interface PageBend {
+  /** The lines ran from top to bottom: x and y change places in all that follows. */
+  lying?: boolean;
+  /** Bent from left to right, and (after that is put right) from top to bottom. */
+  across?: BendWay;
+  sides?: BendWay;
+  /** What was left of the flat page (see `cropToEdges`). */
+  part?: PagePart;
+}
+
+/** One way in which a page was bent. What lies at p along the flat page comes from `at`, and what lies at q across it from a + b · q; all are shares of the page, told for `NODES` places p from one end to the other. */
+export interface BendWay {
+  /** How far lines were bent at most, as a share of the longer side. */
+  bow: number;
+  /** The flat page, along and across, as shares of the bent one. */
+  long: number;
+  wide: number;
+  at: number[];
+  a: number[];
+  b: number[];
 }
 
 export interface FlattenResult {
@@ -41,6 +70,8 @@ export interface FlattenResult {
   /** How far lines were bent at most (input pixels): text lines, and margins and page sides. */
   bow: number;
   sideBow: number;
+  /** How it was bent; null if it was flat. */
+  bend: PageBend | null;
 }
 
 /** Size of the analysis copy. */
@@ -63,10 +94,12 @@ export function flattenPage(img: RgbaImage, opts: FlattenOptions = {}): FlattenR
   assertImage(img, "flattenPage");
   const drawn = opts.pixels ?? img;
   if (drawn.width !== img.width || drawn.height !== img.height) throw new RangeError(`@freedomscan/imaging: flattenPage: pixels are ${drawn.width}×${drawn.height}, the page ${img.width}×${img.height}`);
-  const asItIs: FlattenResult = { image: drawn, flat: true, bow: 0, sideBow: 0 };
+  const asItIs: FlattenResult = { image: drawn, flat: true, bow: 0, sideBow: 0, bend: null };
   const done = native()?.flattened(img, opts);
   if (done) return done.found ?? asItIs;
-  const least = opts.minBow ?? Math.max(2, 0.0015 * Math.max(img.width, img.height));
+  const long = Math.max(img.width, img.height);
+  if (opts.bend) return laidFlat(drawn, opts.bend, long);
+  const least = opts.minBow ?? Math.max(2, 0.0015 * long);
   const model: DewarpOptions = { minCurlPx: least, cropToEdges: opts.cropToEdges ?? true, ...(opts.focalLength ? { focalLength: opts.focalLength } : {}) };
   // judged on an evenly lit copy: the edge of a shadow is not the side of the page
   const copy = fastDownscale(img, VIEW).image;
@@ -81,9 +114,78 @@ export function flattenPage(img: RgbaImage, opts: FlattenOptions = {}): FlattenR
   const across = rowCurl(page, model);
   const sides = sideCurl(across ? straightened(page, across) : page, model);
   if (!across && !sides) return asItIs;
-  const image = resampled(drawn, across, sides, lying);
-  return { image: model.cropToEdges ? trimToPage(image) : image, flat: false, bow: across?.maxBow ?? 0, sideBow: sides?.maxBow ?? 0 };
+  let image = resampled(drawn, across && mapOf(across), sides && mapOf(sides), lying);
+  const bend: PageBend = {};
+  if (lying) bend.lying = true;
+  const along = lying ? img.height : img.width;
+  const down = lying ? img.width : img.height;
+  if (across) bend.across = wayOf(across, along, down, long);
+  if (sides) bend.sides = wayOf(sides, across ? across.height : down, across ? across.width : along, long);
+  if (model.cropToEdges) {
+    const r = trimmed(image);
+    image = r.image;
+    bend.part = r.part.map(short) as PagePart;
+  }
+  return { image, flat: false, bow: across?.maxBow ?? 0, sideBow: sides?.maxBow ?? 0, bend };
 }
+
+/** Places at which a bend is told. Paper bends softly: a line from one to the next is off by less than a tenth of a pixel. */
+export const NODES = 65;
+
+const short = (v: number): number => Math.round(v * 1e5) / 1e5 + 0; // (no -0)
+
+/** A curl of a page `long` × `wide` pixels (along and across), as shares of it. */
+function wayOf({ maxBow, width, height, map }: PageCurl, long: number, wide: number, side: number): BendWay {
+  const at: number[] = [];
+  const a: number[] = [];
+  const b: number[] = [];
+  for (let k = 0; k < NODES; k++) {
+    // (between two columns, and half a column on beyond the first and the last)
+    const q = (k / (NODES - 1)) * width - 0.5;
+    const i = clamp(Math.floor(q), 0, Math.max(0, width - 2));
+    const j = Math.min(width - 1, i + 1);
+    const f = q - i;
+    const there = (v: Float32Array): number => v[i] + (v[j] - v[i]) * f;
+    at.push(short(there(map.srcX) / long));
+    a.push(short(there(map.rowA) / wide));
+    b.push(short((there(map.rowB) * height) / wide));
+  }
+  return { bow: short(maxBow / side), long: short(width / long), wide: short(height / wide), at, a, b };
+}
+
+/** The same bend on a page `long` × `wide` pixels. */
+function curlOf(way: BendWay, long: number, wide: number): FlatMap {
+  const width = Math.max(1, Math.round(way.long * long));
+  const height = Math.max(1, Math.round(way.wide * wide));
+  const out: FlatMap = { width, height, srcX: new Float32Array(width), rowA: new Float32Array(width), rowB: new Float32Array(width) };
+  for (let i = 0; i < width; i++) {
+    const q = ((i + 0.5) / width) * (NODES - 1);
+    const k = Math.min(NODES - 2, Math.floor(q));
+    const f = q - k;
+    const there = (v: readonly number[]): number => v[k] + (v[k + 1] - v[k]) * f;
+    out.srcX[i] = there(way.at) * long;
+    out.rowA[i] = there(way.a) * wide;
+    out.rowB[i] = (there(way.b) * wide) / height;
+  }
+  return out;
+}
+
+/** A page whose bend is known. */
+function laidFlat(img: RgbaImage, bend: PageBend, side: number): FlattenResult {
+  const lying = bend.lying ?? false;
+  const along = lying ? img.height : img.width;
+  const down = lying ? img.width : img.height;
+  const across = bend.across ? curlOf(bend.across, along, down) : null;
+  const sides = bend.sides ? curlOf(bend.sides, across ? across.height : down, across ? across.width : along) : null;
+  if (!across && !sides) return { image: img, flat: true, bow: 0, sideBow: 0, bend: null };
+  const image = resampled(img, across, sides, lying);
+  return { image: bend.part ? trimmed(image, bend.part).image : image, flat: false, bow: (bend.across?.bow ?? 0) * side, sideBow: (bend.sides?.bow ?? 0) * side, bend };
+}
+
+/** Where each column of a flat page comes from, and its size. */
+type FlatMap = PageCurl["map"] & { width: number; height: number };
+
+const mapOf = ({ map, width, height }: PageCurl): FlatMap => ({ ...map, width, height });
 
 function sheetOf(luma: Uint8Array, w: number, h: number, W: number, H: number): Sheet {
   const dark = new Uint8Array(w * h);
@@ -361,23 +463,23 @@ const within = (v: number, last: number): number => (v < 0 ? Math.min(BESIDE, la
 const BESIDE = 3;
 
 /** The page through both maps: rows first (`sides`), then columns (`across`). `lying`: the maps have x and y changed. */
-function resampled(img: RgbaImage, across: PageCurl | null, sides: PageCurl | null, lying: boolean): RgbaImage {
+function resampled(img: RgbaImage, across: FlatMap | null, sides: FlatMap | null, lying: boolean): RgbaImage {
   const W = img.width;
   const H = img.height;
-  const outW = sides ? sides.height : (across as PageCurl).width;
-  const outH = sides ? sides.width : (across as PageCurl).height;
+  const outW = sides ? sides.height : (across as FlatMap).width;
+  const outH = sides ? sides.width : (across as FlatMap).height;
   const src = packedPixels(img.data);
   const out = new Uint8ClampedArray(4 * outW * outH);
   const next = lying ? 4 * outH : 4;
   for (let v = 0; v < outH; v++) {
-    const yb = sides ? sides.map.srcX[v] : v + 0.5;
-    const a = sides ? sides.map.rowA[v] : 0;
-    const b = sides ? sides.map.rowB[v] : 1;
+    const yb = sides ? sides.srcX[v] : v + 0.5;
+    const a = sides ? sides.rowA[v] : 0;
+    const b = sides ? sides.rowB[v] : 1;
     for (let u = 0, o = lying ? 4 * v : 4 * v * outW; u < outW; u++, o += next) {
       let x = a + b * (u + 0.5);
       let y = yb;
       if (across) {
-        const { srcX, rowA, rowB } = across.map;
+        const { srcX, rowA, rowB } = across;
         const q = clamp(x - 0.5, 0, across.width - 1.001);
         const i = q | 0;
         const j = Math.min(across.width - 1, i + 1);

@@ -172,7 +172,7 @@ export {
   flattenBookSpread,
   type PageCurl,
 } from "./dewarp.ts";
-export { flattenPage, type FlattenOptions, type FlattenResult } from "./flatten.ts";
+export { flattenPage, type BendWay, type FlattenOptions, type FlattenResult, type PageBend } from "./flatten.ts";
 export { coverEdges, pageEdges, type PageEdges } from "./pageedges.ts";
 export { SMART_HD_STEPS, smartHd, type SmartHdOptions, type SmartHdResult, type SmartHdStep } from "./smarthd.ts";
 export { countObjects, type CountedObject, type CountOptions, type CountResult } from "./count.ts";

@@ -20,6 +20,7 @@ import { type Native, type PaperCells, useNative } from "../internal/native.ts";
 import type { PaperModel } from "../internal/paper.ts";
 import type { TextOver } from "../internal/printing.ts";
 import { packedPixels } from "../internal/resample.ts";
+import { type BendWay, NODES, type PageBend } from "../flatten.ts";
 import type { FilterMode } from "../modes.ts";
 import type { MoireAnalysis } from "../moire.ts";
 import type { PageEdges } from "../pageedges.ts";
@@ -97,7 +98,7 @@ interface Exports {
   scan_page_uncover(page: number): number;
   scan_page_edges(page: number, around: number, out: number): number;
   scan_page_cover(page: number, counts: number, depths: number): number;
-  scan_page_flatten(page: number, drawn: number, least: number, focal: number, crop: number, out: number): number;
+  scan_page_flatten(page: number, drawn: number, least: number, focal: number, crop: number, known: number, out: number): number;
   scan_page_unroll(page: number, side: number, least: number, focal: number, below: number, arc: number, crop: number): number;
   scan_page_gutter(page: number, out: number): void;
   scan_page_fold(page: number, most: number): number;
@@ -126,6 +127,22 @@ const FIXES = { replayed: 1, specks: 2, beforeLook: 4, dry: 8 } as const;
 
 /** Room for the numbers that go in and out, doubles: moiré has 11, and 5 for each of its ten peaks. */
 const NUMBERS = 64 * 8;
+
+/** A bend as numbers: how far lines were bent both ways (pixels), whether the page lies, the part of it that was left, and both ways (NaN: not there). */
+const WAY = 3 + 3 * NODES;
+const BEND = 2 + 5 + 2 * WAY;
+
+const wayNumbers = (way: BendWay | undefined): number[] => (way ? [way.bow, way.long, way.wide, ...way.at, ...way.a, ...way.b] : new Array<number>(WAY).fill(NaN));
+const bendNumbers = ({ lying, part, across, sides }: PageBend): Float64Array => Float64Array.from([0, 0, lying ? 1 : 0, ...(part ?? [NaN, NaN, NaN, NaN]), ...wayNumbers(across), ...wayNumbers(sides)]);
+
+function bendOf([lying, x0, y0, x1, y1, ...ways]: number[]): PageBend {
+  const way = (from: number): BendWay | undefined => {
+    const [bow, long, wide, ...rest] = ways.slice(from, from + WAY);
+    return Number.isNaN(bow) ? undefined : { bow, long, wide, at: rest.slice(0, NODES), a: rest.slice(NODES, 2 * NODES), b: rest.slice(2 * NODES) };
+  };
+  const [across, sides] = [way(0), way(WAY)];
+  return { ...(lying ? { lying: true } : {}), ...(across ? { across } : {}), ...(sides ? { sides } : {}), ...(Number.isNaN(x0) ? {} : { part: [x0, y0, x1, y1] }) };
+}
 /** WebAssembly never gives memory back. An instance that has grown beyond this goes as soon as its page is done … */
 const LARGE = 64 << 20;
 /** … and any other after so many milliseconds without work. */
@@ -661,14 +678,20 @@ function nativeOf(module: object): Native {
         });
       }),
 
-    flattened: (img, { pixels = img, minBow = NaN, focalLength, cropToEdges = true }) =>
+    flattened: (img, { pixels = img, minBow = NaN, focalLength, cropToEdges = true, bend }) =>
       run(false, (x) => {
-        const page = pageOf(x, img);
-        const drawn = pixels === img ? 0 : given(x, pixels);
-        const image = takenIf(x, x.scan_page_flatten(page, drawn, minBow, focalLength || NaN, cropToEdges ? 1 : 0, numbers));
+        // (a bend that is known is not looked for: only the page that is drawn matters)
+        const page = pageOf(x, bend ? pixels : img);
+        const drawn = bend || pixels === img ? 0 : given(x, pixels);
+        let image: RgbaImage | null = null;
+        const told = lent(x, bend ? [bendNumbers(bend)] : [], (known) =>
+          written(x, 8 * BEND, (out) => (image = takenIf(x, x.scan_page_flatten(page, drawn, minBow, focalLength || NaN, cropToEdges ? 1 : 0, bend ? known : 0, out)))),
+        );
         if (drawn) x.scan_picture_drop(drawn);
-        const [bow, sideBow] = doubles(x);
-        return { found: image && { image, flat: false, bow, sideBow } };
+        if (!image) return { found: null };
+        const long = Math.max(img.width, img.height);
+        const [bow, sideBow, ...numbers] = new Float64Array(told.buffer);
+        return { found: { image, flat: false, bow: bend ? (bend.across?.bow ?? 0) * long : bow, sideBow: bend ? (bend.sides?.bow ?? 0) * long : sideBow, bend: bend ?? bendOf(numbers) } };
       }),
 
     dewarped(img, { maxSide = 1000, minCurlPx = 1.5, focalLength = NaN, nadir, arcLength = true, cropToEdges = false }) {

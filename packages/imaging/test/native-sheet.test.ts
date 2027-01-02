@@ -1,6 +1,7 @@
 /** The Rust version of what is done to a page as a sheet of paper, to books, notes and forms: the same as the TypeScript, to the pixel. */
 import { describe, expect, it } from "vitest";
 import {
+  type BendWay,
   cleanCarbonForm,
   coverEdges,
   detectFingers,
@@ -10,6 +11,7 @@ import {
   findBookGutter,
   flattenBookSpread,
   flattenPage,
+  type PageBend,
   pageEdges,
   type PageEdges,
   type Quad,
@@ -47,6 +49,12 @@ const SHEETS: Record<string, () => RgbaImage> = {
   "a carbon copy": () => resize(carbonScene().img, W, 877),
   "ruled paper": notes,
 };
+/** A page bent both ways. */
+const way = (bow: number): BendWay => {
+  const at = Array.from({ length: 65 }, (_, k) => k / 64);
+  return { bow, long: 1.03, wide: 0.98, at: at.map((p) => p + 0.01 * Math.sin(6 * p)), a: at.map((p) => bow * Math.sin(3 * p)), b: at.map((p) => 1 - bow * p) };
+};
+const BOTH: PageBend = { across: way(0.03), sides: way(0.02), part: [0.01, 0, 1, 0.97] };
 const DEPTHS = Array.from({ length: 160 }, (_, i) => Math.max(0, 30 * Math.sin(i / 20)));
 
 describe("the Rust version", () => {
@@ -60,6 +68,7 @@ describe("the Rust version", () => {
           "without fingers": removeFingers(img),
           flat: flattenPage(img),
           "flat, with other pixels": flattenPage(img, { pixels: covered, minBow: 0.5, cropToEdges: false, focalLength: 700 }),
+          "flat in a way that is known": [BOTH, { ...BOTH, lying: true, part: undefined }, { across: BOTH.across }, { sides: BOTH.sides, part: BOTH.part }].map((bend) => flattenPage(img, { pixels: covered, bend })),
           "a page of a book": dewarpPage(img),
           "a page of a book, with everything asked for": dewarpPage(img, { maxSide: 640, minCurlPx: 0.5, focalLength: 900, nadir: { x: img.width, y: 0 }, arcLength: false, cropToEdges: true }),
           "a page of a book, in two steps": dewarpPage(img, { curl: estimatePageCurl(img) }),

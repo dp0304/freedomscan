@@ -710,13 +710,19 @@ export function dewarpPage(img: RgbaImage, opts: DewarpOptions & { curl?: PageCu
  * page (so a shadow isn't either). Rows / columns that are mostly
  * outside are cropped; what is left is painted with the local paper colour.
  */
-export function trimToPage(img: RgbaImage): RgbaImage {
+export const trimToPage = (img: RgbaImage): RgbaImage => trimmed(img).image;
+
+/** What is left of a page: from (x0, y0) up to (x1, y1), as shares of its width and height. */
+export type PagePart = [x0: number, y0: number, x1: number, y1: number];
+
+/** `trimToPage`, and what it left. `known`: what it left of the same page at another size, where it is cut now too. */
+export function trimmed(img: RgbaImage, known?: PagePart): { image: RgbaImage; part: PagePart } {
   const W = img.width;
   const H = img.height;
   const { image: small } = fastDownscale(img, 512);
   const w = small.width;
   const h = small.height;
-  if (w < 16 || h < 16) return cloneImage(img);
+  if (w < 16 || h < 16) return { image: cloneImage(img), part: known ?? [0, 0, 1, 1] };
   const d = small.data;
   const L = new Float32Array(w * h);
   for (let i = 0, p = 0; i < w * h; i++, p += 4) L[i] = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
@@ -777,7 +783,7 @@ export function trimToPage(img: RgbaImage): RgbaImage {
     if (step[parts.labels[i]] > 0.6 * border[parts.labels[i]]) any = true;
     else out[i] = 0;
   }
-  if (!any) return cloneImage(img);
+  if (!any && !known) return { image: cloneImage(img), part: [0, 0, 1, 1] };
   // Crop rows / columns that are mostly outside (only within the band).
   const rowFrac = (y: number) => {
     let c = 0;
@@ -797,12 +803,11 @@ export function trimToPage(img: RgbaImage): RgbaImage {
   while (l < bandX && colFrac(l) > 0.3) l++;
   let r = w;
   while (r > w - bandX && colFrac(r - 1) > 0.3) r--;
-  const fx = W / w;
-  const fy = H / h;
-  const X0 = Math.round(l * fx);
-  const Y0 = Math.round(t * fy);
-  const X1 = Math.max(X0 + 1, Math.round(r * fx));
-  const Y1 = Math.max(Y0 + 1, Math.round(b * fy));
+  const part: PagePart = known ?? [l / w, t / h, r / w, b / h];
+  const X0 = Math.round(part[0] * W);
+  const Y0 = Math.round(part[1] * H);
+  const X1 = Math.max(X0 + 1, Math.round(part[2] * W));
+  const Y1 = Math.max(Y0 + 1, Math.round(part[3] * H));
   const page = X0 > 0 || Y0 > 0 || X1 < W || Y1 < H ? crop(img, { x: X0, y: Y0, width: X1 - X0, height: Y1 - Y0 }) : cloneImage(img);
   // Paint what is left (grown by a pixel at analysis scale: the page's own dark edge line).
   const grown = dilateMask(out, w, h, 1);
@@ -822,7 +827,7 @@ export function trimToPage(img: RgbaImage): RgbaImage {
     }
   });
   void PH;
-  return page;
+  return { image: page, part };
 }
 
 export interface BookSpreadOptions extends Omit<DewarpOptions, "nadir"> {

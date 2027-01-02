@@ -138,6 +138,19 @@ describe("voteStrokes: from the network's opinion to whole strokes", () => {
     expect(share(vote, pen.filter((i) => !crossing.includes(i)), STROKE.hand)).toBe(1);
   });
 
+  it("leaves a sign that lies whole under a stroke, but not the few pixels the network has doubts about", () => {
+    const s = new Sheet();
+    printedLines(s);
+    const tick = s.bar(600, 480, 9, 90, 180, 240, 10);
+    const minus = s.bar(601, 510, 7, 3, 190, 230, 200);
+    const doubt = s.bar(602, 540, 3, 2, 190, 230, 200);
+    const vote = voteStrokes(s, 18);
+    expect(share(vote, minus, STROKE.print)).toBe(1);
+    expect(share(vote, doubt, STROKE.hand)).toBe(1);
+    const left = new Set([...minus, ...doubt]);
+    expect(share(vote, tick.filter((i) => !left.has(i)), STROKE.hand)).toBe(1);
+  });
+
   it("tells black letters from the pencil over them by their darkness", () => {
     const s = new Sheet();
     printedLines(s);

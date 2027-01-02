@@ -93,6 +93,11 @@ export const VOTE = {
   coloured: -2,
   /** How far print reaches into a pen that crosses it. */
   seam: 3,
+  /** Print from which a patch inside a stroke stays: under the stroke, and where the network sees no writing at all. */
+  under: 160,
+  alone: 190,
+  /** The least of such a patch: a few pixels are the network's doubt, a minus sign is ten. */
+  patch: 10,
 };
 
 /** Regions of touching pixels with the same number (0: none), 1 … count. */
@@ -569,7 +574,8 @@ function pooled(own: Float64Array, r: Regions, { a, b, weight }: Links, scale: n
 /** Decides stroke by stroke. `ink`: darkness from which a pixel is ink. Returns STROKE per pixel. */
 export function voteStrokes(o: Opinion, ink: number, colour?: InkColour): Uint8Array {
   const { width: W, height: H, dark, hand, print } = o;
-  const scale = Math.max(W, H) / 1600;
+  // (larger than that only when the letters were too small before: `withReadableLetters`)
+  const scale = Math.min(1, Math.max(W, H) / 1600);
   const r = takeApart(o, ink, scale, colour && withEdges(colour, dark, W, H, Math.round(2 * scale)));
   if (colour) inkLeans(r, scale);
   const together = links(r, W, H, scale);
@@ -598,6 +604,17 @@ export function voteStrokes(o: Opinion, ink: number, colour?: InkColour): Uint8A
   const n = W * H;
   const out = new Uint8Array(n);
   for (let i = 0; i < n; i++) if (r.at[i]) out[i] = verdict[r.at[i]];
+  // A sign that lies whole under a stroke touches no print that could take it back (below): what the network is sure of
+  // stays. Not where the ink has a colour, or the gray of this page's pencil, which know better.
+  const under = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const k = r.at[i];
+    if (out[i] === STROKE.hand && !r.kind[k] && r.lean[k] <= 0 && print[i] >= (hand[i] >= BOTH ? VOTE.under : VOTE.alone)) under[i] = 1;
+  }
+  const patches = regionsOf(under, W, H);
+  const size = new Uint32Array(patches.count + 1);
+  for (let i = 0; i < n; i++) size[patches.at[i]]++;
+  for (let i = 0; i < n; i++) if (under[i] && size[patches.at[i]] >= VOTE.patch * scale * scale) out[i] = STROKE.print;
   // Where a pen touches print, print takes back what the network calls print, a few pixels deep, and
   // all that is much darker than the rest of the stroke: black letters under a pencil. But not ink in
   // another colour than its own: a blue pen across a red stamp is darkest there, and still the pen.

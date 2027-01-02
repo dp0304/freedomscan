@@ -476,7 +476,8 @@ Where a mode wants a photocopy / colour look it takes `filter?: (img) => RgbaIma
     half. Rules, boxes and tables are too long to have an opinion lent by what crosses them, crumbs follow the
     stroke they belong to, and long thin lines under a highlighter's colour (ruled notebooks, a red margin) are
     paper, not a pen.
-  - Where a pen crosses print the seam is drawn per pixel; what is left of a printed line is drawn on under the
+  - Where a pen crosses print the seam is drawn per pixel; a sign that lies whole under a stroke (a letter or minus under
+    a tick) stays where the network is sure of it; what is left of a printed line is drawn on under the
     stroke that covered it, also across a whole letter on the four lines of an English exercise. The mask grows over
     the soft edge of a stroke, never into print.
   - All of it happens on the grid of the network, whatever the size of the picture: preview and stored page lose

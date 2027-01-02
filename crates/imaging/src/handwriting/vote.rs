@@ -97,6 +97,11 @@ const RARE: f64 = 0.13;
 const COLOURED: f64 = -2.0;
 /// How far print reaches into a pen that crosses it.
 const SEAM: f64 = 3.0;
+/// Print from which a patch inside a stroke stays: under the stroke, and where the network sees no writing at all.
+const UNDER: u8 = 160;
+const ALONE: u8 = 190;
+/// The least of such a patch: a few pixels are the network's doubt, a minus sign is ten.
+const PATCH: f64 = 10.0;
 
 const TONES: usize = 32;
 /// Ink with less colour than this has none (`Region::cb`, `cr`; a blue pen has 0.3).
@@ -597,7 +602,8 @@ fn pooled(own: &[f64], all: &[Region], links: &[Link], scale: f64) -> Vec<f64> {
 pub(super) fn vote_strokes(o: &Opinion, ink: f64, mut colour: InkColour) -> Vec<Vote> {
     let (w, h) = (o.w, o.h);
     let n = w * h;
-    let scale = w.max(h) as f64 / 1600.0;
+    // (larger than that only when the letters were too small before: `withReadableLetters`)
+    let scale = (w.max(h) as f64 / 1600.0).min(1.0);
     grow_edges(&mut colour, o.dark, w, round(2.0 * scale) as usize);
     let mut r = take_apart(o, ink, scale, &colour);
     ink_leans(&mut r.all, scale);
@@ -650,6 +656,22 @@ pub(super) fn vote_strokes(o: &Opinion, ink: f64, mut colour: InkColour) -> Vec<
         }
     }
     let mut out: Vec<Vote> = r.at.iter().map(|&k| verdict[k as usize]).collect();
+    // A sign that lies whole under a stroke touches no print that could take it back (below): what the network is sure of stays. Not where
+    // the ink has a colour, or the gray of this page's pencil, which know better.
+    let mut under = vec![0u8; n];
+    for (_, y, a, b) in r.runs.iter().filter(|run| verdict[run.0] == Vote::Hand && all[run.0].kind == 0 && all[run.0].lean <= 0.0) {
+        for i in y * w + a..y * w + b {
+            under[i] = u8::from(o.print[i] >= if o.hand[i] >= BOTH { UNDER } else { ALONE });
+        }
+    }
+    let patches = regions(&under, w, h);
+    let mut size = vec![0usize; patches.count + 1];
+    for (k, _, a, b) in patches.iter() {
+        size[k] += b - a;
+    }
+    for (_, y, a, b) in patches.iter().filter(|run| size[run.0] as f64 >= PATCH * scale * scale) {
+        out[y * w + a..y * w + b].fill(Vote::Print);
+    }
     // Where a pen touches print, print takes back what the network calls print, a few pixels deep, and all that is much darker than the rest of
     // the stroke: black letters under a pencil. But not ink in another colour than its own: a blue pen across a red stamp is darkest there, and
     // still the pen.
@@ -658,12 +680,10 @@ pub(super) fn vote_strokes(o: &Opinion, ink: f64, mut colour: InkColour) -> Vec<
     // Colour of the print that a pixel fell to.
     let mut taker = vec![0u8; n];
     let mut front = Vec::new();
-    for (k, y, a, b) in r.runs.iter().filter(|run| verdict[run.0] == Vote::Print) {
-        for i in y * w + a..y * w + b {
-            if around(i).any(|j| out[j] == Vote::Hand) {
-                taker[i] = all[k].kind;
-                front.push(i);
-            }
+    for i in (0..n).filter(|&i| out[i] == Vote::Print) {
+        if around(i).any(|j| out[j] == Vote::Hand) {
+            taker[i] = all[r.at[i] as usize].kind;
+            front.push(i);
         }
     }
     let mut depth = round(SEAM * scale);
